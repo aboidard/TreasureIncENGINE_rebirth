@@ -33,8 +33,11 @@ class RequestDispatcher {
     private static final Pattern SENSITIVE = Pattern.compile("(?i).*(private_key|password|secret|token).*");
     private static final int MAX_LOGGED_JSON_CHARS = 2000;
 
-    /** The envelope to publish back; replyId is kept apart for logging. */
-    public record Reply(String replyId, String json) {
+    /**
+     * The envelope to publish back; replyId is kept apart for logging. replyTo is the reply channel the request
+     * asked for (null when none): see {@link ReplyRouting}.
+     */
+    public record Reply(String replyId, String json, String replyTo) {
     }
 
     private final ObjectMapper mapper;
@@ -65,6 +68,7 @@ class RequestDispatcher {
             return Uni.createFrom().nullItem();
         }
         String id = replyId.asText();
+        String replyTo = root.path("replyTo").isTextual() ? root.get("replyTo").asText() : null;
         JsonNode payload = root.path("payload");
         String type = payload.path("type").asText(null);
         LOG.debugf("event=request_received replyId=%s type=%s bytes=%d params=%s", id, type, message.length(),
@@ -92,7 +96,7 @@ class RequestDispatcher {
             LOG.debugf("event=request_handled replyId=%s type=%s status=%s durationMs=%.2f reply=%s",
                     id, type, status == null ? "n/a" : status.asText(), (System.nanoTime() - start) / 1_000_000.0,
                     loggable(body));
-            return new Reply(id, envelope(replyId, body));
+            return new Reply(id, envelope(replyId, body), replyTo);
         });
     }
 
