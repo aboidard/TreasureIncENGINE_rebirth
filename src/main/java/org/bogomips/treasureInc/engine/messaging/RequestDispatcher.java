@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
@@ -30,7 +31,7 @@ import java.util.regex.Pattern;
 class RequestDispatcher {
 
     private static final Logger LOG = Logger.getLogger(RequestDispatcher.class);
-    private static final Pattern SENSITIVE = Pattern.compile("(?i).*(private_key|password|secret|token).*");
+    private static final Pattern SENSITIVE = Pattern.compile("(?i).*(private[_-]?key|key_?hash|password|secret|token).*");
     private static final int MAX_LOGGED_JSON_CHARS = 2000;
 
     /** The envelope to publish back; replyId is kept apart for logging. */
@@ -54,8 +55,11 @@ class RequestDispatcher {
         try {
             root = mapper.readTree(message);
         } catch (JsonProcessingException e) {
-            LOG.warnf("event=message_rejected reason=malformed_json bytes=%d error=\"%s\"", message.length(),
-                    e.getOriginalMessage());
+            // the location only: the message of the parser may quote a piece of the request (a private key)
+            LOG.warnf("event=message_rejected reason=malformed_json bytes=%d error=%s line=%d column=%d",
+                    message.length(), e.getClass().getSimpleName(),
+                    e.getLocation() == null ? -1 : e.getLocation().getLineNr(),
+                    e.getLocation() == null ? -1 : e.getLocation().getColumnNr());
             return Uni.createFrom().nullItem();
         }
         JsonNode replyId = root.get("replyId");
@@ -125,28 +129,28 @@ class RequestDispatcher {
     // Log lines are "event=... key=value ..." (human readable, parsable by Kibana kv/grok).
 
     /** JSON for a log line: sensitive fields masked, truncated past {@link #MAX_LOGGED_JSON_CHARS}. */
-    private String loggable(JsonNode node) {
+    static String loggable(JsonNode node) {
         String s = String.valueOf(mask(node));
         return s.length() > MAX_LOGGED_JSON_CHARS ? s.substring(0, MAX_LOGGED_JSON_CHARS) + "...(truncated)" : s;
     }
 
-    private JsonNode mask(JsonNode node) {
+    static JsonNode mask(JsonNode node) {
         if (node == null) {
             return null;
         }
         if (node.isObject()) {
-            ObjectNode copy = mapper.createObjectNode();
+            ObjectNode copy = JsonNodeFactory.instance.objectNode();
             Iterator<Map.Entry<String, JsonNode>> it = node.fields();
             while (it.hasNext()) {
                 Map.Entry<String, JsonNode> e = it.next();
                 copy.set(e.getKey(), SENSITIVE.matcher(e.getKey()).matches()
-                        ? mapper.getNodeFactory().textNode("***")
+                        ? JsonNodeFactory.instance.textNode("***")
                         : mask(e.getValue()));
             }
             return copy;
         }
         if (node.isArray()) {
-            ArrayNode copy = mapper.createArrayNode();
+            ArrayNode copy = JsonNodeFactory.instance.arrayNode();
             node.forEach(n -> copy.add(mask(n)));
             return copy;
         }
