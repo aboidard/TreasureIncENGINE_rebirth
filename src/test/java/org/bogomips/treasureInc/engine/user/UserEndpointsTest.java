@@ -97,7 +97,9 @@ class UserEndpointsTest {
         assertTrue(pub.matches("\\d{11}"));
         assertTrue(priv.matches("[A-Za-z0-9]{30}"));
         assertEquals(10000, n.at("/payload/user/money").asInt());
-        assertEquals(CachedSession.hashKey(priv), store.get(pub).keyHash());
+        assertTrue(PrivateKeyHash.isSalted(store.get(pub).keyHash()));
+        assertTrue(PrivateKeyHash.matches(priv, store.get(pub).keyHash()));
+        assertFalse(store.get(pub).keyHash().contains(priv));
         assertTrue(created.contains(pub));
     }
 
@@ -120,5 +122,21 @@ class UserEndpointsTest {
         assertEquals(401, login(PUB, "bad").get("status").asInt());
         login(PUB, PRIV);
         assertEquals(401, login(PUB, "bad").get("status").asInt());
+    }
+
+    @Test
+    void sessionOfAnOlderEngineIsSaltedOnItsNextUse() throws Exception {
+        // an older engine kept the unsalted SHA-256 of the key in the session
+        String legacy = PrivateKeyHash.unsaltedHex(PRIV);
+        store.put(PUB, new CachedSession(new UserInfo(1, PUB, 5, "t", "t", "t"), "old", legacy));
+        // the unsalted hash itself does not open the session
+        assertEquals(401, login(PUB, legacy).get("status").asInt());
+
+        assertEquals(200, login(PUB, PRIV).get("status").asInt());
+        assertEquals(0, dbLogins.get());
+        String keyHash = store.get(PUB).keyHash();
+        assertTrue(PrivateKeyHash.isSalted(keyHash));
+        assertTrue(PrivateKeyHash.matches(PRIV, keyHash));
+        assertEquals(200, login(PUB, PRIV).get("status").asInt());
     }
 }

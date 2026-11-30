@@ -24,6 +24,7 @@ public class User extends PanacheEntityBase {
     @Column(name = "public_key")
     public String publicKey;
 
+    /** Not the key itself: its salted hash, {@code sha256$<salt>$<hash>} (see {@link PrivateKeyHash}). */
     @Column(name = "private_key")
     public String privateKey;
 

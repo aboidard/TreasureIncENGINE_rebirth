@@ -6,12 +6,8 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Instant;
-import java.util.HexFormat;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
@@ -138,7 +134,7 @@ public class UserService {
         return cache.get(publicKey).flatMap(cached -> {
             if (cached != null) {
                 return cached.keyMatches(privateKey)
-                        ? cache.put(publicKey, cached.touched()).replaceWith(cached.user())
+                        ? cache.put(publicKey, cached.touched(privateKey)).replaceWith(cached.user())
                         : Uni.createFrom().nullItem();
             }
             return fromDatabase.apply(publicKey, privateKey).flatMap(user -> user == null
@@ -197,7 +193,9 @@ public class UserService {
 
     /**
      * A logged-in user as kept in Redis.
-     * keyHash lets us check the private key on a cache hit without storing it.
+     * keyHash lets us check the private key on a cache hit without storing it: salted, like the database
+     * ({@link PrivateKeyHash}), with its own salt; an older session may still hold the unsalted SHA-256, replaced on
+     * its next use.
      * lastSync is when the user (and its Redis-only items) was last written to the database;
      * dirty says whether anything changed in Redis since then.
      */
@@ -213,24 +211,27 @@ public class UserService {
             this(user, lastAction, keyHash, lastAction, false);
         }
 
-        /** The keyHash stored for a private key (hex SHA-256). */
+        /** A keyHash for a private key: salted SHA-256, see {@link PrivateKeyHash}. */
         public static String hashKey(String privateKey) {
-            try {
-                return HexFormat.of().formatHex(
-                        MessageDigest.getInstance("SHA-256").digest(privateKey.getBytes(StandardCharsets.UTF_8)));
-            } catch (NoSuchAlgorithmException e) {
-                throw new IllegalStateException(e);
-            }
+            return PrivateKeyHash.hash(privateKey);
         }
 
-        /** Constant-time comparison of the private key's hash with the stored one. */
+        /** Constant-time check of the private key against the stored hash (salted, or unsalted in an older session). */
         public boolean keyMatches(String privateKey) {
-            return MessageDigest.isEqual(hashKey(privateKey).getBytes(StandardCharsets.UTF_8),
-                    keyHash.getBytes(StandardCharsets.UTF_8));
+            return PrivateKeyHash.matchesSessionValue(privateKey, keyHash);
         }
 
         public CachedSession touched() {
             return new CachedSession(user, Instant.now().toString(), keyHash, lastSync, dirty);
+        }
+
+        /**
+         * {@link #touched}, and the keyHash salted if it is not yet (a session of an older engine). Call it only
+         * once {@code privateKey} has been checked with {@link #keyMatches}.
+         */
+        public CachedSession touched(String privateKey) {
+            String hash = PrivateKeyHash.isSalted(keyHash) ? keyHash : hashKey(privateKey);
+            return new CachedSession(user, Instant.now().toString(), hash, lastSync, dirty);
         }
 
         /** New user data; {@code needsSync} flags it as not yet written to the database (an existing flag is kept). */
