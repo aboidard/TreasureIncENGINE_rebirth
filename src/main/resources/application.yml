@@ -16,6 +16,16 @@ engine:
     id-block-size: 100
     # chance, in percent, that a generated item is an equipment (an item with stats, see Equipment)
     equipable-chance: 5
+  forge:
+    # gold asked to make an ordinary item an equipment, by rarity of the item (see the README, « Forge »). A 10-floor
+    # expedition brings ~14 000 gold at Mordak and ~68 000 at Bobafett, and an item sells for (1000..1999) x 1, 2,
+    # 5, 20 or 100: the forge costs about 10 to 20 times what the item is worth
+    costs:
+      common: 20000
+      uncommon: 50000
+      rare: 150000
+      epic: 500000
+      legendary: 2000000
   characters:
     # how many characters a user starts with: the characters 1 to count of CharacterCatalog.
     # The others are recruited (see recruitment below)

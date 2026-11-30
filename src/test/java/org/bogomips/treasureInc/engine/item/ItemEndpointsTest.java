@@ -45,6 +45,8 @@ class ItemEndpointsTest {
     // the database sequence: database items above use ids 1..3
     private int dbSequence = 100;
     private final List<Integer> nextIdsCalls = new ArrayList<>();
+    // the items written over their database rows by the synchronizations
+    private final List<ItemInfo> dbUpdates = new ArrayList<>();
     private final Deque<Integer> idPool = new ArrayDeque<>();
 
     private final ItemService.Repository itemRepo = new ItemService.Repository() {
@@ -68,9 +70,20 @@ class ItemEndpointsTest {
                 if (dbItems.stream().anyMatch(d -> d.id() == i.id())) {
                     continue;
                 }
-                dbItems.add(new ItemInfo(i.id(), i.name(), i.resolvedDescription(), i.graphics(), i.price(), i.rarity(), "t", "t"));
+                dbItems.add(new ItemInfo(i.id(), i.name(), i.resolvedDescription(), i.graphics(), i.price(), i.rarity(),
+                        "t", "t", null, i.stats()));
             }
             cacheDown = failCacheAfterInsert;
+            return Uni.createFrom().voidItem();
+        }
+
+        public Uni<Void> updateAll(int userId, List<ItemInfo> items) {
+            dbUpdates.addAll(items);
+            for (ItemInfo i : items) {
+                // as the contract says: only the rows the database has are written
+                dbItems.replaceAll(d -> d.id() != i.id() ? d : new ItemInfo(i.id(), i.name(), i.resolvedDescription(),
+                        i.graphics(), i.price(), i.rarity(), "t", "t", null, i.stats()));
+            }
             return Uni.createFrom().voidItem();
         }
 
@@ -203,6 +216,9 @@ class ItemEndpointsTest {
     private final UserService userService = new UserService(userRepo, userCache, lock, 10000);
     private final ItemService service = new ItemService(itemRepo, cache, userService, lock, crewStore, GRAPHICS_COUNT, ID_BLOCK_SIZE, 0);
     private final ItemEndpoints endpoints = new ItemEndpoints(service, userService);
+    private final ForgeCosts forgeCosts = new ForgeCosts(Map.of(Rarity.COMMON, 1000, Rarity.UNCOMMON, 2000,
+            Rarity.RARE, 5000, Rarity.EPIC, 10000, Rarity.LEGENDARY, 20000));
+    private final ForgeEndpoints forge = new ForgeEndpoints(service, forgeCosts);
 
     private JsonNode call(RequestHandler h, String json) throws Exception {
         return mapper.valueToTree(h.handle(mapper.readTree(json)).await().indefinitely());
@@ -548,5 +564,176 @@ class ItemEndpointsTest {
         assertEquals(404, call(sell, "{\"user\":\"" + PUB + "\",\"private_key\":\"secret\",\"items\":[{\"id\":1}]}").get("status").asInt());
         assertEquals(401, call(sell, "{\"user\":\"" + PUB + "\",\"private_key\":\"bad\",\"items\":[{\"id\":3}]}").get("status").asInt());
         assertEquals(400, call(sell, "{\"user\":\"" + PUB + "\",\"private_key\":\"secret\",\"items\":[]}").get("status").asInt());
+    }
+
+    // ---- forge
+
+    private JsonNode forgeItem(int id) throws Exception {
+        return call(forge.forgeItem(), "{\"user\":\"" + PUB + "\",\"private_key\":\"secret\",\"item\":" + id + "}");
+    }
+
+    private void loggedInWith(int money) {
+        String justNow = java.time.Instant.now().toString();
+        users.put(PUB, new CachedSession(new UserInfo(1, PUB, money, "t", "t", "t"), justNow, CachedSession.hashKey(PRIV)));
+    }
+
+    private CacheSyncService sync() {
+        return new CacheSyncService(userCache, cache, userRepo, itemRepo, lock, crewStore,
+                java.time.Duration.ofMinutes(3), java.time.Duration.ofHours(1));
+    }
+
+    @Test
+    void theForgeCostsAreServedWithoutCredentials() throws Exception {
+        JsonNode r = call(forge.getForgeCosts(), "{}");
+        assertEquals(200, r.get("status").asInt());
+        assertEquals(List.of("common", "uncommon", "rare", "epic", "legendary"),
+                iterable(r.at("/payload/costs").fieldNames()));
+        assertEquals(1000, r.at("/payload/costs/common").asInt());
+        assertEquals(20000, r.at("/payload/costs/legendary").asInt());
+    }
+
+    private static List<String> iterable(Iterator<String> names) {
+        List<String> list = new ArrayList<>();
+        names.forEachRemaining(list::add);
+        return list;
+    }
+
+    @Test
+    void theForgeMakesAnItemAnEquipmentOfItsRarityForItsCost() throws Exception {
+        loggedInWith(12000);
+
+        JsonNode r = forgeItem(2);
+
+        assertEquals(200, r.get("status").asInt());
+        assertEquals(5000, r.at("/payload/cost").asInt(), "the cost of a rare item");
+        assertEquals(7000, r.at("/payload/money").asInt());
+        assertEquals(7000, users.get(PUB).user().money());
+        assertTrue(users.get(PUB).dirty());
+        JsonNode item = r.at("/payload/item");
+        assertEquals(2, item.get("id").asInt(), "it keeps its id");
+        assertEquals("rare", item.get("rarity").asText(), "and its rarity");
+        assertEquals(250, item.get("price").asInt(), "and its price");
+        assertEquals("d", item.get("description").asText(), "and its description");
+        assertNotEquals("b", item.get("name").asText(), "it is named after its kind");
+        int slot = item.at("/stats/slot").asInt();
+        assertTrue(Equipment.Slot.isValid(slot));
+        int main = 0;
+        for (String stat : List.of("for", "con", "agi", "luk")) {
+            main = Math.max(main, item.at("/stats/" + stat).asInt());
+        }
+        assertTrue(main >= 8 && main <= 18, "the stat of a rare equipment: " + item.get("stats"));
+        assertEquals(List.of(PUB), locked, "under the lock of the user");
+
+        ItemList cached = itemCache.get(PUB);
+        assertEquals(Set.of(2), cached.modifiedIds());
+        assertTrue(cached.items().stream().filter(i -> i.id() == 2).findFirst().orElseThrow().equipable());
+        assertNull(dbItems.get(1).stats(), "the database is only written by the synchronization");
+    }
+
+    @Test
+    void theForgedItemIsEquipableAndShownWithItsStats() throws Exception {
+        loggedInWith(12000);
+        forgeItem(1);
+
+        JsonNode list = call(endpoints.getPrivateItems(), "{\"user\":\"" + PUB + "\",\"private_key\":\"secret\"}");
+        JsonNode forged = list.at("/payload/items/0");
+        assertEquals(1, forged.get("id").asInt());
+        assertTrue(forged.get("stats").isObject());
+    }
+
+    @Test
+    void theSynchronizationWritesAForgedDatabaseItemOverItsRow() throws Exception {
+        loggedInWith(12000);
+        ItemInfo forged = mapper.treeToValue(forgeItem(3).at("/payload/item"), ItemInfo.class);
+
+        assertEquals(1, sync().syncDue(java.time.Instant.now().plusSeconds(181)).await().indefinitely());
+
+        assertEquals(12000 - 1000, syncedMoney);
+        ItemInfo row = dbItems.stream().filter(i -> i.id() == 3).findFirst().orElseThrow();
+        assertEquals(forged.name(), row.name());
+        assertEquals(forged.graphics(), row.graphics());
+        assertEquals(forged.stats(), row.stats());
+        assertEquals(3, dbItems.size(), "updated, not inserted");
+        assertTrue(itemCache.get(PUB).modifiedIds().isEmpty());
+        assertFalse(users.get(PUB).dirty());
+
+        // nothing left to write
+        dbUpdates.clear();
+        users.put(PUB, users.get(PUB).markDirty());
+        sync().syncDue(java.time.Instant.now().plusSeconds(400)).await().indefinitely();
+        assertTrue(dbUpdates.isEmpty());
+    }
+
+    @Test
+    void aForgedItemStillPendingIsInsertedWithItsStats() throws Exception {
+        loggedInWith(12000);
+        int id = generate(1).at("/payload/items/0/id").asInt();
+        JsonNode r = forgeItem(id);
+        assertEquals(200, r.get("status").asInt());
+
+        assertEquals(1, sync().syncDue(java.time.Instant.now().plusSeconds(181)).await().indefinitely());
+
+        ItemInfo row = dbItems.stream().filter(i -> i.id() == id).findFirst().orElseThrow();
+        assertNotNull(row.stats());
+        assertEquals(r.at("/payload/item/stats/slot").asInt(), Equipment.slot(row.stats()));
+        assertTrue(itemCache.get(PUB).pendingIds().isEmpty());
+        assertTrue(itemCache.get(PUB).modifiedIds().isEmpty());
+    }
+
+    @Test
+    void anItemGeneratedAfterAForgeKeepsTheForgeToWrite() throws Exception {
+        loggedInWith(12000);
+        forgeItem(1);
+        generate(2);
+        assertEquals(Set.of(1), itemCache.get(PUB).modifiedIds());
+    }
+
+    @Test
+    void aForgedItemSoldBeforeTheSynchronizationIsNotWritten() throws Exception {
+        loggedInWith(12000);
+        forgeItem(1);
+        call(endpoints.sellItems(), "{\"user\":\"" + PUB + "\",\"private_key\":\"secret\",\"items\":[{\"id\":1}]}");
+        assertTrue(itemCache.get(PUB).modifiedIds().isEmpty());
+
+        sync().syncDue(java.time.Instant.now().plusSeconds(181)).await().indefinitely();
+        assertTrue(dbUpdates.isEmpty());
+        assertTrue(dbItems.stream().noneMatch(i -> i.id() == 1));
+    }
+
+    @Test
+    void theForgeRefusesWithoutEnoughGoldAndTakesNothing() throws Exception {
+        loggedInWith(4999);
+
+        JsonNode r = forgeItem(2);
+
+        assertEquals(402, r.get("status").asInt());
+        assertEquals(4999, r.at("/payload/money").asInt());
+        assertEquals(5000, r.at("/payload/cost").asInt());
+        assertEquals(4999, users.get(PUB).user().money());
+        assertTrue(itemCache.get(PUB).modifiedIds().isEmpty());
+        assertTrue(itemCache.get(PUB).items().stream().noneMatch(ItemInfo::equipable));
+    }
+
+    @Test
+    void theForgeRefusesAnItemAlreadyEquipable() throws Exception {
+        loggedInWith(12000);
+        assertEquals(200, forgeItem(1).get("status").asInt());
+
+        JsonNode again = forgeItem(1);
+
+        assertEquals(409, again.get("status").asInt());
+        assertEquals(11000, users.get(PUB).user().money(), "paid once");
+    }
+
+    @Test
+    void theForgeRefusesABadKeyAnUnknownItemAndABadRequest() throws Exception {
+        loggedInWith(12000);
+        RequestHandler h = forge.forgeItem();
+        assertEquals(401, call(h, "{\"user\":\"" + PUB + "\",\"private_key\":\"bad\",\"item\":1}").get("status").asInt());
+        // not an item of the user
+        assertEquals(404, forgeItem(999).get("status").asInt());
+        assertEquals(400, call(h, "{\"user\":\"" + PUB + "\",\"private_key\":\"secret\"}").get("status").asInt());
+        assertEquals(400, call(h, "{\"user\":\"" + PUB + "\",\"private_key\":\"secret\",\"item\":\"1\"}").get("status").asInt());
+        assertEquals(12000, users.get(PUB).user().money());
     }
 }

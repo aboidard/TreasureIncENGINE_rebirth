@@ -151,10 +151,42 @@ public class CacheSyncService {
         int gems = session.user().gems();
         return userRepository.updateBalance(userId, money, gems)
                 .flatMap(v -> syncItems(publicKey, userId))
-                .flatMap(inserted -> crews.sync(publicKey, userId).replaceWith(inserted))
-                .flatMap(inserted -> markSynced(publicKey, money, gems)
-                        .invoke(() -> LOG.debugf("event=sync_done user=%s money=%d gems=%d itemsInserted=%d",
-                                publicKey, money, gems, inserted)));
+                // after the insertions: an item changed while it was pending is then in the database too
+                .flatMap(inserted -> syncModifiedItems(publicKey, userId)
+                        .map(updated -> new int[]{inserted, updated}))
+                .flatMap(counts -> crews.sync(publicKey, userId).replaceWith(counts))
+                .flatMap(counts -> markSynced(publicKey, money, gems)
+                        .invoke(() -> LOG.debugf("event=sync_done user=%s money=%d gems=%d itemsInserted=%d itemsUpdated=%d",
+                                publicKey, money, gems, counts[0], counts[1])));
+    }
+
+    /**
+     * Writes the items changed in Redis (e.g. forged) over their database rows. An id is only taken out of the
+     * modified ones when the item in Redis is still what was written: one changed again meanwhile is written by the
+     * next synchronization.
+     */
+    private Uni<Integer> syncModifiedItems(String publicKey, int userId) {
+        return itemCache.get(publicKey).flatMap(list -> {
+            if (list == null || !list.userFound() || list.modifiedIds().isEmpty()) {
+                return Uni.createFrom().item(0);
+            }
+            List<ItemInfo> modified = list.items().stream().filter(i -> list.modifiedIds().contains(i.id())).toList();
+            return itemRepository.updateAll(userId, modified)
+                    .flatMap(v -> itemCache.get(publicKey))
+                    .flatMap(fresh -> {
+                        if (fresh == null) {
+                            return Uni.createFrom().voidItem();
+                        }
+                        Set<ItemInfo> written = Set.copyOf(modified);
+                        Set<Integer> stillModified = fresh.items().stream()
+                                .filter(i -> fresh.modifiedIds().contains(i.id()) && !written.contains(i))
+                                .map(ItemInfo::id).collect(Collectors.toSet());
+                        ItemList updated = new ItemList(true, fresh.items(), fresh.pendingIds(), fresh.insertingIds(),
+                                stillModified);
+                        return updated.hasChanges() ? itemCache.persist(publicKey, updated) : itemCache.put(publicKey, updated);
+                    })
+                    .replaceWith(modified.size());
+        });
     }
 
     /** Inserts the pending items with the ids they already have, so the client's ids stay valid. */
@@ -167,7 +199,7 @@ public class CacheSyncService {
             Set<Integer> ids = pending.stream().map(ItemInfo::id).collect(Collectors.toSet());
             // noted in Redis before writing: should we fail before markInserted, a sale knows the database may
             // hold these items
-            ItemList inserting = new ItemList(true, list.items(), list.pendingIds(), ids);
+            ItemList inserting = new ItemList(true, list.items(), list.pendingIds(), ids, list.modifiedIds());
             return itemCache.persist(publicKey, inserting)
                     .flatMap(v -> itemRepository.insertAll(userId, pending))
                     .flatMap(v -> markInserted(publicKey, userId, ids))
@@ -191,9 +223,9 @@ public class CacheSyncService {
                     .collect(Collectors.toSet());
             Set<Integer> inserting = fresh.insertingIds().stream().filter(id -> !inserted.contains(id))
                     .collect(Collectors.toSet());
-            ItemList updated = new ItemList(true, fresh.items(), pending, inserting);
+            ItemList updated = new ItemList(true, fresh.items(), pending, inserting, fresh.modifiedIds());
             // the list may expire again once nothing in it is missing from the database
-            Uni<Void> write = pending.isEmpty() ? itemCache.put(publicKey, updated) : itemCache.persist(publicKey, updated);
+            Uni<Void> write = updated.hasChanges() ? itemCache.persist(publicKey, updated) : itemCache.put(publicKey, updated);
             return write.flatMap(v -> itemRepository.deleteByIds(userId, sold));
         });
     }

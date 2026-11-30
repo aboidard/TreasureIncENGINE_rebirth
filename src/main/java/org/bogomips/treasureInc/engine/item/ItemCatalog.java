@@ -256,6 +256,23 @@ class ItemCatalog {
                 Equipment.randomStats(kind, rarity, random));
     }
 
+    /**
+     * An ordinary item made an equipment by the forge: a kind drawn at random, then the name and a sprite of this
+     * kind and its stats, exactly as {@link #generate(int, Rarity)} makes an equipment of the item's rarity.
+     * It keeps its id, its rarity, its price, its description and its creation date.
+     */
+    public ItemInfo forge(ItemInfo item) {
+        if (equipmentKinds.isEmpty()) {
+            throw new IllegalStateException("the client has no sprite of equipment: nothing can be forged");
+        }
+        Rarity rarity = Rarity.fromValue(item.rarity());
+        Kind kind = equipmentKinds.get(random.nextInt(equipmentKinds.size()));
+        List<Integer> sprites = equipmentSprites.get(kind);
+        return new ItemInfo(item.id(), itemName(kind.nouns, rarity, random), item.description(),
+                sprites.get(random.nextInt(sprites.size())), item.price(), item.rarity(), item.createdAt(),
+                Instant.now().toString(), item.descriptionId(), Equipment.randomStats(kind, rarity, random));
+    }
+
     /** Text for a stored description id; null if the id is unknown. */
     public static String description(Rarity rarity, Integer id) {
         List<String> list = descriptions(rarity);

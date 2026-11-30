@@ -11,6 +11,7 @@ import org.bogomips.treasureInc.engine.user.User;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -66,6 +67,28 @@ class PanacheItemRepository implements ItemService.Repository {
                     List<Item> missing = entities.stream().filter(e -> !written.contains(e.id)).toList();
                     return missing.isEmpty() ? Uni.createFrom().voidItem() : Item.persist(missing);
                 }));
+    }
+
+    @Override
+    public Uni<Void> updateAll(int userId, List<ItemInfo> items) {
+        if (items.isEmpty()) {
+            return Uni.createFrom().voidItem();
+        }
+        Map<Integer, ItemInfo> byId = items.stream().collect(Collectors.toMap(ItemInfo::id, i -> i, (a, b) -> b));
+        LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+        // the rows are loaded in the transaction and changed: Hibernate writes them when it commits
+        return Panache.withTransaction(() -> Item.<Item>list("userId = ?1 and id in ?2", userId, List.copyOf(byId.keySet()))
+                .invoke(rows -> rows.forEach(row -> {
+                    ItemInfo item = byId.get(row.id);
+                    row.name = item.name();
+                    row.description = item.resolvedDescription();
+                    row.graphics = item.graphics();
+                    row.price = item.price();
+                    row.rarity = item.rarity();
+                    row.stats = item.stats();
+                    row.updatedAt = now;
+                }))
+                .replaceWithVoid());
     }
 
     @Override
