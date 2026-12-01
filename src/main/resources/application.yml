@@ -105,7 +105,7 @@ engine:
     max-wait: 5s
 quarkus:
   application:
-    name: maestro
+    name: engine
     version: 0.0.6
   redis:
     # every Redis command takes a connection of this pool: with the defaults of Quarkus (6 connections, 24 commands
