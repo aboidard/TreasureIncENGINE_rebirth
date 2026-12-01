@@ -19,6 +19,7 @@ import org.bogomips.treasureInc.engine.user.UserService;
 import org.bogomips.treasureInc.engine.user.UserService.SpendResult;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -163,11 +164,11 @@ class ExpeditionService {
                             ExpeditionRules.share(rules.xpAtLevel(event.level(), floors, NO_RARITY),
                                     run.floorsCompleted(), floors),
                             run.floorsCompleted(), run.bonusItems(), run.monstersFought(), event.level(),
-                            event.rewardGems(), event.rewardMoney());
-                    return store.put(publicKey, expedition)
+                            event.rewardGems(), event.rewardMoney(), null);
+                    return drawChests(publicKey, expedition, run).flatMap(drawn -> store.put(publicKey, drawn.expedition())
                             .flatMap(v -> events.countRun(publicKey, event.code()))
-                            .replaceWith(new StartResult(SpendResult.Status.OK, expedition, user.money(), false,
-                                    false, run, false));
+                            .replaceWith(new StartResult(SpendResult.Status.OK, drawn.expedition(), user.money(),
+                                    false, false, drawn.run(), false)));
                 });
             });
         });
@@ -210,21 +211,60 @@ class ExpeditionService {
                             ExpeditionRules.share(rules.xp(location, difficulty, rarity), run.floorsCompleted(),
                                     difficulty),
                             run.floorsCompleted(), run.bonusItems(), run.monstersFought());
-                    return store.put(publicKey, expedition)
+                    return drawChests(publicKey, expedition, run).flatMap(drawn -> store.put(publicKey, drawn.expedition())
                             .flatMap(v -> store.clearDug(publicKey, location))
-                            .replaceWith(new StartResult(SpendResult.Status.OK, expedition, spent.money(), false,
-                                    false, run, false));
+                            .replaceWith(new StartResult(SpendResult.Status.OK, drawn.expedition(), spent.money(),
+                                    false, false, drawn.run(), false)));
                 });
             });
         });
     }
 
     /**
-     * Generates the items of the expedition's chest; the expedition is removed, so a chest only opens once and its
-     * character is available again. Each "luck_charm" item worn by the character may add one item to the chest.
-     * The character earns the experience points of the expedition.
-     * An expedition whose character died on the way only brings back the share of the floors it finished, of the
-     * items as of the experience: nothing at all when it died on the first floor.
+     * Draws the items of the chests of the floors when the expedition is sent: the expedition keeps them until its
+     * chest is opened, and the run only tells the best rarity of each chest. A floor's chest holds the share of the
+     * items that floor adds (see {@link ExpeditionRules#share}) and what the skills of the character found there.
+     * The chest of the last floor it finished also holds what its luck charms add, and the items its skills found on
+     * the floor where it died; a character that died on the first floor brings back nothing.
+     */
+    private Uni<Drawn> drawChests(String publicKey, Expedition expedition, ExpeditionRun run) {
+        int floors = expedition.difficulty();
+        int completed = expedition.completed();
+        List<Integer> loot = lootOf(expedition);
+        // a character that comes back with nothing has no chest for its luck charms to fill
+        Uni<Integer> lucky = expedition.itemsFound() > 0 && completed > 0 ? luckyItems(publicKey, expedition)
+                : Uni.createFrom().item(0);
+        return lucky.map(bonus -> {
+            List<ItemInfo> all = new ArrayList<>();
+            List<String> chests = new ArrayList<>();
+            for (int floor = 1; floor <= completed; floor++) {
+                int count = ExpeditionRules.share(expedition.itemCount(), floor, floors)
+                        - ExpeditionRules.share(expedition.itemCount(), floor - 1, floors)
+                        + run.floors().get(floor - 1).looted();
+                if (floor == completed) {
+                    count += bonus;
+                    if (completed < run.floors().size()) {
+                        count += run.floors().get(completed).looted();
+                    }
+                }
+                List<ItemInfo> chest = items.roll(count, loot);
+                all.addAll(chest);
+                chests.add(ItemService.bestRarity(chest));
+            }
+            return new Drawn(expedition.withLoot(List.copyOf(all)), run.withChests(chests));
+        });
+    }
+
+    private record Drawn(Expedition expedition, ExpeditionRun run) {
+    }
+
+    /**
+     * Gives the user the items of the expedition's chest, those drawn when it was sent (see {@link #drawChests}); the
+     * expedition is removed, so a chest only opens once and its character is available again. The character earns
+     * the experience points of the expedition.
+     * An expedition sent before the chests were drawn has its items generated now, as they were then: each
+     * "luck_charm" item worn by the character may add one, and a character that died on the way only brings back the
+     * share of the floors it finished, of the items as of the experience: nothing at all on the first floor.
      */
     Uni<OpenResult> open(String publicKey, String privateKey, String expeditionId) {
         return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> {
@@ -235,11 +275,7 @@ class ExpeditionService {
                 if (expedition == null) {
                     return Uni.createFrom().item(OpenResult.of(OpenResult.Status.NOT_FOUND));
                 }
-                int found = expedition.itemsFound();
-                // a character that comes back with nothing has no chest for its luck charms to fill
-                Uni<Integer> lucky = found > 0 ? luckyItems(publicKey, expedition) : Uni.createFrom().item(0);
-                return lucky.flatMap(bonus -> items.generateLocked(publicKey, privateKey, found + bonus,
-                                lootOf(expedition)))
+                return chestItems(publicKey, privateKey, expedition)
                         .flatMap(generated -> experience(publicKey, expedition)
                                 .flatMap(xp -> reward(publicKey, expedition, user)
                                         .flatMap(rewarded -> store.remove(publicKey, expeditionId)
@@ -250,6 +286,17 @@ class ExpeditionService {
                                                         rewarded)))));
             });
         }));
+    }
+
+    /** The items the user receives from the expedition's chest, with their ids. */
+    private Uni<List<ItemInfo>> chestItems(String publicKey, String privateKey, Expedition expedition) {
+        if (expedition.loot() != null) {
+            return items.storeLocked(publicKey, privateKey, expedition.loot());
+        }
+        int found = expedition.itemsFound();
+        // a character that comes back with nothing has no chest for its luck charms to fill
+        Uni<Integer> lucky = found > 0 ? luckyItems(publicKey, expedition) : Uni.createFrom().item(0);
+        return lucky.flatMap(bonus -> items.generateLocked(publicKey, privateKey, found + bonus, lootOf(expedition)));
     }
 
     /** What an expedition counts for in the quests, once its chest is opened. */
@@ -341,16 +388,25 @@ class ExpeditionService {
             @JsonProperty("monsters") Integer monsters,
             @JsonProperty("level") Integer level,
             @JsonProperty("gems") Integer gems,
-            @JsonProperty("money") Integer money) {
+            @JsonProperty("money") Integer money,
+            @JsonProperty("loot") List<ItemInfo> loot) {
 
         /**
          * An expedition to a location of the story. level, gems and money are only set for an event: its level
-         * (a location of the story has its own), and what its chest gives besides the items.
+         * (a location of the story has its own), and what its chest gives besides the items. loot is what its
+         * chests hold, drawn when it is sent, without ids (null for an expedition sent before the chests were drawn:
+         * its items are generated when its chest is opened).
          */
         Expedition(String id, String location, int difficulty, int rarity, int itemCount, String createdAt,
                    Integer character, Integer xp, Integer floorsCompleted, Integer bonusItems, Integer monsters) {
             this(id, location, difficulty, rarity, itemCount, createdAt, character, xp, floorsCompleted, bonusItems,
-                    monsters, null, null, null);
+                    monsters, null, null, null, null);
+        }
+
+        /** The same expedition, its chests holding these items. */
+        Expedition withLoot(List<ItemInfo> loot) {
+            return new Expedition(id, location, difficulty, rarity, itemCount, createdAt, character, xp,
+                    floorsCompleted, bonusItems, monsters, level, gems, money, loot);
         }
 
         /** The gems the character brings back: the share of the floors it finished. */

@@ -112,7 +112,7 @@ public class ItemService {
     public Uni<List<ItemInfo>> generateLocked(String publicKey, String privateKey, int count, String rarityValue) {
         ItemCatalog.Rarity rarity = rarityValue == null ? null : ItemCatalog.Rarity.fromValue(rarityValue);
         return generateLocked(publicKey, privateKey, count,
-                id -> rarity == null ? catalog.generate(id) : catalog.generate(id, rarity));
+                (index, id) -> rarity == null ? catalog.generate(id) : catalog.generate(id, rarity));
     }
 
     /**
@@ -121,11 +121,30 @@ public class ItemService {
      */
     public Uni<List<ItemInfo>> generateLocked(String publicKey, String privateKey, int count,
                                               List<Integer> rarityWeights) {
-        return generateLocked(publicKey, privateKey, count, id -> catalog.generate(id, rarityWeights));
+        return generateLocked(publicKey, privateKey, count, (index, id) -> catalog.generate(id, rarityWeights));
     }
 
+    /**
+     * Items drawn now from these chances (see {@link #generateLocked(String, String, int, List)}), without an id and
+     * kept nowhere: the chests of an expedition, drawn when it is sent and given when it is opened (see
+     * {@link #storeLocked}).
+     */
+    public List<ItemInfo> roll(int count, List<Integer> rarityWeights) {
+        List<ItemInfo> rolled = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            rolled.add(catalog.generate(0, rarityWeights));
+        }
+        return rolled;
+    }
+
+    /** Gives the user items drawn by {@link #roll}, each with a new id, like {@link #generateLocked}. */
+    public Uni<List<ItemInfo>> storeLocked(String publicKey, String privateKey, List<ItemInfo> rolled) {
+        return generateLocked(publicKey, privateKey, rolled.size(), (index, id) -> rolled.get(index).withId(id));
+    }
+
+    /** @param generator the item of each new id, from its index among them */
     private Uni<List<ItemInfo>> generateLocked(String publicKey, String privateKey, int count,
-                                               java.util.function.IntFunction<ItemInfo> generator) {
+                                               java.util.function.BiFunction<Integer, Integer, ItemInfo> generator) {
         return users.openSession(publicKey, privateKey).flatMap(user -> {
             if (user == null) {
                 return Uni.createFrom().nullItem();
@@ -135,7 +154,10 @@ public class ItemService {
                 return Uni.createFrom().item(List.<ItemInfo>of());
             }
             return newIds(count).flatMap(ids -> {
-                List<ItemInfo> generated = ids.stream().map(generator::apply).toList();
+                List<ItemInfo> generated = new ArrayList<>();
+                for (int i = 0; i < ids.size(); i++) {
+                    generated.add(generator.apply(i, ids.get(i)));
+                }
                 return list(publicKey).flatMap(current -> {
                     List<ItemInfo> all = new ArrayList<>(current.userFound() ? current.items() : List.of());
                     all.addAll(generated);
@@ -148,6 +170,12 @@ public class ItemService {
                 });
             });
         });
+    }
+
+    /** The best rarity of these items ("common"... "legendary"); null when there is none. */
+    public static String bestRarity(List<ItemInfo> found) {
+        return found.stream().map(item -> ItemCatalog.Rarity.fromValue(item.rarity()))
+                .max(java.util.Comparator.naturalOrder()).map(ItemCatalog.Rarity::value).orElse(null);
     }
 
     /** True for the value of a rarity of the items: "common", "uncommon", "rare", "epic" or "legendary". */

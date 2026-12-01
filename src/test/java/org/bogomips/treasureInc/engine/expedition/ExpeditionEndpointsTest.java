@@ -621,10 +621,12 @@ class ExpeditionEndpointsTest {
     @Test
     void eachLuckCharmOfTheCharacterMayAddAnItemToTheChest() throws Exception {
         wearLuckCharms();
+        // the charms work or not when the expedition is sent: its chests are drawn then
+        luckRoll = 24;
         JsonNode sent = start("\"location\":\"mordak\",\"difficulty\":4,\"character\":1");
         int expected = sent.at("/payload/itemCount").asInt();
 
-        luckRoll = 24;
+        luckRoll = 99;
         JsonNode r = open(sent.at("/payload/expeditionId").asText());
         assertEquals(200, r.get("status").asInt());
         assertEquals(expected + 2, r.at("/payload/items").size(), "one more item for each of the two charms");
@@ -633,9 +635,10 @@ class ExpeditionEndpointsTest {
     @Test
     void aLuckCharmDoesNotAlwaysWork() throws Exception {
         wearLuckCharms();
+        luckRoll = 25;
         JsonNode sent = start("\"location\":\"mordak\",\"difficulty\":4,\"character\":1");
 
-        luckRoll = 25;
+        luckRoll = 0;
         JsonNode r = open(sent.at("/payload/expeditionId").asText());
         assertEquals(sent.at("/payload/itemCount").asInt(), r.at("/payload/items").size());
     }
@@ -643,9 +646,9 @@ class ExpeditionEndpointsTest {
     @Test
     void theLuckCharmsOfAnotherCharacterDoNotCount() throws Exception {
         wearLuckCharms();
+        luckRoll = 0;
         JsonNode sent = start("\"location\":\"mordak\",\"difficulty\":4,\"character\":2");
 
-        luckRoll = 0;
         JsonNode r = open(sent.at("/payload/expeditionId").asText());
         assertEquals(sent.at("/payload/itemCount").asInt(), r.at("/payload/items").size());
     }
@@ -669,6 +672,48 @@ class ExpeditionEndpointsTest {
 
         assertEquals(404, open(id).get("status").asInt());
         assertEquals(expected, itemLists.get(PUB).items().size(), "no item from the second opening");
+    }
+
+    @Test
+    void theChestsAreDrawnWhenTheExpeditionIsSentAndOnlyTheirRarityIsTold() throws Exception {
+        JsonNode sent = start("\"location\":\"mordak\",\"difficulty\":4,\"character\":2");
+        Expedition expedition = stored.get(sent.at("/payload/expeditionId").asText());
+        List<ItemInfo> drawn = expedition.loot();
+        int itemCount = sent.at("/payload/itemCount").asInt();
+        assertTrue(itemCount > 0 && itemCount < 4, "fewer items than floors");
+        assertEquals(itemCount, drawn.size(), "every item is drawn when it is sent");
+
+        JsonNode floors = sent.at("/payload/run/floors");
+        boolean someEmpty = false;
+        List<ItemInfo> told = new ArrayList<>();
+        for (int floor = 0; floor < floors.size(); floor++) {
+            JsonNode chest = floors.get(floor).get("chest");
+            int count = ExpeditionRules.share(itemCount, floor + 1, 4) - ExpeditionRules.share(itemCount, floor, 4);
+            if (count == 0) {
+                assertTrue(chest.isNull(), "an empty chest tells nothing");
+                someEmpty = true;
+            } else {
+                assertTrue(ItemService.isRarity(chest.asText()));
+                told.add(new ItemInfo(0, "", "", 0, 0, chest.asText(), "", ""));
+            }
+            assertFalse(floors.get(floor).has("looted"), "nothing more of the items is sent");
+        }
+        assertTrue(someEmpty, "fewer items than floors: some floors have none");
+        assertEquals(ItemService.bestRarity(drawn), ItemService.bestRarity(told));
+
+        JsonNode opened = open(expedition.id());
+        List<String> given = new ArrayList<>();
+        opened.at("/payload/items").forEach(item -> given.add(item.get("name").asText() + "/" + item.get("rarity").asText()));
+        assertEquals(drawn.stream().map(item -> item.name() + "/" + item.rarity()).toList(), given,
+                "the chest gives the items drawn when it was sent");
+    }
+
+    @Test
+    void theChestsOfTheFloorsADeadCharacterNeverReachedAreEmpty() throws Exception {
+        JsonNode r = startGuarded("\"location\":\"ondrakar\",\"difficulty\":10,\"character\":2");
+        int completed = r.at("/payload/run/floorsCompleted").asInt();
+        assertTrue(r.at("/payload/run/floors/" + completed + "/chest").isNull());
+        assertEquals(13 * completed / 10, stored.get(r.at("/payload/expeditionId").asText()).loot().size());
     }
 
     // ---- obstacles and fights

@@ -55,6 +55,7 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
         boolean dead = false;
         for (int floor = 1; floor <= floors && !dead; floor++) {
             List<Encounter> encounters = new ArrayList<>();
+            int looted = 0;
             for (Spot spot : spots(obstacles, random)) {
                 String type = spot.type();
                 int position = spot.position();
@@ -75,6 +76,7 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
                 }
                 if (fighter.has(Skill.LOOTER) && random.nextInt(100) < LOOTER_CHANCE) {
                     bonusItems++;
+                    looted++;
                 }
             }
             int healed = 0;
@@ -85,9 +87,23 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
                     hp += healed;
                 }
             }
-            done.add(new Floor(List.copyOf(encounters), healed, hp));
+            done.add(new Floor(List.copyOf(encounters), healed, hp, looted, null));
         }
         return new ExpeditionRun(fighter.maxHp(), List.copyOf(done), completed, dead, bonusItems);
+    }
+
+    /**
+     * The same run, the chest of each floor telling the best rarity of its items: "common"... "legendary", or null
+     * for an empty chest or one the character never reached.
+     */
+    ExpeditionRun withChests(List<String> chests) {
+        List<Floor> told = new ArrayList<>();
+        for (int i = 0; i < floors.size(); i++) {
+            Floor floor = floors.get(i);
+            told.add(new Floor(floor.encounters(), floor.healed(), floor.hpEnd(), floor.looted(),
+                    i < chests.size() ? chests.get(i) : null));
+        }
+        return new ExpeditionRun(maxHp, List.copyOf(told), floorsCompleted, dead, bonusItems);
     }
 
     /** How many monsters the character fought, guardians included and whoever won. */
@@ -137,14 +153,18 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
     /**
      * @param healed the life the character recovered at the end of the floor (see {@link Skill#REGENERATION})
      * @param hpEnd  its life when it leaves the floor: 0 when it died there
+     * @param looted the items its skills found on the floor (see {@link Skill#LOOTER}); never sent to the client
+     * @param chest  the best rarity of the items of its chest, null when it is empty: the client only learns this
+     *               of the items before the chest of the expedition is opened
      */
-    record Floor(List<Encounter> encounters, int healed, int hpEnd) {
+    record Floor(List<Encounter> encounters, int healed, int hpEnd, int looted, String chest) {
 
         Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("encounters", encounters.stream().map(Encounter::toMap).toList());
             m.put("healed", healed);
             m.put("hpEnd", hpEnd);
+            m.put("chest", chest);
             return m;
         }
     }
