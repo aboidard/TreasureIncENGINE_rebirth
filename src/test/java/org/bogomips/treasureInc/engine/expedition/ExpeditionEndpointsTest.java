@@ -260,7 +260,7 @@ class ExpeditionEndpointsTest {
             rules, characters, events, users);
 
     /** The launch event: once a day, 1000 gems, no item. */
-    private static final GameEvent LAUNCH = new GameEvent("lancement", "Lancement", null, "lancement", 1, 10, 1000, 0,
+    private static final GameEvent LAUNCH = new GameEvent("lancement", "Lancement", null, "lancement", 1, "lac", 10, 1000, 0,
             0, 1, null, null, true, 0, null);
 
     // ---- events
@@ -273,9 +273,9 @@ class ExpeditionEndpointsTest {
     @Test
     void theOpenEventsAreListedWithWhatIsLeftToday() throws Exception {
         events.save(LAUNCH).await().indefinitely();
-        events.save(new GameEvent("fini", "Fini", null, null, 2, 5, 10, 0, 0, 1, null,
+        events.save(new GameEvent("fini", "Fini", null, null, 2, "mine", 5, 10, 0, 0, 1, null,
                 Instant.parse("2026-01-01T00:00:00Z"), true, 0, null)).await().indefinitely();
-        events.save(new GameEvent("off", "Off", null, null, 2, 5, 10, 0, 0, 1, null, null, false, 0, null))
+        events.save(new GameEvent("off", "Off", null, null, 2, "mine", 5, 10, 0, 0, 1, null, null, false, 0, null))
                 .await().indefinitely();
 
         JsonNode r = call(endpoints.getEvents(), "\"private_key\":\"" + PRIV + "\"");
@@ -285,6 +285,7 @@ class ExpeditionEndpointsTest {
         assertEquals("lancement", list.get(0).get("code").asText());
         assertEquals(1000, list.get(0).at("/rewards/gems").asInt());
         assertEquals(1, list.get(0).get("remainingToday").asInt());
+        assertEquals("lac", list.get(0).get("biome").asText(), "the biome of the event, whatever its level");
 
         assertEquals(401, call(endpoints.getEvents(), "\"private_key\":\"bad\"").get("status").asInt());
     }
@@ -316,7 +317,7 @@ class ExpeditionEndpointsTest {
 
     @Test
     void aClosedOrUnknownEventIsRefused() throws Exception {
-        events.save(new GameEvent("off", "Off", null, null, 2, 5, 10, 0, 0, 1, null, null, false, 0, null))
+        events.save(new GameEvent("off", "Off", null, null, 2, "mine", 5, 10, 0, 0, 1, null, null, false, 0, null))
                 .await().indefinitely();
         assertEquals(404, startEvent("off").get("status").asInt());
         assertEquals(404, startEvent("morgoth").get("status").asInt());
@@ -336,6 +337,18 @@ class ExpeditionEndpointsTest {
         assertEquals(1, e.maxPerDay(), "once a day unless told otherwise");
         assertTrue(e.enabled());
         assertFalse(e.open(NOW), "not started yet");
+        assertEquals("mine", e.biome(), "the mine unless told otherwise");
+    }
+
+    @Test
+    void theBiomeOfAnEventIsOneTheClientKnows() throws Exception {
+        assertEquals("garden", GameEvent.parse(mapper.readTree(
+                "{\"code\":\"x\",\"name\":\"X\",\"level\":1,\"biome\":\"Garden\",\"floors\":10}")).biome());
+        assertThrows(IllegalArgumentException.class, () -> GameEvent.parse(mapper.readTree(
+                "{\"code\":\"x\",\"name\":\"X\",\"level\":1,\"biome\":\"volcan\",\"floors\":10}")));
+        // an event mirrored before the biomes existed is in the mine
+        assertEquals("mine", GameEvent.fromJson(mapper.readTree("{\"code\":\"x\",\"level\":2}")).biome());
+        assertEquals("lac", GameEvent.fromJson(mapper.valueToTree(LAUNCH.toMap(NOW))).biome());
     }
     private int nextCharacter;
 
@@ -637,8 +650,8 @@ class ExpeditionEndpointsTest {
 
     @Test
     void openingAChestGivesTheItemsOfTheExpeditionOnce() throws Exception {
-        digs.put("bobafett/0", 1);
-        JsonNode sent = start("\"location\":\"bobafett\",\"difficulty\":5,\"case_id\":0");
+        digs.put("ondrakar/0", 1);
+        JsonNode sent = start("\"location\":\"ondrakar\",\"difficulty\":5,\"case_id\":0");
         String id = sent.at("/payload/expeditionId").asText();
         int expected = sent.at("/payload/itemCount").asInt();
         locked.clear();
@@ -668,7 +681,7 @@ class ExpeditionEndpointsTest {
 
     @Test
     void anExpeditionWithoutObstacleGoesToItsEnd() throws Exception {
-        JsonNode r = start("\"location\":\"bobafett\",\"difficulty\":10,\"character\":2");
+        JsonNode r = start("\"location\":\"ondrakar\",\"difficulty\":10,\"character\":2");
         JsonNode run = r.at("/payload/run");
         assertEquals(84, run.get("maxHp").asInt(), "Brok: 60 + 8 * 3 of constitution");
         assertEquals(10, run.get("floorsCompleted").asInt());
@@ -714,8 +727,8 @@ class ExpeditionEndpointsTest {
 
     @Test
     void aCharacterThatDiesBringsBackWhatItFoundBefore() throws Exception {
-        // Brok cannot go through ten guardians of Bobafett: he dies on the way
-        JsonNode r = startGuarded("\"location\":\"bobafett\",\"difficulty\":10,\"character\":2");
+        // Brok cannot go through ten guardians of Ondrakar: he dies on the way
+        JsonNode r = startGuarded("\"location\":\"ondrakar\",\"difficulty\":10,\"character\":2");
         JsonNode run = r.at("/payload/run");
         assertTrue(run.get("dead").asBoolean());
         int completed = run.get("floorsCompleted").asInt();
@@ -743,7 +756,7 @@ class ExpeditionEndpointsTest {
     void aCharacterThatDiesOnTheFirstFloorBringsBackNothing() throws Exception {
         wearLuckCharms();
         luckRoll = 0;
-        stored.put("lost", new Expedition("lost", "bobafett", 10, 0, 13, "t", 1, 0, 0, 0, null));
+        stored.put("lost", new Expedition("lost", "ondrakar", 10, 0, 13, "t", 1, 0, 0, 0, null));
 
         JsonNode opened = open("lost");
         assertEquals(200, opened.get("status").asInt());
@@ -864,7 +877,7 @@ class ExpeditionEndpointsTest {
 
     @Test
     void aCharacterAtTheHighestLevelEarnsNothing() throws Exception {
-        JsonNode sent = start("\"location\":\"bobafett\",\"difficulty\":10,\"character\":3");
+        JsonNode sent = start("\"location\":\"ondrakar\",\"difficulty\":10,\"character\":3");
         crews.cache.put(PUB, crews.cache.get(PUB).withXp(3, 494990));
 
         JsonNode xp = open(sent.at("/payload/expeditionId").asText()).at("/payload/xp");
@@ -873,7 +886,7 @@ class ExpeditionEndpointsTest {
         assertEquals(100, xp.get("level").asInt());
         assertEquals(0, xp.get("xpNext").asInt());
 
-        sent = start("\"location\":\"bobafett\",\"difficulty\":10,\"character\":3");
+        sent = start("\"location\":\"ondrakar\",\"difficulty\":10,\"character\":3");
         xp = open(sent.at("/payload/expeditionId").asText()).at("/payload/xp");
         assertEquals(0, xp.get("gained").asInt());
         assertEquals(100, xp.get("level").asInt());

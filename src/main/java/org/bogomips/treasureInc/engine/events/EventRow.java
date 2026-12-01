@@ -26,6 +26,8 @@ public class EventRow extends PanacheEntityBase {
 
     public Integer level;
 
+    public String biome;
+
     public Integer floors;
 
     @Column(name = "rewardgems")
@@ -60,6 +62,7 @@ public class EventRow extends PanacheEntityBase {
         description = e.description();
         image = e.image();
         level = e.level();
+        biome = e.biome();
         floors = e.floors();
         rewardGems = e.rewardGems();
         rewardMoney = e.rewardMoney();
@@ -73,7 +76,8 @@ public class EventRow extends PanacheEntityBase {
     }
 
     GameEvent toEvent() {
-        return new GameEvent(code, name, description, image, or(level, 1), or(floors, GameEvent.MAX_FLOORS),
+        return new GameEvent(code, name, description, image, or(level, 1),
+                GameEvent.biomeOrDefault(biome), or(floors, GameEvent.MAX_FLOORS),
                 or(rewardGems, 0), or(rewardMoney, 0), or(rewardItems, 0), or(maxPerDay, 0), instant(startAt),
                 instant(endAt), Boolean.TRUE.equals(enabled), or(sortOrder, 0), instant(updatedAt));
     }

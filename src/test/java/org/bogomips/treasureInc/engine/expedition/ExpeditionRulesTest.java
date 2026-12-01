@@ -77,7 +77,7 @@ class ExpeditionRulesTest {
             public Map<String, Location> locations() {
                 return Map.of("mordak", location(1, 880, 110, 10, 0, 0),
                         "gardakan", location(2, 650, 200, 140, 9, 1),
-                        "bobafett", location(3, 450, 280, 220, 45, 5));
+                        "ondrakar", location(3, 450, 280, 220, 45, 5));
             }
         };
     }
@@ -106,13 +106,13 @@ class ExpeditionRulesTest {
     @Test
     void itemCountTable() {
         assertItemCounts("mordak", 1, 1, 1, 1, 1, 2);
-        assertItemCounts("bobafett", 1, 1, 2, 2, 2, 3);
+        assertItemCounts("ondrakar", 1, 1, 2, 2, 2, 3);
         assertItemCounts("mordak", 5, 4, 5, 6, 7, 8);
         assertItemCounts("gardakan", 5, 5, 6, 8, 9, 10);
-        assertItemCounts("bobafett", 5, 6, 8, 9, 11, 13);
+        assertItemCounts("ondrakar", 5, 6, 8, 9, 11, 13);
         assertItemCounts("mordak", 10, 8, 9, 11, 13, 15);
         assertItemCounts("gardakan", 10, 10, 13, 15, 15, 15);
-        assertItemCounts("bobafett", 10, 13, 15, 15, 15, 15);
+        assertItemCounts("ondrakar", 10, 13, 15, 15, 15, 15);
     }
 
     @Test
@@ -130,7 +130,7 @@ class ExpeditionRulesTest {
     @Test
     void costDependsOnDifficultyAndLocation() {
         assertEquals(1000, rules.cost("gardakan", 5));
-        assertEquals(3000, rules.cost("bobafett", 10));
+        assertEquals(3000, rules.cost("ondrakar", 10));
     }
 
     @Test
@@ -143,7 +143,7 @@ class ExpeditionRulesTest {
     void lootGetsBetterWithTheLevel() {
         assertEquals(List.of(880, 110, 10, 0, 0), rules.loot("mordak"));
         assertEquals(ExpeditionService.STANDARD_LOOT, rules.loot("gardakan"));
-        assertEquals(List.of(450, 280, 220, 45, 5), rules.loot("bobafett"));
+        assertEquals(List.of(450, 280, 220, 45, 5), rules.loot("ondrakar"));
     }
 
     @Test
@@ -168,7 +168,7 @@ class ExpeditionRulesTest {
         assertEquals(12, rules.xp("mordak", 1, 1));
         assertEquals(100, rules.xp("mordak", 10, 0));
         assertEquals(150, rules.xp("gardakan", 5, 2));
-        assertEquals(600, rules.xp("bobafett", 10, 4));
+        assertEquals(600, rules.xp("ondrakar", 10, 4));
     }
 
     @Test
@@ -187,7 +187,7 @@ class ExpeditionRulesTest {
     @Test
     void locationNamesIgnoreCase() {
         assertEquals("mordak", rules.locationKey("Mordak"));
-        assertEquals("bobafett", rules.locationKey("BOBAFETT"));
+        assertEquals("ondrakar", rules.locationKey("ONDRAKAR"));
         assertNull(rules.locationKey("morgoth"));
         assertNull(rules.locationKey(null));
     }
