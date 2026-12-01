@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -15,6 +17,8 @@ import java.util.regex.Pattern;
  * @param code        the id of the event, e.g. "lancement"
  * @param image       the name of a sprite of the client (Resources/Events/&lt;image&gt;) or the URL of a picture
  * @param level       the difficulty, from 1 (easy, one star) to 3 (hard, three stars): what is met there
+ * @param biome       where the expedition happens, whatever its level: the background the client shows, one of
+ *                    {@link #BIOMES} ("mine" by default)
  * @param floors      the number of floors of its expeditions
  * @param rewardGems  gems given when the chest is opened (the share of the floors finished when the character died)
  * @param rewardMoney money given likewise
@@ -26,12 +30,15 @@ import java.util.regex.Pattern;
  * @param sortOrder   the events are listed by increasing sortOrder
  * @param updatedAt   the last change; null when never changed
  */
-public record GameEvent(String code, String name, String description, String image, int level, int floors,
+public record GameEvent(String code, String name, String description, String image, int level, String biome, int floors,
                         int rewardGems, int rewardMoney, int rewardItems, int maxPerDay, Instant start, Instant end,
                         boolean enabled, int sortOrder, Instant updatedAt) {
 
     public static final Pattern CODE = Pattern.compile("[a-z0-9_-]{1,40}");
     public static final int MAX_LEVEL = 3;
+    /** The biomes the client has backgrounds for (the values of its enum Biome, in lowercase). */
+    public static final List<String> BIOMES = List.of("mine", "garden", "lac");
+    public static final String DEFAULT_BIOME = "mine";
     public static final int MAX_FLOORS = 10;
     public static final int MAX_ITEMS = 15;
     public static final int MAX_NAME = 100;
@@ -61,7 +68,7 @@ public record GameEvent(String code, String name, String description, String ima
     }
 
     public GameEvent withUpdatedAt(Instant at) {
-        return new GameEvent(code, name, description, image, level, floors, rewardGems, rewardMoney, rewardItems,
+        return new GameEvent(code, name, description, image, level, biome, floors, rewardGems, rewardMoney, rewardItems,
                 maxPerDay, start, end, enabled, sortOrder, at);
     }
 
@@ -73,6 +80,7 @@ public record GameEvent(String code, String name, String description, String ima
         m.put("description", description);
         m.put("image", image);
         m.put("level", level);
+        m.put("biome", biome);
         m.put("floors", floors);
         m.put("rewards", rewards());
         m.put("maxPerDay", maxPerDay);
@@ -93,6 +101,7 @@ public record GameEvent(String code, String name, String description, String ima
         m.put("description", description);
         m.put("image", image);
         m.put("level", level);
+        m.put("biome", biome);
         m.put("floors", floors);
         m.put("rewards", rewards());
         m.put("maxPerDay", maxPerDay);
@@ -119,7 +128,8 @@ public record GameEvent(String code, String name, String description, String ima
         }
         JsonNode rewards = node.path("rewards");
         return new GameEvent(code, textOrNull(node, "name"), textOrNull(node, "description"),
-                textOrNull(node, "image"), node.path("level").asInt(1), node.path("floors").asInt(MAX_FLOORS),
+                textOrNull(node, "image"), node.path("level").asInt(1), biomeOrDefault(textOrNull(node, "biome")),
+                node.path("floors").asInt(MAX_FLOORS),
                 rewards.path("gems").asInt(0), rewards.path("money").asInt(0), rewards.path("items").asInt(0),
                 node.path("maxPerDay").asInt(0), instantOrNull(node, "start"), instantOrNull(node, "end"),
                 node.path("enabled").asBoolean(false), node.path("sortOrder").asInt(0),
@@ -127,7 +137,7 @@ public record GameEvent(String code, String name, String description, String ima
     }
 
     /**
-     * Reads an event sent by Maestro: {code, name, description, image, level, floors, rewards: {gems, money, items},
+     * Reads an event sent by Maestro: {code, name, description, image, level, biome, floors, rewards: {gems, money, items},
      * maxPerDay, start, end, enabled, sortOrder}. code, name, level and floors are required.
      *
      * @throws IllegalArgumentException with what is wrong
@@ -145,6 +155,10 @@ public record GameEvent(String code, String name, String description, String ima
         String image = text(node, "image", MAX_IMAGE, false);
         int level = integer(node, "level", 1, MAX_LEVEL, null);
         int floors = integer(node, "floors", 1, MAX_FLOORS, null);
+        String biome = text(node, "biome", 20, false);
+        if (biome != null && !BIOMES.contains(biome.toLowerCase(Locale.ROOT))) {
+            throw new IllegalArgumentException("biome is one of " + String.join(", ", BIOMES));
+        }
         JsonNode rewards = node.path("rewards");
         if (!rewards.isMissingNode() && !rewards.isNull() && !rewards.isObject()) {
             throw new IllegalArgumentException("rewards is {gems, money, items}");
@@ -163,7 +177,7 @@ public record GameEvent(String code, String name, String description, String ima
             throw new IllegalArgumentException("enabled is true or false");
         }
         int sortOrder = integer(node, "sortOrder", Integer.MIN_VALUE, Integer.MAX_VALUE, 0);
-        return new GameEvent(code, name, description, image, level, floors, gems, money, items, maxPerDay, start, end,
+        return new GameEvent(code, name, description, image, level, biomeOrDefault(biome), floors, gems, money, items, maxPerDay, start, end,
                 enabled == null || enabled.isNull() || enabled.asBoolean(), sortOrder, null);
     }
 
@@ -214,6 +228,12 @@ public record GameEvent(String code, String name, String description, String ima
             // below
         }
         throw new IllegalArgumentException(field + " is an ISO-8601 time, e.g. 2026-11-22T14:00:00Z");
+    }
+
+    /** The biome in lowercase; {@link #DEFAULT_BIOME} when there is none or it is unknown. */
+    static String biomeOrDefault(String biome) {
+        String b = biome == null ? null : biome.strip().toLowerCase(Locale.ROOT);
+        return b != null && BIOMES.contains(b) ? b : DEFAULT_BIOME;
     }
 
     private static String textOrNull(JsonNode node, String field) {

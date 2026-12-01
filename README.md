@@ -195,7 +195,7 @@ Chaque personnage a un **niveau**, de 1 à 100, et gagne de l'**expérience** en
 
 - **Gain.** À l'ouverture du coffre, le personnage de l'expédition gagne
   `étages × engine.expeditions.xp-per-floor (10) × niveau du lieu × (1 + 0,25 × rareté)` points (arrondi à l'entier inférieur) :
-  de 10 points pour un étage à Mordak à 600 pour dix étages à Bobafett sur une case légendaire. Le montant est fixé à l'envoi
+  de 10 points pour un étage à Mordak à 600 pour dix étages à Ondrakar sur une case légendaire. Le montant est fixé à l'envoi
   et renvoyé par `startExpedition` (`xp`).
 - **Niveaux.** Passer du niveau `n` au suivant demande `100 × n` points : chaque niveau est plus long que le précédent
   (100 points pour le niveau 2, 9 900 pour le niveau 100, 495 000 en tout). Au niveau 100 un personnage ne gagne plus rien.

@@ -59,7 +59,7 @@ engine:
     locations:
       mordak: { level: 1, loot: [880, 110, 10, 0, 0] }
       gardakan: { level: 2, loot: [650, 200, 140, 9, 1] }
-      bobafett: { level: 3, loot: [450, 280, 220, 45, 5] }
+      ondrakar: { level: 3, loot: [450, 280, 220, 45, 5] }
   quests:
     # how many quests of QuestCatalog are drawn for a player each day, and each week (from Monday)
     daily-count: 3
