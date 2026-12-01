@@ -101,6 +101,30 @@ Le comptage est « au mieux » : une erreur Redis est journalisée et ne retarde
 - La synchronisation travaille toujours sur une copie fraîche de la session, sous verrou, et sait réconcilier les objets créés ou vendus pendant l'écriture.
 - Parcours incrémental du cache (jamais tout chargé en mémoire).
 
+### Clés des joueurs
+Un joueur est identifié par une **clé publique** (11 chiffres) et s'authentifie avec une **clé privée** (30 caractères
+alphanumériques tirés par `SecureRandom`). La clé privée n'est renvoyée qu'une fois, en clair, par `createUser` ; le
+moteur ne la stocke jamais en clair (`PrivateKeyHash`) :
+
+- **En base**, `users.private_key` contient `sha256$<sel>$<hash>` : un sel de 16 octets aléatoires propre à chaque
+  joueur, et `SHA-256(sel || clé)`, tous deux en hexadécimal (104 caractères). Pour authentifier, le moteur lit le
+  joueur par sa clé publique puis compare le hash en temps constant (`MessageDigest.isEqual`).
+- **Pourquoi un SHA-256 salé et pas PBKDF2 ou bcrypt** : un hachage lent sert à freiner la recherche exhaustive d'un
+  secret faible (un mot de passe). Ici la clé est un aléa d'environ 178 bits (30 caractères parmi 62) : aucune
+  recherche exhaustive n'est envisageable, lente ou non, et un hachage lent ne ferait que coûter du CPU à chaque
+  authentification (chaque requête hors cache). Le sel rend chaque valeur stockée unique : pas de table précalculée,
+  pas de lien entre deux joueurs ni entre la base et Redis.
+- **Dans Redis**, la session (`treasure_inc.users.logged`, champ `keyHash`) garde le même format, avec son propre sel.
+  Le `keyHash` était jusqu'ici un SHA-256 non salé : vu l'entropie de la clé ce n'était pas une faiblesse exploitable,
+  mais saler coûte un hachage par session et donne un seul format à tout le moteur. Une session écrite par un moteur
+  plus ancien (hash non salé) est encore acceptée et resalée à sa prochaine utilisation ; connaître ce hash ne suffit
+  pas à se connecter (seul le hash de la clé donnée lui est comparé). Une session dure au plus 1 h d'inactivité.
+- **Transition** : le moteur accepte encore une clé en clair en base (compte antérieur au script) et la remplace par
+  son hash à la connexion suivante. `src/main/resources/db/update_010_private_key_hash.sql` hache toutes les clés
+  restantes (pgcrypto pour le sel), élargit la colonne et interdit ensuite toute valeur en clair (contrainte
+  `users_private_key_hashed`). Ordre de déploiement : moteur (et Maestro) d'abord, puis le script ; un moteur plus
+  ancien ne saurait plus authentifier personne après le script.
+
 ### Stack réactive
 Tout le moteur est **non bloquant** : Mutiny, Vert.x, Hibernate Reactive Panache et client PostgreSQL réactif.
 Les accès aux données sont derrière des interfaces (cache, dépôt, verrou), ce qui rend les services testables sans infrastructure.
@@ -327,6 +351,7 @@ Ajouter un personnage : une ligne dans `CharacterCatalog` (les numéros ne chang
 
 Le schéma se met à jour avec `src/main/resources/db/update_001_equipment.sql`, `update_002_recruitment.sql`, `update_003_xp.sql`, `update_004_armor_sprites.sql` (redonne un sprite d'armure aux
 armures générées avec un sprite de casque ou de bottes) puis `update_005_gems_gifts.sql` (colonne `users.gems` et table `gifts`) et `update_006_settings.sql` (table `app_settings` : maintenance, version minimale du client).
+`update_010_private_key_hash.sql` hache les clés privées (voir « Clés des joueurs »).
 
 ### Quêtes
 
@@ -464,6 +489,10 @@ Les réglages du jeu sont changés depuis Maestro (onglet « Maintenance » de l
 
 ### Observabilité
 - Logs structurés `clé=valeur` (lisibles et exploitables dans Kibana), JSON en production, **masquage automatique** des champs sensibles et troncature des charges volumineuses.
+  Les paramètres des requêtes et les réponses ne sont écrits qu'au niveau `debug`, avec masqués (`***`) tous les champs
+  dont le nom contient `private_key`, `privateKey`, `private-key`, `keyHash`, `password`, `secret` ou `token`, à toute
+  profondeur : la clé privée renvoyée par `createUser` n'apparaît donc pas. Un message JSON invalide n'est décrit que
+  par sa taille et la position de l'erreur (le message de l'analyseur pourrait en citer un morceau).
 - Métriques **Prometheus** (Micrometer) et sondes de santé **SmallRye Health**.
 
 ## Organisation du code

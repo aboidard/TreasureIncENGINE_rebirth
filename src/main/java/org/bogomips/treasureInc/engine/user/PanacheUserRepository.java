@@ -7,31 +7,34 @@ import jakarta.enterprise.context.ApplicationScoped;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 
+/**
+ * Users in PostgreSQL. The private key is stored hashed and salted ({@link PrivateKeyHash}): a user is read by its
+ * public key, then the given private key is checked against the stored hash.
+ */
 @ApplicationScoped
 class PanacheUserRepository implements UserService.Repository {
 
     @Override
     public Uni<UserInfo> login(String publicKey, String privateKey) {
-        return Panache.withTransaction(() ->
-                User.<User>find("publicKey = ?1 and privateKey = ?2", publicKey, privateKey)
-                        .firstResult()
-                        .map(user -> {
-                            if (user == null) {
-                                return null;
-                            }
-                            LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
-                            user.lastLogin = now;
-                            user.updatedAt = now;
-                            return user.toInfo();
-                        }));
+        return Panache.withTransaction(() -> findByPublicKey(publicKey).map(user -> {
+            if (!keyMatches(user, privateKey)) {
+                return null;
+            }
+            if (!PrivateKeyHash.isSalted(user.privateKey)) {
+                // a key still in clear (account older than update_010_private_key_hash.sql): hashed on the way
+                user.privateKey = PrivateKeyHash.hash(privateKey);
+            }
+            LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+            user.lastLogin = now;
+            user.updatedAt = now;
+            return user.toInfo();
+        }));
     }
 
     @Override
     public Uni<UserInfo> authenticate(String publicKey, String privateKey) {
-        return Panache.withSession(() ->
-                User.<User>find("publicKey = ?1 and privateKey = ?2", publicKey, privateKey)
-                        .firstResult()
-                        .map(user -> user == null ? null : user.toInfo()));
+        return Panache.withSession(() -> findByPublicKey(publicKey)
+                .map(user -> keyMatches(user, privateKey) ? user.toInfo() : null));
     }
 
     @Override
@@ -54,7 +57,7 @@ class PanacheUserRepository implements UserService.Repository {
     public Uni<UserInfo> create(String publicKey, String privateKey, int money) {
         User user = new User();
         user.publicKey = publicKey;
-        user.privateKey = privateKey;
+        user.privateKey = PrivateKeyHash.hash(privateKey);
         user.money = money;
         user.gems = 0;
         LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
@@ -62,5 +65,13 @@ class PanacheUserRepository implements UserService.Repository {
         user.updatedAt = now;
         user.lastLogin = now;
         return Panache.withTransaction(() -> user.<User>persist()).map(User::toInfo);
+    }
+
+    private static Uni<User> findByPublicKey(String publicKey) {
+        return User.<User>find("publicKey", publicKey).firstResult();
+    }
+
+    private static boolean keyMatches(User user, String privateKey) {
+        return user != null && PrivateKeyHash.matchesDatabaseValue(privateKey, user.privateKey);
     }
 }
