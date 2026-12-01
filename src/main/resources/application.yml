@@ -105,8 +105,8 @@ engine:
     max-wait: 5s
 quarkus:
   application:
-    name: maestro
-    version: 0.0.6
+    name: engine
+    version: 1.4.1
   redis:
     # every Redis command takes a connection of this pool: with the defaults of Quarkus (6 connections, 24 commands
     # waiting), a burst of requests fails with ConnectionPoolTooBusyException and the API gets no reply

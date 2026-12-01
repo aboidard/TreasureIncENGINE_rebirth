@@ -30,6 +30,11 @@ public record ItemInfo(
         this(id, name, description, graphics, price, rarity, createdAt, updatedAt, null, null);
     }
 
+    /** The same item with another id: an item drawn before it had one (see ItemService#roll). */
+    public ItemInfo withId(int id) {
+        return new ItemInfo(id, name, description, graphics, price, rarity, createdAt, updatedAt, descriptionId, stats);
+    }
+
     /** An item is equipable when it has stats (see {@link Equipment}). */
     public boolean equipable() {
         return stats != null;
