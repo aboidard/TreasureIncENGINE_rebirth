@@ -76,6 +76,42 @@ class EquipmentTest {
     }
 
     @Test
+    void aForgedItemIsAnEquipmentOfItsRarityThatKeepsWhatItWas() {
+        ItemCatalog catalog = new ItemCatalog(new Random(6), GRAPHICS_COUNT, 0);
+        for (Rarity rarity : Rarity.values()) {
+            Set<Slot> seen = EnumSet.noneOf(Slot.class);
+            for (int id = 0; id < 1000; id++) {
+                ItemInfo ordinary = new ItemInfo(id, "babiole terne", "Il manque la notice.", 12, 1500,
+                        rarity.value(), "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+                ItemInfo forged = catalog.forge(ordinary);
+
+                assertTrue(forged.equipable());
+                assertEquals(id, forged.id());
+                assertEquals(rarity.value(), forged.rarity());
+                assertEquals(1500, forged.price());
+                assertEquals("Il manque la notice.", forged.resolvedDescription());
+                assertEquals("2026-01-01T00:00:00Z", forged.createdAt());
+
+                Kind kind = kindOf(Equipment.slot(forged.stats()));
+                seen.add(kind.slot);
+                assertTrue(kind.graphics.contains(forged.graphics()), forged.graphics() + " is not a sprite of " + kind);
+                assertTrue(kind.nouns.stream().anyMatch(n -> forged.name().startsWith(n.split(",")[0] + " ")), forged.name());
+                int value = (Integer) forged.stats().get(kind.stat);
+                int[] range = range(rarity);
+                assertTrue(value >= range[0] && value <= range[1], rarity + " " + kind.stat + " " + value);
+                for (Map.Entry<String, Object> stat : forged.stats().entrySet()) {
+                    if (stat.getKey().startsWith("spe")) {
+                        assertTrue(Skill.fromId(stat.getValue()).fits(kind), kind + " cannot carry " + stat.getValue());
+                    }
+                }
+            }
+            assertEquals(EnumSet.allOf(Slot.class), seen, "a forged " + rarity + " item may go in any slot");
+        }
+        // the rarer, the more often a skill: always one on a legendary item
+        assertTrue(catalog.forge(new ItemInfo(1, "n", "d", 1, 1, "legendary", "t", "t")).stats().containsKey("spe1"));
+    }
+
+    @Test
     void aSpriteBelongsToOneKindAndTheHelmetsAreNotArmors() {
         Set<Integer> seen = new HashSet<>();
         for (Kind kind : Kind.values()) {

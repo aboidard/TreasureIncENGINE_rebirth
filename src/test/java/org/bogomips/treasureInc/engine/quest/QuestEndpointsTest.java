@@ -134,6 +134,10 @@ class QuestEndpointsTest {
             throw new UnsupportedOperationException();
         }
 
+        public Uni<Void> updateAll(int userId, List<ItemInfo> items) {
+            throw new UnsupportedOperationException();
+        }
+
         public Uni<Void> deleteByIds(int userId, List<Integer> ids) {
             throw new UnsupportedOperationException();
         }

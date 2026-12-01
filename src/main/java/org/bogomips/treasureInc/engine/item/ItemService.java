@@ -141,7 +141,8 @@ public class ItemService {
                     all.addAll(generated);
                     Set<Integer> pending = new HashSet<>(current.pendingIds());
                     pending.addAll(ids);
-                    return itemCache.persist(publicKey, new ItemList(true, all, pending, current.insertingIds()))
+                    return itemCache.persist(publicKey,
+                                    new ItemList(true, all, pending, current.insertingIds(), current.modifiedIds()))
                             .flatMap(v -> users.markDirty(publicKey))
                             .replaceWith(generated);
                 });
@@ -247,24 +248,84 @@ public class ItemService {
         return item.price() == null ? 0 : item.price();
     }
 
+    // ---- forge
+
+    /**
+     * Makes an ordinary item of the inventory an equipment, for the gold its rarity costs (see {@link ForgeCosts}):
+     * it gets a random kind, the name and a sprite of this kind and random stats of its rarity, like a generated
+     * equipment, and keeps its id, its rarity, its price and its description.
+     * Under the user's lock, the gold is taken from the session, then the item is changed in the Redis list and
+     * noted in {@link ItemList#modifiedIds}: the next synchronization writes it to the database (it may be a row
+     * already there, or an item still pending).
+     */
+    public Uni<ForgeResult> forge(String publicKey, String privateKey, int itemId, ForgeCosts costs) {
+        return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> {
+            if (user == null) {
+                return Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.UNAUTHORIZED));
+            }
+            return list(publicKey).flatMap(list -> {
+                ItemInfo item = !list.userFound() ? null
+                        : list.items().stream().filter(i -> i.id() == itemId).findFirst().orElse(null);
+                if (item == null) {
+                    return Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.NOT_FOUND));
+                }
+                // an equipped item is an equipment as well
+                if (item.equipable()) {
+                    return Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.ALREADY_EQUIPABLE));
+                }
+                int cost = costs.of(ItemCatalog.Rarity.fromValue(item.rarity()));
+                return users.spendLocked(publicKey, privateKey, cost).flatMap(spent -> switch (spent.status()) {
+                    case UNAUTHORIZED -> Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.UNAUTHORIZED));
+                    case NOT_ENOUGH_MONEY -> Uni.createFrom().item(
+                            new ForgeResult(ForgeResult.Status.NOT_ENOUGH_MONEY, null, spent.money(), cost));
+                    case OK -> {
+                        ItemInfo forged = catalog.forge(item);
+                        // no expiry: the list is the only copy of the change until the synchronization
+                        yield itemCache.persist(publicKey, list.withModified(forged))
+                                .flatMap(v -> users.markDirty(publicKey))
+                                .replaceWith(new ForgeResult(ForgeResult.Status.OK, forged, spent.money(), cost));
+                    }
+                });
+            });
+        }));
+    }
+
+    /** Outcome of {@link #forge}: the forged item and the balance afterwards; cost is what the forge asks. */
+    public record ForgeResult(Status status, ItemInfo item, int money, int cost) {
+
+        public enum Status { OK, UNAUTHORIZED, NOT_FOUND, ALREADY_EQUIPABLE, NOT_ENOUGH_MONEY }
+
+        public static ForgeResult of(Status status) {
+            return new ForgeResult(status, null, 0, 0);
+        }
+    }
+
     // ---- values
 
     /**
      * All the items of a user; userFound=false is a cached "unknown public key" marker.
      * pendingIds are the generated items not yet written to the database (the next synchronization inserts them,
      * keeping their id). insertingIds are those among them a synchronization started to insert without confirming
-     * it: the database may or may not have them.
+     * it: the database may or may not have them. modifiedIds are items changed in Redis (e.g. forged) whose row,
+     * if the database has one, must be updated by the next synchronization.
      */
     public record ItemList(
             @JsonProperty("userFound") boolean userFound,
             @JsonProperty("items") List<ItemInfo> items,
             @JsonProperty("pendingIds") Set<Integer> pendingIds,
-            @JsonProperty("insertingIds") Set<Integer> insertingIds) {
+            @JsonProperty("insertingIds") Set<Integer> insertingIds,
+            @JsonProperty("modifiedIds") Set<Integer> modifiedIds) {
 
         public ItemList {
             pendingIds = pendingIds == null ? Set.of() : Set.copyOf(pendingIds);
-            // absent from the lists cached before this field existed
+            // absent from the lists cached before these fields existed
             insertingIds = insertingIds == null ? Set.of() : Set.copyOf(insertingIds);
+            modifiedIds = modifiedIds == null ? Set.of() : Set.copyOf(modifiedIds);
+        }
+
+        /** A list with no item modified since it was read from the database. */
+        public ItemList(boolean userFound, List<ItemInfo> items, Set<Integer> pendingIds, Set<Integer> insertingIds) {
+            this(userFound, items, pendingIds, insertingIds, Set.of());
         }
 
         /** A list with no insertion under way. */
@@ -285,7 +346,20 @@ public class ItemService {
         public ItemList without(Collection<Integer> ids) {
             Set<Integer> removed = new HashSet<>(ids);
             return new ItemList(userFound, items.stream().filter(i -> !removed.contains(i.id())).toList(),
-                    minus(pendingIds, removed), minus(insertingIds, removed));
+                    minus(pendingIds, removed), minus(insertingIds, removed), minus(modifiedIds, removed));
+        }
+
+        /** A copy where this item replaces the one with its id, which the next synchronization must update. */
+        public ItemList withModified(ItemInfo item) {
+            Set<Integer> modified = new HashSet<>(modifiedIds);
+            modified.add(item.id());
+            return new ItemList(userFound, items.stream().map(i -> i.id() == item.id() ? item : i).toList(),
+                    pendingIds, insertingIds, modified);
+        }
+
+        /** True when something in the list is missing from the database: it must then never expire. */
+        public boolean hasChanges() {
+            return !pendingIds.isEmpty() || !modifiedIds.isEmpty();
         }
 
         private static Set<Integer> minus(Set<Integer> ids, Set<Integer> removed) {
@@ -325,6 +399,12 @@ public class ItemService {
          * database are left alone, so an interrupted synchronization can be run again.
          */
         Uni<Void> insertAll(int userId, List<ItemInfo> items);
+
+        /**
+         * Writes these items over the user's rows with the same ids (name, description, sprite, price, rarity,
+         * stats). An item the database does not have, or that belongs to another user, is left alone.
+         */
+        Uni<Void> updateAll(int userId, List<ItemInfo> items);
 
         Uni<Void> deleteByIds(int userId, List<Integer> ids);
     }

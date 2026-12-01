@@ -57,6 +57,8 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `getCharacters` | `user`, `private_key` | 200 `{characters}` · 401 |
 | `equipItem` | `user`, `private_key`, `character`, `slot`, `item` | 200 `{characters}` · 400 (mauvais slot) · 401 · 404 (objet absent ou personnage non recruté) · 409 (personnage en expédition) |
 | `unequipItem` | `user`, `private_key`, `character`, `slot` | 200 `{characters}` · 401 · 404 · 409 |
+| `getForgeCosts` | — | 200 `{costs: {common, uncommon, rare, epic, legendary}}` (en or, voir « Forge ») |
+| `forgeItem` | `user`, `private_key`, `item` (id) | 200 `{item, money, cost}` · 401 · 402 `{money, cost}` · 404 (objet absent ou d'un autre joueur) · 409 (objet déjà équipable) |
 | `getPortals` | — | 200 `{portals: [{id, name, cost, currency, multi, rates, characters}]}` (`cost` en gemmes) |
 | `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut) | 200 `{draws, gems, characters}` · 401 · 402 `{gems}` (pas assez de gemmes) · 404 (portail inconnu) |
 | `getQuests` | `user`, `private_key` | 200 `{claimable, daily, weekly}` (voir « Quêtes ») · 401 |
@@ -84,6 +86,12 @@ Un objet généré reçoit tout de suite son **id définitif**, pris dans la sé
 Pour ne pas solliciter la base à chaque génération, les ids sont réservés **par blocs** (`engine.items.id-block-size`, 100 par défaut) en un seul appel (`nextval` sur un `generate_series`) ; ceux qui ne servent pas tout de suite attendent dans une liste Redis partagée par toutes les instances.
 
 Une synchronisation interrompue (panne entre l'insertion en base et la mise à jour de Redis) est simplement rejouée : les objets déjà écrits sont ignorés. Avant d'écrire, les ids concernés sont notés dans la liste Redis (`insertingIds`) : si le joueur en vend un entre-temps, sa ligne est aussi supprimée de la base.
+
+Un objet **modifié** dans Redis (forgé, voir « Forge ») est noté dans `modifiedIds` : après les insertions, la
+synchronisation réécrit sa ligne en base (nom, description, sprite, prix, rareté, `stats` : `Repository.updateAll`). Un
+objet encore en attente d'insertion est inséré tel qu'il est devenu, et la mise à jour qui suit ne change rien. Un id ne
+quitte `modifiedIds` que si l'objet n'a pas encore changé pendant l'écriture ; un objet vendu en sort aussitôt. Tant que
+la liste a des insertions ou des modifications en attente, elle est gardée dans Redis sans expiration.
 
 #### Synchronisation forcée
 La requête `forceSync` écrit **tout de suite** en base chaque session qui a des changements en attente (`dirty`), sans attendre `engine.sync.max-age`, et n'évince rien.
@@ -189,6 +197,36 @@ Un équipement reçoit le nom et un des sprites de sa famille (`Equipment.Kind`)
 181 à 324, dans l'ordre des familles). `engine.items.graphics-count` (325) est le nombre total de sprites du client ;
 un objet ordinaire ne reçoit qu'un sprite de la planche. La valeur de sa caractéristique dépend de sa rareté :
 commun 1-5, peu commun 4-10, rare 8-18, épique 15-30, légendaire 30-50.
+
+**Forge.** Le joueur peut rendre équipable un objet ordinaire (`stats` nul) de son inventaire, contre de l'or
+(`forgeItem`). C'est la grande dépense du jeu : l'or s'accumule (environ 14 000 par expédition de 10 étages à Mordak,
+68 000 à Bobafett) et n'avait presque aucun usage.
+
+- **Résultat.** L'objet devient un équipement exactement comme un objet généré de sa rareté : une famille
+  (`Equipment.Kind`, donc un emplacement) tirée au hasard, puis le nom et un sprite de cette famille et des
+  caractéristiques tirées par `Equipment.randomStats` (valeur selon la rareté, compétence d'autant plus fréquente que
+  l'objet est rare). Il **garde son id, sa rareté, son prix de vente et sa description**. Il prend le nom de sa famille
+  (« épée brillante » plutôt que « babiole brillante ») : dans l'équipe et l'inventaire, un équipement se reconnaît à
+  son nom et à son sprite, et un nom de bibelot sur une épée serait trompeur ; la description garde la trace de ce
+  qu'il était. Le prix de vente ne change pas : forger puis vendre ne rapporte rien.
+- **Coût** (`engine.forge.costs`, en or, selon la rareté de l'objet) :
+
+| Rareté | Coût | Valeur de l'objet | Ordre de grandeur |
+|---|---|---|---|
+| commun | 20 000 | 1 000-1 999 | ~1,5 expédition complète à Mordak |
+| peu commun | 50 000 | 2 000-3 998 | ~3,5 expéditions à Mordak, ou une petite à Bobafett |
+| rare | 150 000 | 5 000-9 995 | ~2 expéditions complètes à Bobafett |
+| épique | 500 000 | 20 000-39 980 | ~7 expéditions à Bobafett |
+| légendaire | 2 000 000 | 100 000-199 900 | ~30 expéditions à Bobafett |
+
+  Chaque palier coûte de 10 à 20 fois la valeur de l'objet : vendre le butin et forger l'objet choisi reste un vrai
+  sacrifice, et un équipement légendaire forgé (caractéristique 30-50, une compétence assurée) reste un objectif de long
+  terme. Le client lit la grille avec `getForgeCosts` : il n'a aucun prix en dur.
+- **Règles.** Sous le verrou du joueur : 401 mauvaise clé, 404 objet absent de ses objets, 409 objet déjà équipable
+  (un objet porté l'est forcément), 402 `{money, cost}` si l'or manque (rien n'est pris). Sinon l'or est retiré de la
+  session, l'objet est remplacé dans la liste Redis et noté dans `modifiedIds` : la synchronisation l'écrit en base
+  (voir « Cache write-behind »), qu'il y soit déjà ou pas encore. La réponse donne l'objet forgé (`item`, au format de
+  `getItems`), le nouveau solde (`money`) et le prix payé (`cost`).
 
 **Personnages.** Les personnages du jeu sont définis dans le moteur (`CharacterCatalog`) : un numéro, un nom, un rang et
 des caractéristiques propres (force, constitution, agilité, chance). Les personnages de rang D et C n'ont aucune
