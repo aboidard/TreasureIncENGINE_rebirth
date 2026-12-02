@@ -43,7 +43,7 @@ class CharacterEndpointsTest {
     private final Map<String, CachedSession> sessions = new HashMap<>();
     private final Map<String, ItemList> itemLists = new HashMap<>();
     /** Expedition id by character number: the busy characters. */
-    private final Map<Integer, String> busy = new HashMap<>();
+    private final Map<Integer, CharacterService.Busy> busy = new HashMap<>();
     private final List<Integer> soldInDatabase = new ArrayList<>();
     private final List<ItemInfo> dbItems = List.of(
             new ItemInfo(SWORD, "épée terne", "d", 91, 100, "common", "t", "t", null, Map.of("slot", 3, "for", 4)),
@@ -236,10 +236,15 @@ class CharacterEndpointsTest {
 
     @Test
     void aBusyCharacterShowsItsExpedition() throws Exception {
-        busy.put(2, "exp-1");
+        busy.put(2, new CharacterService.Busy("exp-1", "2026-11-22T10:01:30Z"));
+        busy.put(3, new CharacterService.Busy("exp-old", null));
         JsonNode list = list().at("/payload/characters");
         assertTrue(list.get(0).get("expeditionId").isNull());
+        assertTrue(list.get(0).get("expeditionReadyAt").isNull());
         assertEquals("exp-1", list.get(1).get("expeditionId").asText());
+        assertEquals("2026-11-22T10:01:30Z", list.get(1).get("expeditionReadyAt").asText());
+        assertEquals("exp-old", list.get(2).get("expeditionId").asText());
+        assertTrue(list.get(2).get("expeditionReadyAt").isNull(), "sent before the durations: back at once");
     }
 
     // ---- equipItem
@@ -305,7 +310,7 @@ class CharacterEndpointsTest {
     @Test
     void aBusyCharacterKeepsItsEquipment() throws Exception {
         equip(2, 3, SWORD);
-        busy.put(2, "exp-1");
+        busy.put(2, new CharacterService.Busy("exp-1", null));
         assertEquals(409, equip(2, 4, SHIELD).get("status").asInt());
         assertEquals(409, unequip(2, 3).get("status").asInt());
         assertEquals(Map.of(3, SWORD), crews.cache.get(PUB).equipment(2));

@@ -18,7 +18,9 @@ import org.bogomips.treasureInc.engine.quest.QuestTracker;
 import org.bogomips.treasureInc.engine.user.UserService;
 import org.bogomips.treasureInc.engine.user.UserService.SpendResult;
 
+import java.time.Clock;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
@@ -51,6 +53,8 @@ class ExpeditionService {
     private final QuestTracker quests;
     /** Counts the expeditions sent to the events; null in the tests that send none. */
     private EventService events;
+    /** When the expeditions are sent and their chests opened. */
+    private Clock clock = Clock.systemUTC();
 
     @Inject
     ExpeditionService(Store store, UserService users, ItemService items, UserService.Lock lock, ExpeditionRules rules,
@@ -63,6 +67,12 @@ class ExpeditionService {
     /** The events whose expeditions this service sends (the tests). */
     ExpeditionService withEvents(EventService events) {
         this.events = events;
+        return this;
+    }
+
+    /** The clock of this service (the tests). */
+    ExpeditionService withClock(Clock clock) {
+        this.clock = clock;
         return this;
     }
 
@@ -92,11 +102,13 @@ class ExpeditionService {
     }
 
     /**
-     * Reveals a case: the first dig pays {@code cost} and rolls the rarity. Digging it again answers the same rarity
-     * for free until an expedition is sent to this location, so a player cannot reroll until a case is good enough.
+     * Reveals a case: the first dig pays the cost of the configuration ({@link ExpeditionRules#digCost}) and rolls
+     * the rarity. Digging it again answers the same rarity for free until an expedition is sent to this location, so
+     * a player cannot reroll until a case is good enough.
      * Nothing is dug when every character is on an expedition: there is nobody left to send.
      */
-    Uni<DigResult> dig(String publicKey, String privateKey, String location, int caseId, int cost) {
+    Uni<DigResult> dig(String publicKey, String privateKey, String location, int caseId) {
+        int cost = rules.digCost();
         return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> {
             if (user == null) {
                 return Uni.createFrom().item(DigResult.of(SpendResult.Status.UNAUTHORIZED, NO_RARITY, 0));
@@ -159,12 +171,12 @@ class ExpeditionService {
                 int floors = event.floors();
                 return characters.fighterLocked(publicKey, character).flatMap(fighter -> {
                     ExpeditionRun run = ExpeditionRun.plan(fighter, event.level(), floors, obstacles, random);
-                    Expedition expedition = new Expedition(UUID.randomUUID().toString(), event.location(), floors,
-                            NO_RARITY, event.rewardItems(), Instant.now().toString(), character,
+                    Expedition expedition = timed(new Expedition(UUID.randomUUID().toString(), event.location(),
+                            floors, NO_RARITY, event.rewardItems(), clock.instant().toString(), character,
                             ExpeditionRules.share(rules.xpAtLevel(event.level(), floors, NO_RARITY),
                                     run.floorsCompleted(), floors),
                             run.floorsCompleted(), run.bonusItems(), run.monstersFought(), event.level(),
-                            event.rewardGems(), event.rewardMoney(), null);
+                            event.rewardGems(), event.rewardMoney(), null), run);
                     return drawChests(publicKey, expedition, run).flatMap(drawn -> store.put(publicKey, drawn.expedition())
                             .flatMap(v -> events.countRun(publicKey, event.code()))
                             .replaceWith(new StartResult(SpendResult.Status.OK, drawn.expedition(), user.money(),
@@ -205,12 +217,12 @@ class ExpeditionService {
                 return characters.fighterLocked(publicKey, character).flatMap(fighter -> {
                     ExpeditionRun run = ExpeditionRun.plan(fighter, rules.level(location), difficulty, obstacles,
                             random);
-                    Expedition expedition = new Expedition(UUID.randomUUID().toString(), location, difficulty,
-                            rarity, rules.itemCount(location, difficulty, rarity), Instant.now().toString(),
-                            character,
+                    Expedition expedition = timed(new Expedition(UUID.randomUUID().toString(), location,
+                            difficulty, rarity, rules.itemCount(location, difficulty, rarity),
+                            clock.instant().toString(), character,
                             ExpeditionRules.share(rules.xp(location, difficulty, rarity), run.floorsCompleted(),
                                     difficulty),
-                            run.floorsCompleted(), run.bonusItems(), run.monstersFought());
+                            run.floorsCompleted(), run.bonusItems(), run.monstersFought()), run);
                     return drawChests(publicKey, expedition, run).flatMap(drawn -> store.put(publicKey, drawn.expedition())
                             .flatMap(v -> store.clearDug(publicKey, location))
                             .replaceWith(new StartResult(SpendResult.Status.OK, drawn.expedition(), spent.money(),
@@ -218,6 +230,12 @@ class ExpeditionService {
                 });
             });
         });
+    }
+
+    /** The expedition, coming back when what happens on the way is over in the client. */
+    private Expedition timed(Expedition expedition, ExpeditionRun run) {
+        ExpeditionConfig.Timing timing = rules.timing();
+        return expedition.withTiming(ExpeditionTiming.of(run, timing), timing.toleranceMs());
     }
 
     /**
@@ -265,6 +283,8 @@ class ExpeditionService {
      * An expedition sent before the chests were drawn has its items generated now, as they were then: each
      * "luck_charm" item worn by the character may add one, and a character that died on the way only brings back the
      * share of the floors it finished, of the items as of the experience: nothing at all on the first floor.
+     * Refused ({@link OpenResult.Status#NOT_BACK}) before the fastest player could have finished the expedition
+     * (see {@link ExpeditionTiming}).
      */
     Uni<OpenResult> open(String publicKey, String privateKey, String expeditionId) {
         return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> {
@@ -274,6 +294,10 @@ class ExpeditionService {
             return store.get(publicKey, expeditionId).flatMap(expedition -> {
                 if (expedition == null) {
                     return Uni.createFrom().item(OpenResult.of(OpenResult.Status.NOT_FOUND));
+                }
+                if (!expedition.isBack(clock.instant())) {
+                    return Uni.createFrom().item(new OpenResult(OpenResult.Status.NOT_BACK, List.of(), null,
+                            expedition, 0, 0, null));
                 }
                 return chestItems(publicKey, privateKey, expedition)
                         .flatMap(generated -> experience(publicKey, expedition)
@@ -356,10 +380,11 @@ class ExpeditionService {
         return characters.gainXpLocked(publicKey, expedition.character(), xp);
     }
 
-    /** The id of the expedition under way of each busy character, by character number. */
-    static Map<Integer, String> busyCharacters(List<Expedition> underWay) {
-        Map<Integer, String> busy = new TreeMap<>();
-        underWay.stream().filter(e -> e.character() != null).forEach(e -> busy.put(e.character(), e.id()));
+    /** The expedition under way of each busy character, by character number. */
+    static Map<Integer, CharacterService.Busy> busyCharacters(List<Expedition> underWay) {
+        Map<Integer, CharacterService.Busy> busy = new TreeMap<>();
+        underWay.stream().filter(e -> e.character() != null)
+                .forEach(e -> busy.put(e.character(), new CharacterService.Busy(e.id(), e.readyAt())));
         return busy;
     }
 
@@ -373,6 +398,8 @@ class ExpeditionService {
      * floors the character finished before it died, or all of them (null for an expedition sent before the fights:
      * all of them), and bonusItems what its skills add to the chest. monsters is how many monsters it fought
      * (null for an expedition sent before the quests): the quests count them when the chest is opened.
+     * fastestAt is the earliest its chest can be opened, readyAt when it comes back by itself (ISO-8601, see
+     * {@link ExpeditionTiming}); both null for an expedition sent before the durations, whose chest opens at once.
      */
     record Expedition(
             @JsonProperty("id") String id,
@@ -389,7 +416,9 @@ class ExpeditionService {
             @JsonProperty("level") Integer level,
             @JsonProperty("gems") Integer gems,
             @JsonProperty("money") Integer money,
-            @JsonProperty("loot") List<ItemInfo> loot) {
+            @JsonProperty("loot") List<ItemInfo> loot,
+            @JsonProperty("fastestAt") String fastestAt,
+            @JsonProperty("readyAt") String readyAt) {
 
         /**
          * An expedition to a location of the story. level, gems and money are only set for an event: its level
@@ -403,10 +432,33 @@ class ExpeditionService {
                     monsters, null, null, null, null);
         }
 
+        /** An expedition sent before the durations: its chest opens at once. */
+        Expedition(String id, String location, int difficulty, int rarity, int itemCount, String createdAt,
+                   Integer character, Integer xp, Integer floorsCompleted, Integer bonusItems, Integer monsters,
+                   Integer level, Integer gems, Integer money, List<ItemInfo> loot) {
+            this(id, location, difficulty, rarity, itemCount, createdAt, character, xp, floorsCompleted, bonusItems,
+                    monsters, level, gems, money, loot, null, null);
+        }
+
         /** The same expedition, its chests holding these items. */
         Expedition withLoot(List<ItemInfo> loot) {
             return new Expedition(id, location, difficulty, rarity, itemCount, createdAt, character, xp,
-                    floorsCompleted, bonusItems, monsters, level, gems, money, loot);
+                    floorsCompleted, bonusItems, monsters, level, gems, money, loot, fastestAt, readyAt);
+        }
+
+        /** The same expedition, sent at createdAt and taking this time. */
+        Expedition withTiming(ExpeditionTiming timing, int toleranceMs) {
+            // to the millisecond: the client reads no finer
+            Instant sent = Instant.parse(createdAt).truncatedTo(ChronoUnit.MILLIS);
+            return new Expedition(id, location, difficulty, rarity, itemCount, createdAt, character, xp,
+                    floorsCompleted, bonusItems, monsters, level, gems, money, loot,
+                    sent.plusMillis(Math.max(0, timing.fastestMs() - toleranceMs)).toString(),
+                    sent.plusMillis(timing.nominalMs()).toString());
+        }
+
+        /** Whether the chest can be opened at this time: always for an expedition sent before the durations. */
+        boolean isBack(Instant now) {
+            return fastestAt == null || !now.isBefore(Instant.parse(fastestAt));
         }
 
         /** The gems the character brings back: the share of the floors it finished. */
@@ -458,12 +510,12 @@ class ExpeditionService {
 
     /**
      * xp is what the character of the expedition earned; null when nobody led it.
-     * expedition is the expedition whose chest was opened; null unless OK.
+     * expedition is the expedition whose chest was opened, or that is not back yet (NOT_BACK); null otherwise.
      */
     record OpenResult(Status status, List<ItemInfo> items, XpGain xp, Expedition expedition, int gems, int money,
                       UserInfo balance) {
 
-        enum Status { OK, UNAUTHORIZED, NOT_FOUND }
+        enum Status { OK, UNAUTHORIZED, NOT_FOUND, NOT_BACK }
 
         static OpenResult of(Status status) {
             return new OpenResult(status, List.of(), null, null, 0, 0, null);

@@ -1,0 +1,46 @@
+package org.bogomips.treasureInc.engine.expedition;
+
+/**
+ * How long an expedition takes in the client, computed when it is sent from what happens on the way
+ * ({@link ExpeditionRun}). On each floor the character walks to the chest, stopping at each obstacle for as long as
+ * the server decided; the walk is the only part the player hurries, by touching the screen.
+ *
+ * @param fastestMs the shortest time a player can take, touching the screen all the time: the chest cannot be opened
+ *                  before (less the tolerance of the configuration)
+ * @param nominalMs the time without touching the screen: when the expedition comes back by itself
+ */
+record ExpeditionTiming(long fastestMs, long nominalMs) {
+
+    /**
+     * The client stops the character at an obstacle placed at this position of the floor (0 to 100), clamped as
+     * ExpeditionRunPanel does; the guardian stands on the chest.
+     */
+    private static final int FIRST_POSITION = 5;
+    private static final int LAST_POSITION = 95;
+
+    static ExpeditionTiming of(ExpeditionRun run, ExpeditionConfig.Timing timing) {
+        double walk = 0;
+        long fixed = 0;
+        for (ExpeditionRun.Floor floor : run.floors()) {
+            boolean died = false;
+            int reached = 100;
+            for (ExpeditionRun.Encounter encounter : floor.encounters()) {
+                fixed += encounter.duration();
+                if (encounter.fight() != null && !encounter.fight().win()) {
+                    died = true;
+                    reached = ExpeditionRun.GUARDIAN.equals(encounter.type()) ? 100
+                            : Math.max(FIRST_POSITION, Math.min(LAST_POSITION, encounter.position()));
+                    fixed += timing.deathMs();
+                    break;
+                }
+                fixed += timing.encounterEndMs();
+            }
+            walk += timing.walkMs() * reached / 100.0;
+            if (!died) {
+                fixed += timing.floorEndMs();
+            }
+        }
+        double boost = Math.max(1, timing.maxBoost());
+        return new ExpeditionTiming(fixed + Math.round(walk / boost), fixed + Math.round(walk));
+    }
+}

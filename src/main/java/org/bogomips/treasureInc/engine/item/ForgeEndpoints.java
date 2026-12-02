@@ -22,14 +22,20 @@ class ForgeEndpoints {
         this.costs = costs;
     }
 
-    /** The cost of each rarity: the same for every user, so no credentials. */
+    /**
+     * The cost of each rarity and the sprites of the items the forge accepts: the same for every user, so no
+     * credentials.
+     */
     @Produces
     RequestHandler getForgeCosts() {
         return RequestHandler.of("getForgeCosts", params -> Uni.createFrom().item(
-                Protocol.reply(200, "OK", Map.of("costs", costs.byRarity()))));
+                Protocol.reply(200, "OK", Map.of("costs", costs.byRarity(), "sprites", Equipment.forgeableSprites()))));
     }
 
-    /** Makes an ordinary item of the inventory an equipment: 402 if the user has not enough gold. */
+    /**
+     * Makes an ordinary item of the inventory an equipment: 402 if the user has not enough gold, 422 if its sprite
+     * looks like no equipment.
+     */
     @Produces
     RequestHandler forgeItem() {
         return RequestHandler.of("forgeItem", this::forge);
@@ -47,6 +53,7 @@ class ForgeEndpoints {
             case UNAUTHORIZED -> Protocol.unauthorized();
             case NOT_FOUND -> Protocol.reply(404, "Item not found");
             case ALREADY_EQUIPABLE -> Protocol.reply(409, "Item already equipable");
+            case NOT_FORGEABLE -> Protocol.reply(422, "Item cannot be forged");
             case NOT_ENOUGH_MONEY -> {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("money", result.money());

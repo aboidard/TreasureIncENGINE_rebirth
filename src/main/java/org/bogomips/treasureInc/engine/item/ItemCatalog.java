@@ -257,20 +257,30 @@ class ItemCatalog {
     }
 
     /**
-     * An ordinary item made an equipment by the forge: a kind drawn at random, then the name and a sprite of this
-     * kind and its stats, exactly as {@link #generate(int, Rarity)} makes an equipment of the item's rarity.
+     * An ordinary item made an equipment by the forge. It keeps its sprite, and the sprite gives its kind: when the
+     * sprite is one of a kind's own, the item is named after this kind, as a generated equipment; when it only looks
+     * like a kind (a crown, an axe: see {@link Kind#lookalikes}), it keeps its name, which the nouns of the kind would
+     * contradict. An item whose sprite looks like no equipment cannot be forged (see {@link Equipment#forgeable}).
+     * Its stats are drawn as {@link #generate(int, Rarity)} draws those of an equipment of the item's rarity.
      * It keeps its id, its rarity, its price, its description and its creation date.
      */
     public ItemInfo forge(ItemInfo item) {
-        if (equipmentKinds.isEmpty()) {
-            throw new IllegalStateException("the client has no sprite of equipment: nothing can be forged");
-        }
         Rarity rarity = Rarity.fromValue(item.rarity());
-        Kind kind = equipmentKinds.get(random.nextInt(equipmentKinds.size()));
-        List<Integer> sprites = equipmentSprites.get(kind);
-        return new ItemInfo(item.id(), itemName(kind.nouns, rarity, random), item.description(),
-                sprites.get(random.nextInt(sprites.size())), item.price(), item.rarity(), item.createdAt(),
-                Instant.now().toString(), item.descriptionId(), Equipment.randomStats(kind, rarity, random));
+        Kind kind = Kind.ofSprite(item.graphics());
+        String name;
+        if (kind != null) {
+            name = itemName(kind.nouns, rarity, random);
+        } else {
+            kind = Kind.ofLookalike(item.graphics());
+            if (kind == null) {
+                throw new IllegalArgumentException(
+                        "sprite " + item.graphics() + " looks like no equipment: the item cannot be forged");
+            }
+            name = item.name();
+        }
+        return new ItemInfo(item.id(), name, item.description(), item.graphics(), item.price(), item.rarity(),
+                item.createdAt(), Instant.now().toString(), item.descriptionId(),
+                Equipment.randomStats(kind, rarity, random));
     }
 
     /** Text for a stored description id; null if the id is unknown. */

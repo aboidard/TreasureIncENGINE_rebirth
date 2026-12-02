@@ -56,7 +56,10 @@ class ExpeditionEndpoints {
         return RequestHandler.of("startEventExpedition", this::startEvent);
     }
 
-    /** Reveals the rarity of a case, for the cost given by the client. */
+    /**
+     * Reveals the rarity of a case, for the cost of the configuration: a "cost" sent by an older client is ignored.
+     * The reply tells what was paid ("cost").
+     */
     @Produces
     RequestHandler digCase() {
         return RequestHandler.of("digCase", this::dig);
@@ -74,7 +77,7 @@ class ExpeditionEndpoints {
     /**
      * Opens the chest of an expedition: the number of items was set when it was sent. The reply also says what
      * the expedition brought to its character ("xp"), null when nobody led it, and how many of its floors the
-     * character finished ("floorsCompleted" out of "floors").
+     * character finished ("floorsCompleted" out of "floors"). 409 when the expedition is not back yet.
      */
     @Produces
     RequestHandler generateItemsForUser() {
@@ -86,13 +89,11 @@ class ExpeditionEndpoints {
         String privateKey = Protocol.text(params, "private_key");
         String location = rules.locationKey(Protocol.text(params, "location"));
         Integer caseId = required(params, "case_id");
-        // no default: a missing cost is a bad request, not a free dig
-        Integer cost = required(params, "cost");
-        if (publicKey == null || privateKey == null || location == null || caseId == null || cost == null
-                || !rules.isValidCase(caseId) || cost < 0) {
+        if (publicKey == null || privateKey == null || location == null || caseId == null
+                || !rules.isValidCase(caseId)) {
             return Uni.createFrom().item(Protocol.badRequest());
         }
-        return expeditions.dig(publicKey, privateKey, location, caseId, cost).map(result -> switch (result.status()) {
+        return expeditions.dig(publicKey, privateKey, location, caseId).map(result -> switch (result.status()) {
             case UNAUTHORIZED -> Protocol.unauthorized();
             case NOT_ENOUGH_MONEY -> notEnoughMoney(result.money());
             case OK -> {
@@ -102,6 +103,7 @@ class ExpeditionEndpoints {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("rarity", result.rarity());
                 payload.put("money", result.money());
+                payload.put("cost", rules.digCost());
                 yield Protocol.reply(200, "OK", payload);
             }
         });
@@ -121,7 +123,7 @@ class ExpeditionEndpoints {
             return Uni.createFrom().item(Protocol.badRequest());
         }
         return expeditions.start(publicKey, privateKey, location, difficulty, caseId, character)
-                .map(ExpeditionEndpoints::startReply);
+                .map(this::startReply);
     }
 
     private Uni<Object> events(JsonNode params) {
@@ -150,10 +152,15 @@ class ExpeditionEndpoints {
         if (event == null) {
             return Uni.createFrom().item(Protocol.reply(404, "Event not found or closed"));
         }
-        return expeditions.startEvent(publicKey, privateKey, event, character).map(ExpeditionEndpoints::startReply);
+        return expeditions.startEvent(publicKey, privateKey, event, character).map(this::startReply);
     }
 
-    private static Object startReply(ExpeditionService.StartResult result) {
+    /**
+     * Besides what the expedition brings, the reply tells how long it takes: "readyAt", when it comes back by itself,
+     * "fastestAt", the earliest its chest can be opened (ISO-8601), and "timing", how the client makes the
+     * character walk: {walkMs, maxBoost} (see {@link ExpeditionConfig.Timing}).
+     */
+    private Object startReply(ExpeditionService.StartResult result) {
         {
             if (result.status() == SpendResult.Status.UNAUTHORIZED) {
                 return Protocol.unauthorized();
@@ -178,6 +185,10 @@ class ExpeditionEndpoints {
             payload.put("xp", result.expedition().xp());
             payload.put("run", result.run().toMap());
             payload.put("floors", result.expedition().difficulty());
+            payload.put("readyAt", result.expedition().readyAt());
+            payload.put("fastestAt", result.expedition().fastestAt());
+            ExpeditionConfig.Timing timing = rules.timing();
+            payload.put("timing", Map.of("walkMs", timing.walkMs(), "maxBoost", timing.maxBoost()));
             return Protocol.reply(200, "OK", payload);
         }
     }
@@ -192,6 +203,9 @@ class ExpeditionEndpoints {
         return expeditions.open(publicKey, privateKey, expeditionId).map(result -> switch (result.status()) {
             case UNAUTHORIZED -> Protocol.unauthorized();
             case NOT_FOUND -> Protocol.reply(404, "Expedition not found");
+            // the API only passes the message on: it tells when to come back
+            case NOT_BACK -> Protocol.reply(409, "The expedition is not back yet: " + result.expedition().readyAt(),
+                    Map.of("readyAt", result.expedition().readyAt(), "fastestAt", result.expedition().fastestAt()));
             case OK -> {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("items", result.items().stream().map(ItemInfo::toMap).toList());

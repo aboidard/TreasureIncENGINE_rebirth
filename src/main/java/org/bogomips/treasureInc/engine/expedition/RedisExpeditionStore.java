@@ -68,7 +68,7 @@ class RedisExpeditionStore implements ExpeditionService.Store, CharacterService.
     }
 
     @Override
-    public Uni<Map<Integer, String>> expeditionsByCharacter(String publicKey) {
+    public Uni<Map<Integer, CharacterService.Busy>> expeditionsByCharacter(String publicKey) {
         return list(publicKey).map(ExpeditionService::busyCharacters);
     }
 

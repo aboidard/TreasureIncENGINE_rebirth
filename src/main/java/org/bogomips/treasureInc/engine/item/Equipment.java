@@ -166,29 +166,70 @@ public final class Equipment {
      * and its nouns ("noun,gender"), used instead of the usual item nouns.
      * The sprites below {@link #SHEET_SPRITES} are those of the sprite sheet of the client; the others are the
      * skins the client draws itself (ItemArt.cs): {@link #SKINS_PER_KIND} for each kind, in the order of the kinds.
+     * The lookalikes are sprites of the sheet that the nouns of the kind do not name (a crown is not a "casque", an
+     * axe not an "épée"): never given to a generated equipment, they only tell the forge the kind of an ordinary
+     * item that shows one of them.
      */
     enum Kind {
-        SWORD(Slot.WEAPON, STRENGTH, ids(range(91, 94), range(98, 108), range(114, 116), skins(0)), "épée,F", "lame,F", "glaive,M"),
-        SHIELD(Slot.SHIELD, CONSTITUTION, ids(range(148, 152), skins(1)), "bouclier,M", "écu,M", "targe,F"),
+        SWORD(Slot.WEAPON, STRENGTH, ids(range(91, 94), range(98, 108), range(114, 116), skins(0)),
+                // spears, pickaxe, hammer, axes, maces, bow and staves
+                ids(range(82, 84), range(86, 90), range(95, 97), range(109, 113), range(128, 128), range(143, 147)),
+                "épée,F", "lame,F", "glaive,M"),
+        SHIELD(Slot.SHIELD, CONSTITUTION, ids(range(148, 152), skins(1)), List.of(), "bouclier,M", "écu,M", "targe,F"),
         // 130, 133 and 134 are helmets and 132 a pair of boots, though they sit among the armors of the sprite sheet
-        ARMOR(Slot.ARMOR, CONSTITUTION, ids(range(126, 126), range(131, 131), skins(2)), "armure,F", "cuirasse,F", "plastron,M"),
-        HELMET(Slot.HEAD, CONSTITUTION, ids(range(117, 125), range(130, 130), range(133, 134), skins(3)), "casque,M", "heaume,M"),
-        BOOTS(Slot.BOOTS, AGILITY, ids(range(132, 132), range(135, 139), skins(4)), "paire de bottes,F"),
-        GLOVES(Slot.GLOVES, STRENGTH, ids(range(127, 127), range(140, 140), skins(5)), "paire de gants,F", "gantelet,M"),
-        RING(Slot.RING, LUCK, ids(range(0, 6), range(13, 19), range(26, 32), skins(6)), "anneau,M", "bague,F"),
-        AMULET(Slot.AMULET, LUCK, ids(range(7, 12), range(20, 25), skins(7)), "amulette,F", "pendentif,M", "collier,M"),
-        TALISMAN(Slot.TALISMAN, LUCK, ids(range(39, 45), range(129, 129), range(154, 154), skins(8)), "talisman,M", "gri-gri,M");
+        ARMOR(Slot.ARMOR, CONSTITUTION, ids(range(126, 126), range(131, 131), skins(2)), List.of(),
+                "armure,F", "cuirasse,F", "plastron,M"),
+        HELMET(Slot.HEAD, CONSTITUTION, ids(range(117, 125), range(130, 130), range(133, 134), skins(3)),
+                // crowns and circlets
+                ids(range(33, 37)),
+                "casque,M", "heaume,M"),
+        BOOTS(Slot.BOOTS, AGILITY, ids(range(132, 132), range(135, 139), skins(4)), List.of(), "paire de bottes,F"),
+        GLOVES(Slot.GLOVES, STRENGTH, ids(range(127, 127), range(140, 140), skins(5)), List.of(),
+                "paire de gants,F", "gantelet,M"),
+        RING(Slot.RING, LUCK, ids(range(0, 6), range(13, 19), range(26, 32), skins(6)), List.of(), "anneau,M", "bague,F"),
+        AMULET(Slot.AMULET, LUCK, ids(range(7, 12), range(20, 25), skins(7)), List.of(),
+                "amulette,F", "pendentif,M", "collier,M"),
+        TALISMAN(Slot.TALISMAN, LUCK, ids(range(39, 45), range(129, 129), range(154, 154), skins(8)), List.of(),
+                "talisman,M", "gri-gri,M");
 
         final Slot slot;
         final String stat;
         final List<Integer> graphics;
+        final List<Integer> lookalikes;
         final List<String> nouns;
 
-        Kind(Slot slot, String stat, List<Integer> graphics, String... nouns) {
+        Kind(Slot slot, String stat, List<Integer> graphics, List<Integer> lookalikes, String... nouns) {
             this.slot = slot;
             this.stat = stat;
             this.graphics = graphics;
+            this.lookalikes = lookalikes;
             this.nouns = List.of(nouns);
+        }
+
+        /** The kind whose own sprites include this one; null if none. */
+        static Kind ofSprite(int sprite) {
+            for (Kind kind : values()) {
+                if (kind.graphics.contains(sprite)) {
+                    return kind;
+                }
+            }
+            return null;
+        }
+
+        /** The kind this sprite looks like without being one of its own sprites; null if none. */
+        static Kind ofLookalike(int sprite) {
+            for (Kind kind : values()) {
+                if (kind.lookalikes.contains(sprite)) {
+                    return kind;
+                }
+            }
+            return null;
+        }
+
+        /** The kind an item showing this sprite becomes at the forge; null when it looks like no equipment. */
+        static Kind ofLook(int sprite) {
+            Kind kind = ofSprite(sprite);
+            return kind != null ? kind : ofLookalike(sprite);
         }
 
         /** The skills an item of this kind can carry. */
@@ -228,6 +269,18 @@ public final class Equipment {
             }
         }
         return sprites;
+    }
+
+    /** Whether the forge accepts an item showing this sprite: it must look like some kind of equipment. */
+    public static boolean forgeable(int sprite) {
+        return Kind.ofLook(sprite) != null;
+    }
+
+    /** The sprites the forge accepts (see {@link #forgeable(int)}), in increasing order. */
+    public static List<Integer> forgeableSprites() {
+        return Arrays.stream(Kind.values())
+                .flatMap(kind -> java.util.stream.Stream.concat(kind.graphics.stream(), kind.lookalikes.stream()))
+                .sorted().distinct().toList();
     }
 
     /** Chance, in percent, that an equipment of this rarity carries a skill: the rarer, the more often. */

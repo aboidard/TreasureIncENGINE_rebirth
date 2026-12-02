@@ -590,6 +590,22 @@ class ItemEndpointsTest {
                 iterable(r.at("/payload/costs").fieldNames()));
         assertEquals(1000, r.at("/payload/costs/common").asInt());
         assertEquals(20000, r.at("/payload/costs/legendary").asInt());
+        List<Integer> sprites = new ArrayList<>();
+        r.at("/payload/sprites").forEach(s -> sprites.add(s.asInt()));
+        assertEquals(Equipment.forgeableSprites(), sprites, "and the sprites the forge accepts");
+    }
+
+    @Test
+    void theForgeRefusesAnItemThatLooksLikeNoEquipmentAndTakesNothing() throws Exception {
+        loggedInWith(12000);
+        // a potion
+        dbItems.add(new ItemInfo(4, "curiosité fade", "d", 60, 10, "common", "t", "t"));
+
+        JsonNode r = forgeItem(4);
+
+        assertEquals(422, r.get("status").asInt());
+        assertEquals(12000, users.get(PUB).user().money());
+        assertTrue(itemCache.get(PUB).modifiedIds().isEmpty());
     }
 
     private static List<String> iterable(Iterator<String> names) {
@@ -615,8 +631,9 @@ class ItemEndpointsTest {
         assertEquals(250, item.get("price").asInt(), "and its price");
         assertEquals("d", item.get("description").asText(), "and its description");
         assertNotEquals("b", item.get("name").asText(), "it is named after its kind");
+        assertEquals(2, item.get("graphics").asInt(), "it keeps its sprite");
         int slot = item.at("/stats/slot").asInt();
-        assertTrue(Equipment.Slot.isValid(slot));
+        assertEquals(Equipment.Slot.RING.number(), slot, "sprite 2 is a ring");
         int main = 0;
         for (String stat : List.of("for", "con", "agi", "luk")) {
             main = Math.max(main, item.at("/stats/" + stat).asInt());
@@ -667,7 +684,16 @@ class ItemEndpointsTest {
     @Test
     void aForgedItemStillPendingIsInsertedWithItsStats() throws Exception {
         loggedInWith(12000);
-        int id = generate(1).at("/payload/items/0/id").asInt();
+        // the sprites are random: the first generated item the forge accepts
+        int forgeable = -1;
+        for (JsonNode generated : generate(50).at("/payload/items")) {
+            if (Equipment.forgeable(generated.get("graphics").asInt())) {
+                forgeable = generated.get("id").asInt();
+                break;
+            }
+        }
+        assertTrue(forgeable >= 0, "no forgeable item among 50");
+        int id = forgeable;
         JsonNode r = forgeItem(id);
         assertEquals(200, r.get("status").asInt());
 

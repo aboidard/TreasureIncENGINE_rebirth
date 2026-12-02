@@ -25,6 +25,9 @@ public interface ExpeditionConfig {
     /** Experience points of one floor for a location of level 1, before the bonus of the rarity. */
     int xpPerFloor();
 
+    /** What digging a case costs: decided here, whatever the client says. */
+    int digCost();
+
     /** How long the dug cases of a location are remembered when no expedition is sent. */
     Duration digTtl();
 
@@ -32,6 +35,33 @@ public interface ExpeditionConfig {
     Duration ttl();
 
     Obstacles obstacles();
+
+    Timing timing();
+
+    /**
+     * How long an expedition takes in the client (see {@link ExpeditionTiming}): its chest cannot be opened before.
+     * The obstacles and the fights last what the server decided; the walk to the chest of each floor lasts
+     * {@link #walkMs}, less when the player touches the screen, down to {@code walkMs / maxBoost}.
+     */
+    interface Timing {
+        /** The walk from the start of a floor to its chest, without touching the screen, in ms. */
+        int walkMs();
+
+        /** How many times faster the character walks at most when the player touches the screen. */
+        double maxBoost();
+
+        /** The pause of the client once the chest of a floor is reached, in ms. */
+        int floorEndMs();
+
+        /** The pause of the client after an obstacle is destroyed or a monster killed, in ms. */
+        int encounterEndMs();
+
+        /** The pause of the client once the character fell, before the expedition comes back, in ms. */
+        int deathMs();
+
+        /** How much earlier than the fastest player a chest can be opened, in ms: the jitter of the frames. */
+        int toleranceMs();
+    }
 
     /** By lowercase location name. */
     Map<String, Location> locations();

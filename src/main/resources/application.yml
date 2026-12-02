@@ -58,6 +58,19 @@ engine:
       monster-chance: 15
       # chance that the chest of a floor is kept by a monster, which drops it when it dies
       guardian-chance: 20
+    # how long an expedition takes (see ExpeditionTiming): its chest cannot be opened before. The obstacles and the
+    # fights last what the engine decided; the walk to the chest of each floor lasts walk-ms, down to
+    # walk-ms / max-boost when the player touches the screen. The pauses are those of the Unity client
+    # (ExpeditionRunPanel); tolerance-ms is how much earlier than the fastest player a chest can be opened
+    timing:
+      walk-ms: 7500
+      max-boost: 3
+      floor-end-ms: 1500
+      encounter-end-ms: 350
+      death-ms: 2000
+      tolerance-ms: 1000
+    # what digging a case costs, decided here whatever the client says
+    dig-cost: 100
     # how long the dug cases of a location are remembered when no expedition is sent there
     dig-ttl: 24h
     # how long the unopened expeditions of a user are kept after the last one was sent
