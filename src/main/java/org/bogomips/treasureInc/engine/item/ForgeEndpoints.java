@@ -29,7 +29,10 @@ class ForgeEndpoints {
                 Protocol.reply(200, "OK", Map.of("costs", costs.byRarity()))));
     }
 
-    /** Makes an ordinary item of the inventory an equipment: 402 if the user has not enough gold. */
+    /**
+     * Makes an ordinary item of the inventory an equipment: 409 if it is one already, 422 if its icon shows no
+     * equipment (a potion, a book...), 402 if the user has not enough gold.
+     */
     @Produces
     RequestHandler forgeItem() {
         return RequestHandler.of("forgeItem", this::forge);
@@ -47,6 +50,7 @@ class ForgeEndpoints {
             case UNAUTHORIZED -> Protocol.unauthorized();
             case NOT_FOUND -> Protocol.reply(404, "Item not found");
             case ALREADY_EQUIPABLE -> Protocol.reply(409, "Item already equipable");
+            case NOT_FORGEABLE -> Protocol.reply(422, "Item cannot be forged");
             case NOT_ENOUGH_MONEY -> {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("money", result.money());
