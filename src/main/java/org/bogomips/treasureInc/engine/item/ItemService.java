@@ -280,8 +280,9 @@ public class ItemService {
 
     /**
      * Makes an ordinary item of the inventory an equipment, for the gold its rarity costs (see {@link ForgeCosts}):
-     * it gets a random kind, the name and a sprite of this kind and random stats of its rarity, like a generated
-     * equipment, and keeps its id, its rarity, its price and its description.
+     * it becomes the kind of equipment its icon shows, with a name of this kind and random stats of its rarity, like
+     * a generated equipment, and keeps its icon, its id, its rarity, its price and its description. An item whose
+     * icon shows no equipment (a potion, a book, an herb...) cannot be forged.
      * Under the user's lock, the gold is taken from the session, then the item is changed in the Redis list and
      * noted in {@link ItemList#modifiedIds}: the next synchronization writes it to the database (it may be a row
      * already there, or an item still pending).
@@ -300,6 +301,10 @@ public class ItemService {
                 // an equipped item is an equipment as well
                 if (item.equipable()) {
                     return Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.ALREADY_EQUIPABLE));
+                }
+                // a potion, a book, an herb... shows no equipment: nothing is taken
+                if (!ItemCatalog.forgeable(item)) {
+                    return Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.NOT_FORGEABLE));
                 }
                 int cost = costs.of(ItemCatalog.Rarity.fromValue(item.rarity()));
                 return users.spendLocked(publicKey, privateKey, cost).flatMap(spent -> switch (spent.status()) {
@@ -321,7 +326,7 @@ public class ItemService {
     /** Outcome of {@link #forge}: the forged item and the balance afterwards; cost is what the forge asks. */
     public record ForgeResult(Status status, ItemInfo item, int money, int cost) {
 
-        public enum Status { OK, UNAUTHORIZED, NOT_FOUND, ALREADY_EQUIPABLE, NOT_ENOUGH_MONEY }
+        public enum Status { OK, UNAUTHORIZED, NOT_FOUND, ALREADY_EQUIPABLE, NOT_FORGEABLE, NOT_ENOUGH_MONEY }
 
         public static ForgeResult of(Status status) {
             return new ForgeResult(status, null, 0, 0);

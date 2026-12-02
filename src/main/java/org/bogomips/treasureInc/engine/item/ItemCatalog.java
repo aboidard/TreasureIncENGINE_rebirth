@@ -257,20 +257,27 @@ class ItemCatalog {
     }
 
     /**
-     * An ordinary item made an equipment by the forge: a kind drawn at random, then the name and a sprite of this
-     * kind and its stats, exactly as {@link #generate(int, Rarity)} makes an equipment of the item's rarity.
-     * It keeps its id, its rarity, its price, its description and its creation date.
+     * An ordinary item made an equipment by the forge: the kind its icon shows (see {@link Equipment#forgeable}),
+     * a name of this kind and its stats, drawn as {@link #generate(int, Rarity)} draws those of an equipment of the
+     * item's rarity. It keeps its icon, its id, its rarity, its price, its description and its creation date.
+     *
+     * @throws IllegalArgumentException when the icon of the item shows no equipment
      */
     public ItemInfo forge(ItemInfo item) {
-        if (equipmentKinds.isEmpty()) {
-            throw new IllegalStateException("the client has no sprite of equipment: nothing can be forged");
+        Equipment.Forgeable forgeable = Equipment.forgeable(item.graphics());
+        if (forgeable == null) {
+            throw new IllegalArgumentException("the icon " + item.graphics() + " shows no equipment: it cannot be forged");
         }
         Rarity rarity = Rarity.fromValue(item.rarity());
-        Kind kind = equipmentKinds.get(random.nextInt(equipmentKinds.size()));
-        List<Integer> sprites = equipmentSprites.get(kind);
-        return new ItemInfo(item.id(), itemName(kind.nouns, rarity, random), item.description(),
-                sprites.get(random.nextInt(sprites.size())), item.price(), item.rarity(), item.createdAt(),
-                Instant.now().toString(), item.descriptionId(), Equipment.randomStats(kind, rarity, random));
+        Kind kind = forgeable.kind();
+        return new ItemInfo(item.id(), itemName(forgeable.nouns(), rarity, random), item.description(),
+                item.graphics(), item.price(), item.rarity(), item.createdAt(), Instant.now().toString(),
+                item.descriptionId(), Equipment.randomStats(kind, rarity, random));
+    }
+
+    /** Whether the forge can make an equipment of this item: its icon shows one, and it is not one already. */
+    public static boolean forgeable(ItemInfo item) {
+        return !item.equipable() && Equipment.forgeable(item.graphics()) != null;
     }
 
     /** Text for a stored description id; null if the id is unknown. */
