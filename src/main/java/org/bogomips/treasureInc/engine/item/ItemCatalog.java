@@ -258,8 +258,9 @@ class ItemCatalog {
 
     /**
      * An ordinary item made an equipment by the forge: the kind its icon shows (see {@link Equipment#forgeable}),
-     * a name of this kind and its stats, drawn as {@link #generate(int, Rarity)} draws those of an equipment of the
-     * item's rarity. It keeps its icon, its id, its rarity, its price, its description and its creation date.
+     * it keeps its sprite, gets random stats of its rarity, like a generated equipment, and keeps its id, its rarity,
+     * its price, its description and its creation date. A sprite of a kind gets a name of that kind; a lookalike
+     * keeps its name. An icon that shows no equipment cannot be forged.
      *
      * @throws IllegalArgumentException when the icon of the item shows no equipment
      */
@@ -270,7 +271,10 @@ class ItemCatalog {
         }
         Rarity rarity = Rarity.fromValue(item.rarity());
         Kind kind = forgeable.kind();
-        return new ItemInfo(item.id(), itemName(forgeable.nouns(), rarity, random), item.description(),
+        String name = kind.graphics.contains(item.graphics())
+                ? itemName(forgeable.nouns(), rarity, random)
+                : item.name();
+        return new ItemInfo(item.id(), name, item.description(),
                 item.graphics(), item.price(), item.rarity(), item.createdAt(), Instant.now().toString(),
                 item.descriptionId(), Equipment.randomStats(kind, rarity, random));
     }

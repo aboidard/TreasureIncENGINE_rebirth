@@ -20,6 +20,39 @@ class ExpeditionRulesTest {
     /** The obstacles of application.yml. */
     static final ExpeditionConfig.Obstacles OBSTACLES = obstacles(2, 15, 15, 20);
 
+    static final int DIG_COST = 100;
+
+    /** The timing of application.yml. */
+    static final ExpeditionConfig.Timing TIMING = timing(15000, 3);
+
+    static ExpeditionConfig.Timing timing(int walkMs, double maxBoost) {
+        return new ExpeditionConfig.Timing() {
+            public int walkMs() {
+                return walkMs;
+            }
+
+            public double maxBoost() {
+                return maxBoost;
+            }
+
+            public int floorEndMs() {
+                return 1500;
+            }
+
+            public int encounterEndMs() {
+                return 350;
+            }
+
+            public int deathMs() {
+                return 2000;
+            }
+
+            public int toleranceMs() {
+                return 1000;
+            }
+        };
+    }
+
     static ExpeditionConfig.Obstacles obstacles(int spots, int barricade, int monster, int guardian) {
         return new ExpeditionConfig.Obstacles() {
             public int spots() {
@@ -72,6 +105,14 @@ class ExpeditionRulesTest {
 
             public Duration ttl() {
                 return Duration.ofDays(7);
+            }
+
+            public int digCost() {
+                return DIG_COST;
+            }
+
+            public Timing timing() {
+                return TIMING;
             }
 
             public Map<String, Location> locations() {
@@ -157,6 +198,8 @@ class ExpeditionRulesTest {
             public int xpPerFloor() { return 10; }
             public Duration digTtl() { return Duration.ofHours(24); }
             public Duration ttl() { return Duration.ofDays(7); }
+            public int digCost() { return DIG_COST; }
+            public Timing timing() { return TIMING; }
             public Map<String, Location> locations() { return Map.of("mordak", location(1, 900, 50)); }
         };
         assertThrows(IllegalStateException.class, () -> new ExpeditionRules(bad).loot("mordak"));

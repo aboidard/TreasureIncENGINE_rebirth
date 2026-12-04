@@ -280,9 +280,9 @@ public class ItemService {
 
     /**
      * Makes an ordinary item of the inventory an equipment, for the gold its rarity costs (see {@link ForgeCosts}):
-     * it becomes the kind of equipment its icon shows, with a name of this kind and random stats of its rarity, like
-     * a generated equipment, and keeps its icon, its id, its rarity, its price and its description. An item whose
-     * icon shows no equipment (a potion, a book, an herb...) cannot be forged.
+     * it keeps its sprite, gets random stats of its rarity, like a generated equipment, and keeps its id, its rarity,
+     * its price and its description (see {@link ItemCatalog#forge}). A sprite of a kind gets a name of that kind;
+     * a lookalike keeps its name. An icon that shows no equipment cannot be forged, before any gold is taken.
      * Under the user's lock, the gold is taken from the session, then the item is changed in the Redis list and
      * noted in {@link ItemList#modifiedIds}: the next synchronization writes it to the database (it may be a row
      * already there, or an item still pending).

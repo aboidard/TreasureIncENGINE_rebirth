@@ -103,6 +103,16 @@ class ExpeditionRules {
         return 4;
     }
 
+    /** What digging a case costs, wherever it is. */
+    int digCost() {
+        return config.digCost();
+    }
+
+    /** How long an expedition takes in the client. */
+    ExpeditionConfig.Timing timing() {
+        return config.timing();
+    }
+
     /** The level of a location, from 1: what is found there, and what is met there, grows with it. */
     int level(String location) {
         return config.locations().get(location).level();

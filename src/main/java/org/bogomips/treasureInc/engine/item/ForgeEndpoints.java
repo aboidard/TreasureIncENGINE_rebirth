@@ -22,16 +22,19 @@ class ForgeEndpoints {
         this.costs = costs;
     }
 
-    /** The cost of each rarity: the same for every user, so no credentials. */
+    /**
+     * The cost of each rarity and the sprites of the items the forge accepts: the same for every user, so no
+     * credentials.
+     */
     @Produces
     RequestHandler getForgeCosts() {
         return RequestHandler.of("getForgeCosts", params -> Uni.createFrom().item(
-                Protocol.reply(200, "OK", Map.of("costs", costs.byRarity()))));
+                Protocol.reply(200, "OK", Map.of("costs", costs.byRarity(), "sprites", Equipment.forgeableSprites()))));
     }
 
     /**
      * Makes an ordinary item of the inventory an equipment: 409 if it is one already, 422 if its icon shows no
-     * equipment (a potion, a book...), 402 if the user has not enough gold.
+     * equipment, 402 if the user has not enough gold.
      */
     @Produces
     RequestHandler forgeItem() {

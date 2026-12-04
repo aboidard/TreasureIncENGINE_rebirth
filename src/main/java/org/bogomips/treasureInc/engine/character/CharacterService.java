@@ -219,12 +219,17 @@ public class CharacterService {
 
     /**
      * A character of a user as shown to the client: who it is, how many times the user obtained it, the experience
-     * points it earned and what it wears; expeditionId is null unless the character is on an expedition.
+     * points it earned and what it wears; busy is null unless the character is on an expedition.
      * The client receives its level, its stats at this level (see {@link Leveling}), its own skills, and what its
      * stats, its skills and its equipment make of it in a fight ("combat", see {@link Fighter}).
      */
-    public record CharacterView(CharacterCatalog.Info info, int copies, int totalXp, String expeditionId,
+    public record CharacterView(CharacterCatalog.Info info, int copies, int totalXp, Busy busy,
                                 Map<Integer, ItemInfo> equipment) {
+
+        /** The expedition the character is on; null when it is available. */
+        public String expeditionId() {
+            return busy == null ? null : busy.expeditionId();
+        }
 
         public int num() {
             return info.num();
@@ -241,7 +246,9 @@ public class CharacterService {
             m.put("xp", progress.xp());
             m.put("xpNext", progress.xpNext());
             m.put("copies", copies);
-            m.put("expeditionId", expeditionId);
+            m.put("expeditionId", expeditionId());
+            // when the expedition comes back by itself (ISO-8601); null for an expedition sent before the durations
+            m.put("expeditionReadyAt", busy == null ? null : busy.readyAt());
             m.put("equipment", worn);
             return m;
         }
@@ -289,7 +296,14 @@ public class CharacterService {
     // ---- port, implemented by the expedition domain
 
     public interface Activity {
-        /** The id of the expedition under way of each busy character, by character number. */
-        Uni<Map<Integer, String>> expeditionsByCharacter(String publicKey);
+        /** The expedition under way of each busy character, by character number. */
+        Uni<Map<Integer, Busy>> expeditionsByCharacter(String publicKey);
+    }
+
+    /**
+     * The expedition a character is on: its id, and when it comes back by itself (ISO-8601), null for an expedition
+     * sent before the durations.
+     */
+    public record Busy(String expeditionId, String readyAt) {
     }
 }

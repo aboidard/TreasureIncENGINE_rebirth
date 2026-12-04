@@ -24,6 +24,7 @@ import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -258,9 +259,25 @@ class ExpeditionEndpointsTest {
             },
             Clock.fixed(NOW, ZoneId.of("Europe/Paris")));
 
+    /** The time of the expeditions: it only moves when a test moves it (see {@link #open}). */
+    private Instant now = NOW;
+    private final Clock clock = new Clock() {
+        public ZoneId getZone() {
+            return ZoneId.of("UTC");
+        }
+
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        public Instant instant() {
+            return now;
+        }
+    };
+
     private final ExpeditionEndpoints endpoints = new ExpeditionEndpoints(
             new ExpeditionService(store, users, items, lock, rules, characters, ExpeditionRulesTest.NO_OBSTACLE, luck)
-                    .withEvents(events),
+                    .withEvents(events).withClock(clock),
             rules, characters, events, users);
 
     /** The launch event: once a day, 1000 gems, no item. */
@@ -376,7 +393,13 @@ class ExpeditionEndpointsTest {
         return call(endpoints.startExpedition(), "\"private_key\":\"" + PRIV + "\"," + fields + character);
     }
 
+    /** Opens the chest once every expedition is back: an hour later. */
     private JsonNode open(String expeditionId) throws Exception {
+        now = now.plus(Duration.ofHours(1));
+        return openNow(expeditionId);
+    }
+
+    private JsonNode openNow(String expeditionId) throws Exception {
         return call(endpoints.generateItemsForUser(),
                 "\"private_key\":\"" + PRIV + "\",\"expedition_id\":\"" + expeditionId + "\"");
     }
@@ -387,49 +410,58 @@ class ExpeditionEndpointsTest {
 
     // ---- digCase
 
+    private static final int DIG_COST = ExpeditionRulesTest.DIG_COST;
+
     @Test
     void digPaysAndKeepsTheRarity() throws Exception {
-        JsonNode r = dig("\"location\":\"Mordak\",\"case_id\":3,\"cost\":500");
+        JsonNode r = dig("\"location\":\"Mordak\",\"case_id\":3");
         assertEquals(200, r.get("status").asInt());
         int rarity = r.at("/payload/rarity").asInt(-1);
         assertTrue(rarity >= 0 && rarity <= 4, "rarity " + rarity);
-        assertEquals(START_MONEY - 500, r.at("/payload/money").asInt());
-        assertEquals(START_MONEY - 500, money());
+        assertEquals(START_MONEY - DIG_COST, r.at("/payload/money").asInt());
+        assertEquals(DIG_COST, r.at("/payload/cost").asInt());
+        assertEquals(START_MONEY - DIG_COST, money());
         assertEquals(rarity, digs.get("mordak/3"));
         assertEquals(List.of(PUB), locked);
     }
 
+    @Test
+    void theCostSentByTheClientIsIgnored() throws Exception {
+        assertEquals(200, dig("\"location\":\"mordak\",\"case_id\":0,\"cost\":0").get("status").asInt());
+        assertEquals(START_MONEY - DIG_COST, money(), "a free dig is not free");
+        assertEquals(200, dig("\"location\":\"mordak\",\"case_id\":1,\"cost\":5000").get("status").asInt());
+        assertEquals(START_MONEY - 2 * DIG_COST, money(), "nor is an expensive one dearer");
+        assertEquals(200, dig("\"location\":\"mordak\",\"case_id\":2,\"cost\":-1").get("status").asInt());
+        assertEquals(START_MONEY - 3 * DIG_COST, money());
+    }
+
     @RepeatedTest(20)
     void diggingACaseAgainIsFreeAndKeepsTheRarity() throws Exception {
-        int first = dig("\"location\":\"mordak\",\"case_id\":3,\"cost\":500").at("/payload/rarity").asInt();
+        int first = dig("\"location\":\"mordak\",\"case_id\":3").at("/payload/rarity").asInt();
 
-        JsonNode again = dig("\"location\":\"mordak\",\"case_id\":3,\"cost\":500");
+        JsonNode again = dig("\"location\":\"mordak\",\"case_id\":3");
         assertEquals(200, again.get("status").asInt());
         assertEquals(first, again.at("/payload/rarity").asInt());
-        assertEquals(START_MONEY - 500, again.at("/payload/money").asInt());
-        assertEquals(START_MONEY - 500, money());
+        assertEquals(START_MONEY - DIG_COST, again.at("/payload/money").asInt());
+        assertEquals(START_MONEY - DIG_COST, money());
     }
 
     @Test
     void theSameCaseOfAnotherLocationIsAnotherCase() throws Exception {
-        dig("\"location\":\"mordak\",\"case_id\":3,\"cost\":500");
-        dig("\"location\":\"gardakan\",\"case_id\":3,\"cost\":500");
-        assertEquals(START_MONEY - 1000, money());
+        dig("\"location\":\"mordak\",\"case_id\":3");
+        dig("\"location\":\"gardakan\",\"case_id\":3");
+        assertEquals(START_MONEY - 2 * DIG_COST, money());
     }
 
     @Test
     void digRefusesWhenTooPoor() throws Exception {
-        JsonNode r = dig("\"location\":\"mordak\",\"case_id\":3,\"cost\":" + (START_MONEY + 1));
+        sessions.put(PUB, new CachedSession(new UserInfo(1, PUB, DIG_COST - 1, "t", "t", "t"), "old",
+                CachedSession.hashKey(PRIV)));
+        JsonNode r = dig("\"location\":\"mordak\",\"case_id\":3");
         assertEquals(402, r.get("status").asInt());
-        assertEquals(START_MONEY, r.at("/payload/money").asInt());
-        assertEquals(START_MONEY, money());
+        assertEquals(DIG_COST - 1, r.at("/payload/money").asInt());
+        assertEquals(DIG_COST - 1, money());
         assertTrue(digs.isEmpty(), "the case stays to dig");
-    }
-
-    @Test
-    void digCanBeFree() throws Exception {
-        assertEquals(200, dig("\"location\":\"mordak\",\"case_id\":0,\"cost\":0").get("status").asInt());
-        assertEquals(START_MONEY, money());
     }
 
     @Test
@@ -442,9 +474,7 @@ class ExpeditionEndpointsTest {
         assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":null,\"cost\":1").get("status").asInt());
         assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":-1,\"cost\":1").get("status").asInt());
         assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":18,\"cost\":1").get("status").asInt());
-        assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":1").get("status").asInt());
-        assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":1,\"cost\":-1").get("status").asInt());
-        assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":1,\"cost\":\"1\"").get("status").asInt());
+        assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":\"1\"").get("status").asInt());
         assertTrue(digs.isEmpty());
     }
 
@@ -593,8 +623,8 @@ class ExpeditionEndpointsTest {
                 "\"private_key\":\"bad\",\"location\":\"mordak\",\"case_id\":2,\"cost\":500").get("status").asInt());
 
         open(firstId);
-        assertEquals(200, dig("\"location\":\"mordak\",\"case_id\":2,\"cost\":500").get("status").asInt());
-        assertEquals(before - 500, money());
+        assertEquals(200, dig("\"location\":\"mordak\",\"case_id\":2").get("status").asInt());
+        assertEquals(before - DIG_COST, money());
     }
 
     @Test
@@ -721,7 +751,8 @@ class ExpeditionEndpointsTest {
     /** Endpoints where a monster keeps every chest, and nothing else stands in the way. */
     private ExpeditionEndpoints guarded() {
         return new ExpeditionEndpoints(new ExpeditionService(store, users, items, lock, rules, characters,
-                ExpeditionRulesTest.obstacles(2, 0, 0, 100), new Random(11)), rules, characters, events, users);
+                ExpeditionRulesTest.obstacles(2, 0, 0, 100), new Random(11)).withClock(clock), rules, characters,
+                events, users);
     }
 
     private JsonNode startGuarded(String fields) throws Exception {
@@ -833,7 +864,8 @@ class ExpeditionEndpointsTest {
         };
         // a monster keeps every chest, and nothing else stands in the way
         ExpeditionEndpoints tracked = new ExpeditionEndpoints(new ExpeditionService(store, users, items, lock, rules,
-                characters, ExpeditionRulesTest.obstacles(2, 0, 0, 100), new Random(11), tracker), rules, characters, events, users);
+                characters, ExpeditionRulesTest.obstacles(2, 0, 0, 100), new Random(11), tracker).withClock(clock),
+                rules, characters, events, users);
         String key = "\"private_key\":\"" + PRIV + "\",";
 
         call(tracked.digCase(), key + "\"location\":\"mordak\",\"case_id\":3,\"cost\":500");
@@ -851,6 +883,7 @@ class ExpeditionEndpointsTest {
         }
         assertTrue(fights > 0);
 
+        now = now.plus(Duration.ofHours(1));
         JsonNode opened = call(tracked.generateItemsForUser(),
                 key + "\"expedition_id\":\"" + sent.at("/payload/expeditionId").asText() + "\"");
         assertEquals(1, counted.size());
@@ -967,6 +1000,80 @@ class ExpeditionEndpointsTest {
         assertEquals(400, call(h, "\"private_key\":\"" + PRIV + "\",\"nb\":100").get("status").asInt());
         assertEquals(404, open("unknown").get("status").asInt());
         assertEquals(1, stored.size(), "the expedition is still under way");
+    }
+
+    // ---- durations
+
+    @Test
+    void theReplyTellsHowLongTheExpeditionTakes() throws Exception {
+        // no obstacle: on each floor, the walk then the pause at the chest
+        JsonNode r = start("\"location\":\"mordak\",\"difficulty\":2");
+        assertEquals(NOW.plusMillis(2 * (15000 + 1500)).toString(), r.at("/payload/readyAt").asText());
+        assertEquals(NOW.plusMillis(2 * (5000 + 1500) - 1000).toString(), r.at("/payload/fastestAt").asText(),
+                "walking three times faster, less the tolerance");
+        assertEquals(15000, r.at("/payload/timing/walkMs").asInt());
+        assertEquals(3.0, r.at("/payload/timing/maxBoost").asDouble());
+
+        Expedition stored = this.stored.get(r.at("/payload/expeditionId").asText());
+        assertEquals(r.at("/payload/readyAt").asText(), stored.readyAt());
+        assertEquals(NOW.toString(), stored.createdAt());
+    }
+
+    @Test
+    void aChestCannotBeOpenedBeforeTheExpeditionIsBack() throws Exception {
+        JsonNode sent = start("\"location\":\"mordak\",\"difficulty\":2");
+        String id = sent.at("/payload/expeditionId").asText();
+        Instant fastest = Instant.parse(sent.at("/payload/fastestAt").asText());
+
+        JsonNode early = openNow(id);
+        assertEquals(409, early.get("status").asInt());
+        assertEquals(sent.at("/payload/readyAt").asText(), early.at("/payload/readyAt").asText());
+        now = fastest.minusMillis(1);
+        assertEquals(409, openNow(id).get("status").asInt());
+        assertEquals(1, stored.size(), "still under way");
+        assertNull(itemLists.get(PUB), "nothing given");
+
+        now = fastest;
+        assertEquals(200, openNow(id).get("status").asInt(), "the fastest player opens it now");
+    }
+
+    @Test
+    void theCharactersTellWhenTheirExpeditionComesBack() throws Exception {
+        JsonNode sent = start("\"location\":\"mordak\",\"difficulty\":1,\"character\":2");
+        JsonNode brok = mapper.valueToTree(characters.list(PUB, PRIV).await().indefinitely().characters().get(1).toMap());
+        assertEquals(sent.at("/payload/expeditionId").asText(), brok.get("expeditionId").asText());
+        assertEquals(sent.at("/payload/readyAt").asText(), brok.get("expeditionReadyAt").asText());
+    }
+
+    @Test
+    void anExpeditionSentBeforeTheDurationsOpensAtOnce() throws Exception {
+        stored.put("old", new Expedition("old", "mordak", 1, 0, 2, "t", 1, 10, 1, 0, 0));
+        assertEquals(200, openNow("old").get("status").asInt());
+    }
+
+    @Test
+    void theFightsAndTheDeathTakeTheirTime() throws Exception {
+        // a guardian keeps every chest: the character walks to it, fights, and dies on the way at Ondrakar
+        JsonNode r = startGuarded("\"location\":\"ondrakar\",\"difficulty\":10,\"character\":2");
+        long fixed = 0;
+        long walk = 0;
+        for (JsonNode floor : r.at("/payload/run/floors")) {
+            boolean died = false;
+            for (JsonNode encounter : floor.get("encounters")) {
+                fixed += encounter.get("duration").asInt();
+                if (!encounter.at("/fight/win").asBoolean()) {
+                    died = true;
+                    fixed += 2000;
+                    break;
+                }
+                fixed += 350;
+            }
+            walk += 15000;
+            fixed += died ? 0 : 1500;
+        }
+        assertTrue(r.at("/payload/run/dead").asBoolean());
+        assertEquals(NOW.plusMillis(fixed + walk).toString(), r.at("/payload/readyAt").asText());
+        assertEquals(NOW.plusMillis(fixed + walk / 3 - 1000).toString(), r.at("/payload/fastestAt").asText());
     }
 
     @RepeatedTest(20)
