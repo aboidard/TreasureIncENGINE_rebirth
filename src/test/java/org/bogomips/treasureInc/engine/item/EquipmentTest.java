@@ -75,11 +75,17 @@ class EquipmentTest {
         assertEquals(SKILL_IDS, skills, "every skill can be found on an item");
     }
 
+    /** Icons of the sprite sheet that show no equipment: ores, potions, ingots, keys, tools, herbs, books... */
+    private static final List<Integer> NOT_EQUIPMENT = List.of(38, 46, 47, 48, 49, 50, 51, 52, 58, 59, 64, 65, 71,
+            72, 77, 78, 80, 81, 82, 83, 84, 85, 141, 142, 153, 155, 160, 161, 162, 168, 175, 180);
+
     @Test
     void aForgedItemIsAnEquipmentOfItsRarityThatKeepsWhatItWas() {
         ItemCatalog catalog = new ItemCatalog(new Random(6), GRAPHICS_COUNT, 0);
         for (Rarity rarity : Rarity.values()) {
+            Set<Slot> seen = EnumSet.noneOf(Slot.class);
             for (int sprite : Equipment.forgeableSprites()) {
+                Equipment.Forgeable forgeable = Equipment.forgeable(Integer.valueOf(sprite));
                 ItemInfo ordinary = new ItemInfo(sprite, "babiole terne", "Il manque la notice.", sprite, 1500,
                         rarity.value(), "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
                 ItemInfo forged = catalog.forge(ordinary);
@@ -93,6 +99,14 @@ class EquipmentTest {
                 assertEquals("2026-01-01T00:00:00Z", forged.createdAt());
 
                 Kind kind = kindOf(Equipment.slot(forged.stats()));
+                assertEquals(forgeable.kind(), kind, "the kind its icon shows");
+                seen.add(kind.slot);
+                if (kind.graphics.contains(sprite)) {
+                    assertTrue(forgeable.nouns().stream().anyMatch(n -> forged.name().startsWith(n.split(",")[0] + " ")),
+                            forged.name());
+                } else {
+                    assertEquals(ordinary.name(), forged.name(), "a lookalike keeps its name");
+                }
                 int value = (Integer) forged.stats().get(kind.stat);
                 int[] range = range(rarity);
                 assertTrue(value >= range[0] && value <= range[1], rarity + " " + kind.stat + " " + value);
@@ -102,6 +116,7 @@ class EquipmentTest {
                     }
                 }
             }
+            assertEquals(EnumSet.allOf(Slot.class), seen, "every slot has icons the forge accepts");
         }
         // the rarer, the more often a skill: always one on a legendary item
         assertTrue(catalog.forge(new ItemInfo(1, "n", "d", 1, 1, "legendary", "t", "t")).stats().containsKey("spe1"));
@@ -153,6 +168,21 @@ class EquipmentTest {
         // potions, gems... are not forgeable; crowns and axes are
         assertFalse(sprites.contains(60));
         assertTrue(sprites.containsAll(List.of(35, 112)));
+        assertNull(Equipment.forgeable(null));
+        assertNull(Equipment.forgeable(Integer.valueOf(-1)));
+    }
+
+    @Test
+    void theForgeRefusesAnIconThatShowsNoEquipmentOrIsAlreadyEquipment() {
+        ItemCatalog catalog = new ItemCatalog(new Random(7), GRAPHICS_COUNT, 0);
+        for (int sprite : NOT_EQUIPMENT) {
+            ItemInfo potion = new ItemInfo(1, "potion fade", "d", sprite, 10, "rare", "t", "t");
+            assertFalse(ItemCatalog.forgeable(potion));
+            assertThrows(IllegalArgumentException.class, () -> catalog.forge(potion));
+        }
+        ItemInfo ring = new ItemInfo(1, "anneau terne", "d", 0, 10, "rare", "t", "t");
+        assertTrue(ItemCatalog.forgeable(ring));
+        assertFalse(ItemCatalog.forgeable(catalog.forge(ring)), "an equipment is not forged twice");
     }
 
     @Test

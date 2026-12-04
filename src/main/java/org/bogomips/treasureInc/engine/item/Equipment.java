@@ -173,7 +173,7 @@ public final class Equipment {
     enum Kind {
         SWORD(Slot.WEAPON, STRENGTH, ids(range(91, 94), range(98, 108), range(114, 116), skins(0)),
                 // spears, pickaxe, hammer, axes, maces, bow and staves
-                ids(range(82, 84), range(86, 90), range(95, 97), range(109, 113), range(128, 128), range(143, 147)),
+                ids(range(86, 90), range(95, 97), range(109, 113), range(128, 128), range(143, 147)),
                 "épée,F", "lame,F", "glaive,M"),
         SHIELD(Slot.SHIELD, CONSTITUTION, ids(range(148, 152), skins(1)), List.of(), "bouclier,M", "écu,M", "targe,F"),
         // 130, 133 and 134 are helmets and 132 a pair of boots, though they sit among the armors of the sprite sheet
@@ -250,6 +250,51 @@ public final class Equipment {
         private static List<Integer> ids(IntStream... ranges) {
             return Arrays.stream(ranges).flatMapToInt(r -> r).boxed().toList();
         }
+    }
+
+    /**
+     * What the forge can make of an icon of the sprite sheet: the kind of equipment it shows and the nouns of the
+     * item it becomes. Potions, books, herbs, ores, ingots, keys, tools... show no equipment: they cannot be forged.
+     */
+    record Forgeable(Kind kind, List<String> nouns) {
+    }
+
+    /** The icons that show an equipment, by sprite id: those of the kinds, then the ones generation does not use. */
+    private static final Map<Integer, Forgeable> FORGEABLE = forgeable();
+
+    private static Map<Integer, Forgeable> forgeable() {
+        Map<Integer, Forgeable> icons = new LinkedHashMap<>();
+        for (Kind kind : Kind.values()) {
+            kind.graphics.forEach(sprite -> icons.put(sprite, new Forgeable(kind, kind.nouns)));
+        }
+        // crowns and circlets are helmets
+        also(icons, Kind.HELMET, List.of("couronne,F"), 33, 34, 35);
+        also(icons, Kind.HELMET, List.of("diadème,M"), 36, 37);
+        // the other weapons go in the slot of the swords
+        also(icons, Kind.SWORD, List.of("hache,F", "hache de guerre,F"), 86, 87, 88, 89, 95, 112, 113);
+        also(icons, Kind.SWORD, List.of("faux,F"), 90);
+        also(icons, Kind.SWORD, List.of("lance,F", "pique,F"), 96, 109);
+        also(icons, Kind.SWORD, List.of("masse,F", "fléau,M"), 97, 110);
+        also(icons, Kind.SWORD, List.of("marteau de guerre,M"), 111);
+        also(icons, Kind.SWORD, List.of("arc,M"), 128);
+        also(icons, Kind.SWORD, List.of("bâton,M", "sceptre,M"), 143, 144, 145, 146, 147);
+        for (Kind kind : Kind.values()) {
+            kind.lookalikes.forEach(sprite -> icons.putIfAbsent(sprite, new Forgeable(kind, kind.nouns)));
+        }
+        return Map.copyOf(icons);
+    }
+
+    private static void also(Map<Integer, Forgeable> icons, Kind kind, List<String> nouns, int... sprites) {
+        for (int sprite : sprites) {
+            if (icons.putIfAbsent(sprite, new Forgeable(kind, nouns)) != null) {
+                throw new IllegalStateException("sprite " + sprite + " is already an equipment");
+            }
+        }
+    }
+
+    /** What the forge makes of an item with this icon; null when the icon shows no equipment. */
+    static Forgeable forgeable(Integer graphics) {
+        return graphics == null ? null : FORGEABLE.get(graphics);
     }
 
     // chances, in percent, of the optional stats of a generated equipment

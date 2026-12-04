@@ -257,30 +257,31 @@ class ItemCatalog {
     }
 
     /**
-     * An ordinary item made an equipment by the forge. It keeps its sprite, and the sprite gives its kind: when the
-     * sprite is one of a kind's own, the item is named after this kind, as a generated equipment; when it only looks
-     * like a kind (a crown, an axe: see {@link Kind#lookalikes}), it keeps its name, which the nouns of the kind would
-     * contradict. An item whose sprite looks like no equipment cannot be forged (see {@link Equipment#forgeable}).
-     * Its stats are drawn as {@link #generate(int, Rarity)} draws those of an equipment of the item's rarity.
-     * It keeps its id, its rarity, its price, its description and its creation date.
+     * An ordinary item made an equipment by the forge: the kind its icon shows (see {@link Equipment#forgeable}),
+     * it keeps its sprite, gets random stats of its rarity, like a generated equipment, and keeps its id, its rarity,
+     * its price, its description and its creation date. A sprite of a kind gets a name of that kind; a lookalike
+     * keeps its name. An icon that shows no equipment cannot be forged.
+     *
+     * @throws IllegalArgumentException when the icon of the item shows no equipment
      */
     public ItemInfo forge(ItemInfo item) {
-        Rarity rarity = Rarity.fromValue(item.rarity());
-        Kind kind = Kind.ofSprite(item.graphics());
-        String name;
-        if (kind != null) {
-            name = itemName(kind.nouns, rarity, random);
-        } else {
-            kind = Kind.ofLookalike(item.graphics());
-            if (kind == null) {
-                throw new IllegalArgumentException(
-                        "sprite " + item.graphics() + " looks like no equipment: the item cannot be forged");
-            }
-            name = item.name();
+        Equipment.Forgeable forgeable = Equipment.forgeable(item.graphics());
+        if (forgeable == null) {
+            throw new IllegalArgumentException("the icon " + item.graphics() + " shows no equipment: it cannot be forged");
         }
-        return new ItemInfo(item.id(), name, item.description(), item.graphics(), item.price(), item.rarity(),
-                item.createdAt(), Instant.now().toString(), item.descriptionId(),
-                Equipment.randomStats(kind, rarity, random));
+        Rarity rarity = Rarity.fromValue(item.rarity());
+        Kind kind = forgeable.kind();
+        String name = kind.graphics.contains(item.graphics())
+                ? itemName(forgeable.nouns(), rarity, random)
+                : item.name();
+        return new ItemInfo(item.id(), name, item.description(),
+                item.graphics(), item.price(), item.rarity(), item.createdAt(), Instant.now().toString(),
+                item.descriptionId(), Equipment.randomStats(kind, rarity, random));
+    }
+
+    /** Whether the forge can make an equipment of this item: its icon shows one, and it is not one already. */
+    public static boolean forgeable(ItemInfo item) {
+        return !item.equipable() && Equipment.forgeable(item.graphics()) != null;
     }
 
     /** Text for a stored description id; null if the id is unknown. */

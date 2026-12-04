@@ -685,15 +685,15 @@ class ItemEndpointsTest {
     void aForgedItemStillPendingIsInsertedWithItsStats() throws Exception {
         loggedInWith(12000);
         // the sprites are random: the first generated item the forge accepts
-        int forgeable = -1;
+        int forgedId = -1;
         for (JsonNode generated : generate(50).at("/payload/items")) {
             if (Equipment.forgeable(generated.get("graphics").asInt())) {
-                forgeable = generated.get("id").asInt();
+                forgedId = generated.get("id").asInt();
                 break;
             }
         }
-        assertTrue(forgeable >= 0, "no forgeable item among 50");
-        int id = forgeable;
+        assertTrue(forgedId >= 0, "no forgeable item among 50");
+        int id = forgedId;
         JsonNode r = forgeItem(id);
         assertEquals(200, r.get("status").asInt());
 
@@ -749,6 +749,31 @@ class ItemEndpointsTest {
 
         assertEquals(409, again.get("status").asInt());
         assertEquals(11000, users.get(PUB).user().money(), "paid once");
+    }
+
+    @Test
+    void theForgeRefusesAnItemWhoseIconShowsNoEquipmentAndTakesNothing() throws Exception {
+        loggedInWith(12000);
+        // the item 2 becomes a potion
+        dbItems.replaceAll(i -> i.id() != 2 ? i
+                : new ItemInfo(2, "potion fade", "d", 59, 250, "rare", "t", "t"));
+
+        JsonNode r = forgeItem(2);
+
+        assertEquals(422, r.get("status").asInt());
+        assertEquals("Item cannot be forged", r.get("message").asText());
+        assertEquals(12000, users.get(PUB).user().money(), "nothing paid");
+        assertFalse(users.get(PUB).dirty());
+        ItemList cached = itemCache.get(PUB);
+        assertTrue(cached == null || cached.modifiedIds().isEmpty());
+    }
+
+    @Test
+    void theForgeKeepsTheIconOfTheItem() throws Exception {
+        loggedInWith(12000);
+        JsonNode item = forgeItem(2).at("/payload/item");
+        assertEquals(2, item.get("graphics").asInt(), "a ring stays a ring");
+        assertEquals(Equipment.Slot.RING.number(), item.at("/stats/slot").asInt());
     }
 
     @Test

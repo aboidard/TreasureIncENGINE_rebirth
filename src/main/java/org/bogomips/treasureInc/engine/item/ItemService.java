@@ -280,9 +280,9 @@ public class ItemService {
 
     /**
      * Makes an ordinary item of the inventory an equipment, for the gold its rarity costs (see {@link ForgeCosts}):
-     * it keeps its sprite, which gives its kind, gets random stats of its rarity, like a generated equipment, and
-     * keeps its id, its rarity, its price and its description (see {@link ItemCatalog#forge}). An item whose sprite
-     * looks like no equipment is refused (NOT_FORGEABLE), before any gold is taken.
+     * it keeps its sprite, gets random stats of its rarity, like a generated equipment, and keeps its id, its rarity,
+     * its price and its description (see {@link ItemCatalog#forge}). A sprite of a kind gets a name of that kind;
+     * a lookalike keeps its name. An icon that shows no equipment cannot be forged, before any gold is taken.
      * Under the user's lock, the gold is taken from the session, then the item is changed in the Redis list and
      * noted in {@link ItemList#modifiedIds}: the next synchronization writes it to the database (it may be a row
      * already there, or an item still pending).
@@ -302,8 +302,8 @@ public class ItemService {
                 if (item.equipable()) {
                     return Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.ALREADY_EQUIPABLE));
                 }
-                // checked before the gold is taken
-                if (!Equipment.forgeable(item.graphics())) {
+                // a potion, a book, an herb... shows no equipment: nothing is taken
+                if (!ItemCatalog.forgeable(item)) {
                     return Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.NOT_FORGEABLE));
                 }
                 int cost = costs.of(ItemCatalog.Rarity.fromValue(item.rarity()));

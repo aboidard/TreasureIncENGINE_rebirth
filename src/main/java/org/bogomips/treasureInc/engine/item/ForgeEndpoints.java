@@ -33,8 +33,8 @@ class ForgeEndpoints {
     }
 
     /**
-     * Makes an ordinary item of the inventory an equipment: 402 if the user has not enough gold, 422 if its sprite
-     * looks like no equipment.
+     * Makes an ordinary item of the inventory an equipment: 409 if it is one already, 422 if its icon shows no
+     * equipment, 402 if the user has not enough gold.
      */
     @Produces
     RequestHandler forgeItem() {
