@@ -109,6 +109,16 @@ public class RecruitService {
 
     /** A character drawn; copies is how many times the user has it so far, this draw included. */
     public record Draw(Info character, boolean isNew, int copies) {
+
+        /** The duplicates of the character so far: the copies beyond the first one. */
+        public int duplicates() {
+            return copies - 1;
+        }
+
+        /** The tiers this draw made the character reach (a bonus on its stats, a skill); usually none. */
+        public List<CharacterCatalog.Tier> tiersReached() {
+            return isNew ? List.of() : character.reachedAt(duplicates());
+        }
     }
 
     /**

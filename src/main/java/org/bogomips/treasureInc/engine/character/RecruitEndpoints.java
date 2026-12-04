@@ -79,10 +79,18 @@ class RecruitEndpoints {
         return m;
     }
 
+    /**
+     * A character drawn: {num, name, rank, sprite, stats, skills, tiers, isNew, copies, duplicates, tiersReached:
+     * [{duplicates, statsPercent} or {duplicates, skill}] what this duplicate gave, empty most of the time,
+     * statsPercent: the bonus of all its duplicates on its stats}.
+     */
     private static Map<String, Object> draw(RecruitService.Draw draw) {
         Map<String, Object> m = new LinkedHashMap<>(draw.character().toMap());
         m.put("isNew", draw.isNew());
         m.put("copies", draw.copies());
+        m.put("duplicates", draw.duplicates());
+        m.put("tiersReached", draw.tiersReached().stream().map(CharacterCatalog.Tier::toMap).toList());
+        m.put("statsPercent", draw.character().statsPercent(draw.duplicates()));
         return m;
     }
 }

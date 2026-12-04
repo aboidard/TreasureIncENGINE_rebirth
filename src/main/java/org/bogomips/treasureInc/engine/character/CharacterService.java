@@ -108,15 +108,19 @@ public class CharacterService {
             if (crew == null || info == null || !crew.owns(num)) {
                 return Uni.createFrom().nullItem();
             }
-            return equippedLocked(publicKey, num).map(worn -> fighter(info, Leveling.level(crew.xp(num)), worn));
+            return equippedLocked(publicKey, num).map(worn -> fighter(info, Leveling.level(crew.xp(num)),
+                    crew.copies(num) - 1, worn));
         });
     }
 
-    /** A character of this level wearing these items, as it fights. */
-    static Fighter fighter(CharacterCatalog.Info info, int level, Collection<ItemInfo> worn) {
-        Map<String, Object> own = Leveling.stats(info, level);
+    /**
+     * A character of this level with this many duplicates (see {@link CharacterCatalog.Tier}) wearing these items,
+     * as it fights.
+     */
+    static Fighter fighter(CharacterCatalog.Info info, int level, int duplicates, Collection<ItemInfo> worn) {
+        Map<String, Object> own = Leveling.stats(info, level, duplicates);
         Set<Skill> skills = EnumSet.noneOf(Skill.class);
-        skills.addAll(info.skills());
+        skills.addAll(info.skills(duplicates));
         int[] total = new int[STATS.size()];
         for (int i = 0; i < total.length; i++) {
             total[i] = Equipment.stat(own, STATS.get(i));
@@ -145,7 +149,8 @@ public class CharacterService {
             }
             int before = crew.xp(num);
             int after = Leveling.add(before, amount);
-            XpGain gain = new XpGain(info, after - before, Leveling.progress(before), Leveling.progress(after));
+            XpGain gain = new XpGain(info, crew.copies(num) - 1, after - before, Leveling.progress(before),
+                    Leveling.progress(after));
             if (after == before) {
                 return Uni.createFrom().item(gain);
             }
@@ -220,8 +225,10 @@ public class CharacterService {
     /**
      * A character of a user as shown to the client: who it is, how many times the user obtained it, the experience
      * points it earned and what it wears; busy is null unless the character is on an expedition.
-     * The client receives its level, its stats at this level (see {@link Leveling}), its own skills, and what its
-     * stats, its skills and its equipment make of it in a fight ("combat", see {@link Fighter}).
+     * The client receives its level, its stats at this level and with its duplicates (see {@link Leveling}), its
+     * skills with those its duplicates gave, the bonus of its duplicates on its stats (statsPercent), the tiers of
+     * its duplicates, and what its stats, its skills and its equipment make of it in a fight ("combat", see
+     * {@link Fighter}).
      */
     public record CharacterView(CharacterCatalog.Info info, int copies, int totalXp, Busy busy,
                                 Map<Integer, ItemInfo> equipment) {
@@ -239,13 +246,17 @@ public class CharacterService {
             Map<String, Object> worn = new TreeMap<>();
             equipment.forEach((slot, item) -> worn.put(String.valueOf(slot), item.toMap()));
             Leveling.Progress progress = Leveling.progress(totalXp);
+            int duplicates = copies - 1;
             Map<String, Object> m = new LinkedHashMap<>(info.toMap());
-            m.put("stats", Leveling.stats(info, progress.level()));
-            m.put("combat", fighter(info, progress.level(), equipment.values()).toMap());
+            m.put("stats", Leveling.stats(info, progress.level(), duplicates));
+            m.put("skills", info.skills(duplicates).stream().map(Skill::id).toList());
+            m.put("statsPercent", info.statsPercent(duplicates));
+            m.put("combat", fighter(info, progress.level(), duplicates, equipment.values()).toMap());
             m.put("level", progress.level());
             m.put("xp", progress.xp());
             m.put("xpNext", progress.xpNext());
             m.put("copies", copies);
+            m.put("duplicates", duplicates);
             m.put("expeditionId", expeditionId());
             // when the expedition comes back by itself (ISO-8601); null for an expedition sent before the durations
             m.put("expeditionReadyAt", busy == null ? null : busy.readyAt());
@@ -256,9 +267,10 @@ public class CharacterService {
 
     /**
      * What an expedition brought to its character: the points really gained (0 at the highest level), and where
-     * the character stood before and stands after.
+     * the character stood before and stands after; its stats count its duplicates.
      */
-    public record XpGain(CharacterCatalog.Info info, int gained, Leveling.Progress before, Leveling.Progress after) {
+    public record XpGain(CharacterCatalog.Info info, int duplicates, int gained, Leveling.Progress before,
+                         Leveling.Progress after) {
 
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -268,8 +280,8 @@ public class CharacterService {
             m.put("level", after.level());
             m.put("xp", after.xp());
             m.put("xpNext", after.xpNext());
-            m.put("statsBefore", Leveling.stats(info, before.level()));
-            m.put("stats", Leveling.stats(info, after.level()));
+            m.put("statsBefore", Leveling.stats(info, before.level(), duplicates));
+            m.put("stats", Leveling.stats(info, after.level(), duplicates));
             return m;
         }
     }
