@@ -1,0 +1,63 @@
+package org.bogomips.treasureInc.engine.character;
+
+import io.quarkus.hibernate.reactive.panache.PanacheEntityBase;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import org.bogomips.treasureInc.engine.user.UserService.Currency;
+
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+
+/** A row of the table game_portals; its characters are in game_portal_characters ({@link PortalCharacterRow}). */
+@Entity
+@Table(name = "game_portals", schema = "public")
+public class PortalRow extends PanacheEntityBase {
+
+    @Id
+    public String code;
+
+    public String name;
+
+    public String image;
+
+    public Integer cost;
+
+    /** "gems" or "money". */
+    public String currency;
+
+    public Boolean enabled;
+
+    @Column(name = "sortorder")
+    public Integer sortOrder;
+
+    /** UTC. */
+    @Column(name = "updatedat")
+    public LocalDateTime updatedAt;
+
+    void copy(Portal p) {
+        code = p.code();
+        name = p.name();
+        image = p.image();
+        cost = p.cost();
+        currency = Portal.currencyName(p.currency());
+        enabled = p.enabled();
+        sortOrder = p.sortOrder();
+        updatedAt = p.updatedAt() == null ? null : LocalDateTime.ofInstant(p.updatedAt(), ZoneOffset.UTC);
+    }
+
+    /** The characters unknown to the catalog are left out. */
+    Portal toPortal(List<PortalCharacterRow> characters) {
+        Currency c = Portal.currencyOf(currency);
+        List<Portal.Entry> entries = characters.stream()
+                .filter(row -> CharacterCatalog.exists(row.num) && row.weight != null && row.weight > 0)
+                .map(row -> new Portal.Entry(row.num, row.weight))
+                .toList();
+        Instant at = updatedAt == null ? null : updatedAt.toInstant(ZoneOffset.UTC);
+        return new Portal(code, name, image, cost == null ? 0 : cost, c == null ? Currency.GEMS : c,
+                Boolean.TRUE.equals(enabled), sortOrder == null ? 0 : sortOrder, entries, at);
+    }
+}

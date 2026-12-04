@@ -1,0 +1,130 @@
+package org.bogomips.treasureInc.engine.character;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.bogomips.treasureInc.engine.messaging.RequestHandler;
+import org.bogomips.treasureInc.engine.user.UserService.Currency;
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** The portals as Maestro changes them: checked, written to the database at once, then mirrored in Redis. */
+class PortalEndpointsTest {
+
+    private static final String VALID = "{\"code\":\"halloween\",\"name\":\"Portail d'Halloween\",\"image\":\"https://img/h.png\","
+            + "\"cost\":5000,\"currency\":\"money\",\"enabled\":true,\"sortOrder\":2,"
+            + "\"characters\":[{\"num\":19,\"rate\":0.125},{\"num\":2,\"rate\":59.875},{\"num\":11,\"rate\":40}]}";
+
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final InMemoryPortals store = new InMemoryPortals();
+    private final PortalService portals = store.service();
+    private final RecruitService recruits = new RecruitService(null, null, null, null, 10, new Random());
+    private final PortalEndpoints endpoints = new PortalEndpoints(portals, recruits);
+
+    private JsonNode call(RequestHandler handler, String json) throws Exception {
+        return mapper.valueToTree(handler.handle(mapper.readTree(json)).await().indefinitely());
+    }
+
+    private String reasonOf(String json) throws Exception {
+        JsonNode r = call(endpoints.savePortal(), json);
+        assertEquals(400, r.get("status").asInt(), json);
+        return r.get("message").asText();
+    }
+
+    private static String withCharacters(String characters) {
+        return "{\"code\":\"p\",\"name\":\"P\",\"cost\":10,\"characters\":" + characters + "}";
+    }
+
+    @Test
+    void aPortalIsSavedInTheDatabaseThenInRedis() throws Exception {
+        JsonNode r = call(endpoints.savePortal(), VALID);
+        assertEquals(200, r.get("status").asInt(), r.toString());
+        assertEquals("halloween", r.at("/payload/code").asText());
+        assertEquals("money", r.at("/payload/currency").asText());
+        assertFalse(r.at("/payload/updatedAt").isNull());
+        assertEquals(List.of(2, 11, 19), r.at("/payload/characters").findValuesAsText("num").stream()
+                .map(Integer::parseInt).toList(), "by number");
+        assertEquals(0.125, r.at("/payload/characters/2/rate").asDouble(), 1e-9);
+
+        Portal stored = store.database.get("halloween");
+        assertEquals(Currency.MONEY, stored.currency());
+        assertEquals(5000, stored.cost());
+        assertEquals(List.of(new Portal.Entry(2, 59_875), new Portal.Entry(11, 40_000), new Portal.Entry(19, 125)),
+                stored.characters());
+        assertEquals(1, store.redis.size(), "mirrored in Redis");
+        assertEquals("halloween", store.redis.get(0).get("code"));
+        assertNotNull(portals.openPortal("halloween"), "known at once by this instance");
+
+        // what an instance reads again from Redis is the same portal
+        PortalService other = new PortalService(new InMemoryPortals(), store);
+        other.refresh().await().indefinitely();
+        assertEquals(stored, other.openPortal("halloween"));
+    }
+
+    @Test
+    void theAdministrationListsEveryPortalWithWhatItNeedsToEditThem() throws Exception {
+        call(endpoints.savePortal(), VALID);
+        call(endpoints.savePortal(), VALID.replace("\"halloween\"", "\"off\"").replace("\"enabled\":true", "\"enabled\":false"));
+        store.redis = null;
+
+        JsonNode r = call(endpoints.listPortals(), "{}");
+        assertEquals(200, r.get("status").asInt());
+        assertEquals(2, r.at("/payload/portals").size(), "the disabled one too");
+        assertEquals(CharacterCatalog.all().size(), r.at("/payload/characters").size());
+        assertEquals("Malphas le Cornu", r.at("/payload/characters/19/name").asText());
+        assertEquals("SSS", r.at("/payload/rankRates/0/rank").asText());
+        assertEquals(40.0, r.at("/payload/rankRates/6/percent").asDouble(), 1e-9);
+        assertEquals(10, r.at("/payload/multi").asInt());
+        assertNotNull(store.redis, "read again from the database, and copied back to Redis");
+        assertEquals(1, portals.open().size());
+    }
+
+    @Test
+    void aPortalIsDeleted() throws Exception {
+        call(endpoints.savePortal(), VALID);
+        assertEquals(200, call(endpoints.deletePortal(), "{\"code\":\"halloween\"}").get("status").asInt());
+        assertTrue(store.database.isEmpty());
+        assertTrue(store.redis.isEmpty());
+        assertNull(portals.openPortal("halloween"));
+        assertEquals(404, call(endpoints.deletePortal(), "{\"code\":\"halloween\"}").get("status").asInt());
+        assertEquals(400, call(endpoints.deletePortal(), "{}").get("status").asInt());
+    }
+
+    @Test
+    void aWrongPortalIsRefusedWithTheReason() throws Exception {
+        assertTrue(reasonOf("{\"name\":\"P\",\"cost\":1,\"characters\":[{\"num\":1,\"rate\":100}]}").contains("code"));
+        assertTrue(reasonOf("{\"code\":\"Pas bon\",\"name\":\"P\",\"cost\":1,\"characters\":[{\"num\":1,\"rate\":100}]}")
+                .contains("lowercase"));
+        assertTrue(reasonOf("{\"code\":\"p\",\"cost\":1,\"characters\":[{\"num\":1,\"rate\":100}]}").contains("name"));
+        assertTrue(reasonOf("{\"code\":\"p\",\"name\":\"P\",\"characters\":[{\"num\":1,\"rate\":100}]}").contains("cost"));
+        assertTrue(reasonOf("{\"code\":\"p\",\"name\":\"P\",\"cost\":-1,\"characters\":[{\"num\":1,\"rate\":100}]}").contains("cost"));
+        assertTrue(reasonOf("{\"code\":\"p\",\"name\":\"P\",\"cost\":1,\"currency\":\"euros\",\"characters\":[{\"num\":1,\"rate\":100}]}")
+                .contains("currency"));
+        assertTrue(reasonOf(withCharacters("[]")).contains("one character at least"));
+        assertTrue(reasonOf(withCharacters("[{\"num\":99,\"rate\":100}]")).contains("99 does not exist"));
+        assertTrue(reasonOf(withCharacters("[{\"num\":1,\"rate\":50},{\"num\":1,\"rate\":50}]")).contains("twice"));
+        assertTrue(reasonOf(withCharacters("[{\"num\":1,\"rate\":0},{\"num\":2,\"rate\":100}]")).contains("above 0"));
+        assertTrue(reasonOf(withCharacters("[{\"num\":1,\"rate\":50.0001},{\"num\":2,\"rate\":49.9999}]"))
+                .contains("three decimals"));
+        assertEquals("Bad Request: the rates add up to 99.9 %, not 100 %",
+                reasonOf(withCharacters("[{\"num\":1,\"rate\":50},{\"num\":2,\"rate\":49.9}]")));
+        assertTrue(store.database.isEmpty(), "nothing was written");
+    }
+
+    @Test
+    void aPortalIsInGemsAndEnabledByDefault() throws Exception {
+        JsonNode r = call(endpoints.savePortal(), withCharacters("[{\"num\":1,\"rate\":33.333},{\"num\":2,\"rate\":66.667}]"));
+        assertEquals(200, r.get("status").asInt(), r.toString());
+        Portal p = store.database.get("p");
+        assertEquals(Currency.GEMS, p.currency());
+        assertTrue(p.enabled());
+        assertEquals(0, p.sortOrder());
+        assertNull(p.image());
+        assertEquals(Portal.TOTAL_WEIGHT, p.totalWeight());
+        assertEquals(Map.of("rank", "C", "percent", 33.333), p.rates().get(0));
+    }
+}

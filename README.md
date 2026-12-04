@@ -59,8 +59,8 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `unequipItem` | `user`, `private_key`, `character`, `slot` | 200 `{characters}` · 401 · 404 · 409 |
 | `getForgeCosts` | — | 200 `{costs: {common, uncommon, rare, epic, legendary}}` (en or, voir « Forge ») |
 | `forgeItem` | `user`, `private_key`, `item` (id) | 200 `{item, money, cost}` · 401 · 402 `{money, cost}` · 404 (objet absent ou d'un autre joueur) · 409 (objet déjà équipable) |
-| `getPortals` | — | 200 `{portals: [{id, name, cost, currency, multi, rates, characters}]}` (`cost` en gemmes) |
-| `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut) | 200 `{draws, gems, characters}` · 401 · 402 `{gems}` (pas assez de gemmes) · 404 (portail inconnu) |
+| `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money`) |
+| `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut) | 200 `{draws, currency, gems ou money, characters}` · 401 · 402 `{currency, gems ou money}` (solde insuffisant) · 404 (portail inconnu ou désactivé) |
 | `getQuests` | `user`, `private_key` | 200 `{claimable, daily, weekly}` (voir « Quêtes ») · 401 |
 | `claimQuest` | `user`, `private_key`, `quest` (ou `daily_bonus`) | 200 `{quest, money, gems, reward: {money, gems, items}, quests}` · 401 · 404 (quête absente des tableaux du joueur) · 409 (quête non terminée ou déjà récupérée) |
 | `getGifts` | `user`, `private_key` | 200 `{count, gifts}` (voir « Boîte à cadeaux ») · 401 |
@@ -71,6 +71,9 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `getSettings` | — | 200 `{maintenance: {enabled, active, reason, start, end}, minClientVersion, updatedAt}` (administration, voir « Maintenance et version du client ») |
 | `setMaintenance` | `enabled`, `reason` (obligatoire pour activer), `start`, `end` (ISO-8601, optionnels) | 200 les réglages · 400 avec la raison (administration) |
 | `setMinClientVersion` | `version` (ex. `0.22`) | 200 les réglages · 400 (administration) |
+| `listPortals` | — | 200 `{portals, characters, rankRates, multi}` (administration, voir « Recrutement ») |
+| `savePortal` | `code`, `name`, `image`, `cost`, `currency`, `enabled`, `sortOrder`, `characters: [{num, rate}]` | 200 le portail · 400 avec la raison (administration) |
+| `deletePortal` | `code` | 200 `{code}` · 404 (administration) |
 
 Pendant une maintenance, toute requête du jeu reçoit **503** `{status: 503, message: <raison>, payload: {maintenance, retryAfter}}`
 sans atteindre son handler (`retryAfter` : secondes jusqu'à la fin prévue, `null` sans fin prévue).
@@ -366,23 +369,34 @@ envoyé qu'une fois, dans la réponse de `startExpedition`.
 
 ### Recrutement
 
-Les personnages s'invoquent par des **portails**, sans savoir à l'avance qui sortira. Il n'y en a qu'un pour l'instant,
-`masterpack1` (« Masterpack vol. 1 »), qui contient les 20 personnages du catalogue.
+Les personnages s'invoquent par des **portails**, sans savoir à l'avance qui sortira. Les portails sont gardés en base
+(tables `game_portals` et `game_portal_characters`) et changés depuis Maestro (onglet « Portails » de l'admin) par les
+requêtes d'administration `listPortals`, `savePortal` et `deletePortal` (`PortalEndpoints`) : un changement est écrit
+**tout de suite** dans PostgreSQL, puis dans Redis (clé `treasure_inc.portals`). Au démarrage, le moteur lit les
+portails en base et les écrit dans Redis ; chaque instance en garde une copie, relue dans Redis toutes les
+`engine.portals.refresh` (30 s), et relue en base quand Redis l'a perdue (`PortalService`).
 
-Les invocations se paient en **gemmes** (voir « Gemmes ») : un tirage coûte `engine.recruitment.cost` (100 gemmes) ;
-`recruit` en fait 1 ou `engine.recruitment.multi` (10) d'un coup, soit 1 000 gemmes. L'or du joueur n'est pas touché.
-Chaque tirage choisit d'abord un **rang** selon la table ci-dessous, puis un personnage du portail au hasard parmi ceux de ce rang.
+Un portail a un titre, une image (un sprite `Resources/Portals/<image>` du client ou une URL, affichée à la place des
+anneaux animés), un **prix par tirage en gemmes ou en or** (`currency` : `gems` ou `money`), un ordre d'affichage et un
+interrupteur : seuls les portails activés sont montrés aux joueurs. `recruit` fait 1 ou `engine.recruitment.multi` (10)
+tirages d'un coup, au prix de 1 ou 10 tirages.
+
+Chaque personnage du portail a **sa propre chance** d'être tiré (en pour cent, trois décimales au plus, gardée en base en
+millièmes de pour cent) ; les chances d'un portail font 100 %. `masterpack1` (« Masterpack vol. 1 », créé par
+`update_011_portals.sql`) garde les chances d'avant : celle d'un rang partagée à parts égales entre ses personnages.
+L'admin propose la même répartition pour un nouveau portail (`rankRates` de `listPortals`) :
 
 | Rang | SSS | SS | S | A | B | C | D |
 |---|---|---|---|---|---|---|---|
-| Chance | 0,1 % | 0,9 % | 3 % | 9 % | 17 % | 30 % | 40 % |
-| Personnages du portail | 1 | 1 | 1 | 3 | 4 | 5 | 5 |
+| Chance habituelle | 0,1 % | 0,9 % | 3 % | 9 % | 17 % | 30 % | 40 % |
 
 - Un personnage que le joueur n'a pas rejoint son équipe : il peut aussitôt être équipé et mener une expédition.
 - Un personnage déjà possédé est un **doublon** : seul son compteur `copies` augmente (sans effet en jeu pour l'instant).
-- `recruit` répond avec les tirages dans l'ordre, `draws: [{num, name, rank, stats, isNew, copies}]`, le nouveau solde de
-  gemmes (`gems`) et tous les personnages du joueur ; 402 `{gems}` quand il n'a pas assez de gemmes. Le client s'appuie sur les rangs tirés pour son animation.
-- `getPortals` décrit les portails (prix, table des chances, personnages) : le client n'a aucune de ces valeurs en dur.
+- `recruit` répond avec les tirages dans l'ordre, `draws: [{num, name, rank, stats, isNew, copies}]`, la monnaie du
+  portail (`currency`), le nouveau solde de cette monnaie (`gems` ou `money`) et tous les personnages du joueur ;
+  402 `{currency, gems ou money}` quand le solde ne suffit pas. Le client s'appuie sur les rangs tirés pour son animation.
+- `getPortals` décrit les portails activés (prix, monnaie, image, chances par rang et par personnage, personnages) : le
+  client n'a aucune de ces valeurs en dur.
 - Il n'y a pas de garantie (« pity ») : chaque tirage est indépendant.
 
 Ajouter un personnage : une ligne dans `CharacterCatalog` (les numéros ne changent jamais) et son portrait dans le client.
@@ -390,6 +404,8 @@ Ajouter un personnage : une ligne dans `CharacterCatalog` (les numéros ne chang
 Le schéma se met à jour avec `src/main/resources/db/update_001_equipment.sql`, `update_002_recruitment.sql`, `update_003_xp.sql`, `update_004_armor_sprites.sql` (redonne un sprite d'armure aux
 armures générées avec un sprite de casque ou de bottes) puis `update_005_gems_gifts.sql` (colonne `users.gems` et table `gifts`) et `update_006_settings.sql` (table `app_settings` : maintenance, version minimale du client).
 `update_010_private_key_hash.sql` hache les clés privées (voir « Clés des joueurs »).
+`update_011_portals.sql` crée les tables des portails avec `masterpack1` : à passer **avant** de déployer le moteur qui
+les lit (sans portail, `recruit` répond 404).
 
 ### Quêtes
 

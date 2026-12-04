@@ -33,9 +33,8 @@ engine:
     # how long the characters read from the database stay in Redis; no expiry while a change waits for the sync
     cache-ttl-seconds: 300
   recruitment:
-    # price of one draw in a portal, in gems (a "multi" costs multi times as much); the portals, their characters
-    # and the rates of the ranks are in CharacterCatalog
-    cost: 100
+    # the portals (title, price in gems or gold, image, characters and their chances) are in the database (tables
+    # game_portals, game_portal_characters), changed from Maestro and mirrored in Redis: see portals below
     # how many draws the "several draws at once" request makes
     multi: 10
   expeditions:
@@ -95,6 +94,10 @@ engine:
     # how many of the gifts waiting in a gift box are sent to the client at once (the latest first); the gifts
     # themselves are sent by Maestro (sendGift) and live in the database (table gifts)
     list-limit: 100
+  portals:
+    # how often every engine instance reads the portals again from Redis; they are loaded from the database when
+    # the engine starts, and changed from Maestro (written to the database at once, then to Redis)
+    refresh: 30s
   events:
     # how often every engine instance reads the events again from Redis; they are loaded from the database (table
     # game_events) when the engine starts, and changed from Maestro. A day of an event (its maxPerDay) starts at

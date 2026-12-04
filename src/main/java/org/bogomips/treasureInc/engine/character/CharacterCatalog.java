@@ -9,15 +9,17 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Every character of the game, and the portals they are summoned from (see {@link RecruitService}).
- * The number of a character is stored in the database and known by the client, which has its portrait: never
- * renumber a character. Adding one: a line in {@link #ALL}, and its portrait in the client.
+ * Every character of the game. The portals they are summoned from are kept in the database and changed from Maestro
+ * (see {@link Portal} and {@link PortalService}). The number of a character is stored in the database and known by
+ * the client, which has its portrait: never renumber a character. Adding one: a line in {@link #ALL}, and its portrait
+ * in the client.
  */
 public final class CharacterCatalog {
 
     /**
-     * The ranks from the weakest to the strongest, with their chance of being drawn out of {@link #TOTAL_WEIGHT}:
-     * D 40 %, C 30 %, B 17 %, A 9 %, S 3 %, SS 0.9 %, SSS 0.1 %.
+     * The ranks from the weakest to the strongest, with their usual chance out of {@link #TOTAL_WEIGHT}: D 40 %,
+     * C 30 %, B 17 %, A 9 %, S 3 %, SS 0.9 %, SSS 0.1 %. A portal sets the chance of each of its characters itself:
+     * these are what the administration offers to share out between the characters of each rank.
      */
     public enum Rank {
         D(400), C(300), B(170), A(90), S(30), SS(9), SSS(1);
@@ -37,18 +39,6 @@ public final class CharacterCatalog {
         /** Chance of drawing this rank, in percent. */
         public double percent() {
             return weight * 100.0 / TOTAL_WEIGHT;
-        }
-
-        /** The rank of a roll in [0, TOTAL_WEIGHT): the first rolls are the SSS, the last ones the D. */
-        public static Rank fromRoll(int roll) {
-            int limit = 0;
-            for (int i = values().length - 1; i > 0; i--) {
-                limit += values()[i].weight;
-                if (roll < limit) {
-                    return values()[i];
-                }
-            }
-            return D;
         }
     }
 
@@ -90,22 +80,6 @@ public final class CharacterCatalog {
         return Math.max(0, rank.ordinal() - 1);
     }
 
-    /** A portal: a draw first rolls a rank, then picks one of the characters of the portal with this rank. */
-    public record Portal(String id, String name, List<Info> characters) {
-
-        /** The characters of a rank; when the portal has none, those of the closest lower rank that has some. */
-        public List<Info> ofRank(Rank rank) {
-            for (int i = rank.ordinal(); i >= 0; i--) {
-                Rank r = Rank.values()[i];
-                List<Info> found = characters.stream().filter(c -> c.rank() == r).toList();
-                if (!found.isEmpty()) {
-                    return found;
-                }
-            }
-            return characters;
-        }
-    }
-
     /** The first three are the characters every user starts with (engine.characters.count). */
     private static final List<Info> ALL = List.of(
             character(1, "Kentucky Johanes", Rank.C, 4, 3, 3, 3),
@@ -135,9 +109,6 @@ public final class CharacterCatalog {
                                   int luck, Skill... skills) {
         return new Info(num, name, rank, strength, constitution, agility, luck, List.of(skills));
     }
-
-    private static final List<Portal> PORTALS = List.of(
-            new Portal("masterpack1", "Masterpack vol. 1", ALL));
 
     /** Fails at startup rather than at the first draw if the list above is edited wrongly. */
     static {
@@ -169,12 +140,4 @@ public final class CharacterCatalog {
         return ALL;
     }
 
-    public static List<Portal> portals() {
-        return PORTALS;
-    }
-
-    /** Null when no portal has this id. */
-    public static Portal portal(String id) {
-        return PORTALS.stream().filter(p -> p.id().equals(id)).findFirst().orElse(null);
-    }
 }

@@ -46,11 +46,6 @@ class RecruitEndpointsTest {
     private static final int MULTI = 10;
     private static final String PORTAL = "masterpack1";
 
-    /** Rolls of the rank: the first one of the range of each rank (see Rank.fromRoll). */
-    private static final int ROLL_SSS = 0;
-    private static final int ROLL_S = 10;
-    private static final int ROLL_D = 999;
-
     private final ObjectMapper mapper = new ObjectMapper();
     private final Map<String, CachedSession> sessions = new HashMap<>();
     private final Map<String, ItemList> itemLists = new HashMap<>();
@@ -165,8 +160,8 @@ class RecruitEndpointsTest {
     };
 
     /**
-     * The draws of the tests: each draw takes two numbers, the roll of the rank then the index of the character
-     * among those of this rank. Once the script is empty the generator is a real one.
+     * The draws of the tests: each draw takes one number, the roll of the character among the weights of the portal.
+     * Once the script is empty the generator is a real one.
      */
     private final Deque<Integer> script = new ArrayDeque<>();
     private final Random random = new Random(42) {
@@ -182,8 +177,16 @@ class RecruitEndpointsTest {
     private final ItemService items = new ItemService(itemRepo, itemCache, users, lock, crewStore, 181, 4, 0);
     private final CharacterService characters = new CharacterService(crewStore, items, users, lock,
             publicKey -> Uni.createFrom().item(Map.of()));
-    private final RecruitService recruits = new RecruitService(crewStore, characters, users, lock, COST, MULTI, random);
-    private final RecruitEndpoints endpoints = new RecruitEndpoints(recruits);
+    private final RecruitService recruits = new RecruitService(crewStore, characters, users, lock, MULTI, random);
+    private final InMemoryPortals portalStore = portalStore();
+    private final PortalService portals = portalStore.service();
+    private final RecruitEndpoints endpoints = new RecruitEndpoints(recruits, portals);
+
+    private static InMemoryPortals portalStore() {
+        InMemoryPortals store = new InMemoryPortals();
+        store.database.put(PORTAL, InMemoryPortals.masterpack());
+        return store;
+    }
     private final CharacterEndpoints characterEndpoints = new CharacterEndpoints(characters);
 
     private JsonNode call(RequestHandler handler, String json) throws Exception {
@@ -198,10 +201,21 @@ class RecruitEndpointsTest {
         return recruit(PRIV, ",\"portal\":\"" + PORTAL + "\",\"count\":" + count);
     }
 
-    /** The next draw gives the character at this index among those of the rank of the roll. */
-    private void nextDraw(int rankRoll, int index) {
-        script.add(rankRoll);
-        script.add(index);
+    /** The next draw in this portal gives this character: the first roll of its share. */
+    private void nextDraw(Portal portal, int num) {
+        int roll = 0;
+        for (Portal.Entry entry : portal.characters()) {
+            if (entry.num() == num) {
+                script.add(roll);
+                return;
+            }
+            roll += entry.weight();
+        }
+        throw new IllegalArgumentException(num + " is not in " + portal.code());
+    }
+
+    private void nextDraw(int num) {
+        nextDraw(portals.openPortal(PORTAL), num);
     }
 
     private int gems() {
@@ -257,18 +271,39 @@ class RecruitEndpointsTest {
     }
 
     @Test
-    void theRollsFollowTheRates() {
+    void theUsualRatesOfTheRanksAddUpTo100() {
         assertEquals(1000, Rank.TOTAL_WEIGHT);
-        Map<Rank, Integer> rolls = new EnumMap<>(Rank.class);
-        for (int roll = 0; roll < Rank.TOTAL_WEIGHT; roll++) {
-            rolls.merge(Rank.fromRoll(roll), 1, Integer::sum);
-        }
-        for (Rank rank : Rank.values()) {
-            assertEquals(rank.weight(), rolls.get(rank), "rolls of " + rank);
-        }
-        assertEquals(1, rolls.get(Rank.SSS), "one roll out of 1000: 0.1 %");
         assertEquals(0.1, Rank.SSS.percent(), 1e-9);
         assertEquals(40.0, Rank.D.percent(), 1e-9);
+    }
+
+    @Test
+    void everyRollGivesACharacterByItsWeight() {
+        Portal portal = InMemoryPortals.masterpack();
+        assertEquals(Portal.TOTAL_WEIGHT, portal.totalWeight());
+        Map<Integer, Integer> rolls = new HashMap<>();
+        for (int roll = 0; roll < Portal.TOTAL_WEIGHT; roll++) {
+            rolls.merge(portal.draw(roll).num(), 1, Integer::sum);
+        }
+        for (Portal.Entry entry : portal.characters()) {
+            assertEquals(entry.weight(), rolls.get(entry.num()), "rolls of " + entry.num());
+        }
+        assertEquals(100, rolls.get(20), "Malphas, the only SSS: 0.1 %");
+        assertEquals(8000, rolls.get(2), "a D: 40 % shared by 5");
+        assertThrows(IllegalArgumentException.class, () -> portal.draw(Portal.TOTAL_WEIGHT));
+    }
+
+    @Test
+    void theRatesOfMasterpackAreThoseOfItsScript() throws Exception {
+        String sql = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/db/update_011_portals.sql"));
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\('masterpack1', (\\d+), (\\d+)\\)").matcher(sql);
+        Map<Integer, Integer> inScript = new HashMap<>();
+        while (m.find()) {
+            inScript.put(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)));
+        }
+        Map<Integer, Integer> expected = new HashMap<>();
+        InMemoryPortals.masterpack().characters().forEach(e -> expected.put(e.num(), e.weight()));
+        assertEquals(expected, inScript);
     }
 
     // ---- getPortals
@@ -285,9 +320,12 @@ class RecruitEndpointsTest {
         assertEquals(COST, portal.get("cost").asInt());
         assertEquals("gems", portal.get("currency").asText());
         assertEquals(MULTI, portal.get("multi").asInt());
+        assertTrue(portal.get("image").isNull(), "the animated rings");
         assertEquals(20, portal.get("characters").size());
         assertEquals("SSS", portal.at("/characters/19/rank").asText());
         assertEquals(22, portal.at("/characters/19/stats/for").asInt());
+        assertEquals(0.1, portal.at("/characters/19/rate").asDouble(), 1e-9);
+        assertEquals(4.25, portal.at("/characters/10/rate").asDouble(), 1e-9);
 
         JsonNode rates = portal.get("rates");
         assertEquals(7, rates.size());
@@ -305,7 +343,7 @@ class RecruitEndpointsTest {
 
     @Test
     void aNewCharacterJoinsTheCrew() throws Exception {
-        nextDraw(ROLL_SSS, 0);
+        nextDraw(20);
         JsonNode r = recruit(1);
         assertEquals(200, r.get("status").asInt());
         JsonNode draws = r.at("/payload/draws");
@@ -316,9 +354,11 @@ class RecruitEndpointsTest {
         assertTrue(draws.at("/0/isNew").asBoolean());
         assertEquals(1, draws.at("/0/copies").asInt());
 
+        assertEquals("gems", r.at("/payload/currency").asText());
         assertEquals(START_GEMS - COST, r.at("/payload/gems").asInt());
+        assertTrue(r.at("/payload/money").isMissingNode());
         assertEquals(START_GEMS - COST, gems());
-        assertEquals(GOLD, sessions.get(PUB).user().money(), "the summons are paid in gems, not in gold");
+        assertEquals(GOLD, sessions.get(PUB).user().money(), "this portal is paid in gems, not in gold");
 
         JsonNode list = r.at("/payload/characters");
         assertEquals(4, list.size());
@@ -336,7 +376,7 @@ class RecruitEndpointsTest {
     @Test
     void aCharacterTheUserAlreadyHasIsADuplicate() throws Exception {
         // the characters of rank D are 2, 3, 4, 5 and 6: the first one is a character every user starts with
-        nextDraw(ROLL_D, 0);
+        nextDraw(2);
         JsonNode r = recruit(1);
         assertEquals(200, r.get("status").asInt());
         assertEquals(2, r.at("/payload/draws/0/num").asInt());
@@ -350,9 +390,9 @@ class RecruitEndpointsTest {
 
     @Test
     void tenDrawsAreMadeAtOnce() throws Exception {
-        nextDraw(ROLL_S, 0);
-        nextDraw(ROLL_S, 0);
-        nextDraw(ROLL_D, 2);
+        nextDraw(18);
+        nextDraw(18);
+        nextDraw(4);
         JsonNode r = recruit(MULTI);
         assertEquals(200, r.get("status").asInt());
         JsonNode draws = r.at("/payload/draws");
@@ -405,6 +445,56 @@ class RecruitEndpointsTest {
         assertEquals(START_GEMS - COST, gems());
     }
 
+    // ---- portals changed from Maestro
+
+    private Portal savePortal(String json) throws Exception {
+        return portals.save(Portal.parse(mapper.readTree(json))).await().indefinitely();
+    }
+
+    @Test
+    void aPortalPaidInGoldTakesGoldAndOnlyGivesItsCharacters() throws Exception {
+        Portal gold = savePortal("{\"code\":\"or\",\"name\":\"Portail d'or\",\"image\":\"https://x/or.png\",\"cost\":600,"
+                + "\"currency\":\"money\",\"sortOrder\":-1,\"characters\":[{\"num\":18,\"rate\":10},{\"num\":4,\"rate\":90}]}");
+        JsonNode listed = call(endpoints.getPortals(), "{}").at("/payload/portals");
+        assertEquals(2, listed.size());
+        assertEquals("or", listed.at("/0/id").asText(), "listed by sortOrder");
+        assertEquals("money", listed.at("/0/currency").asText());
+        assertEquals("https://x/or.png", listed.at("/0/image").asText());
+        assertEquals(2, listed.at("/0/rates").size(), "only its ranks: S then D");
+        assertEquals("S", listed.at("/0/rates/0/rank").asText());
+        assertEquals(10.0, listed.at("/0/rates/0/percent").asDouble(), 1e-9);
+
+        nextDraw(gold, 18);
+        JsonNode r = recruit(PRIV, ",\"portal\":\"or\",\"count\":1");
+        assertEquals(200, r.get("status").asInt());
+        assertEquals(18, r.at("/payload/draws/0/num").asInt());
+        assertEquals("money", r.at("/payload/currency").asText());
+        assertEquals(GOLD - 600, r.at("/payload/money").asInt());
+        assertEquals(GOLD - 600, sessions.get(PUB).user().money());
+        assertEquals(START_GEMS, gems(), "no gem was spent");
+
+        Set<Integer> drawn = new HashSet<>();
+        for (int i = 0; i < 5; i++) {
+            recruit(PRIV, ",\"portal\":\"or\",\"count\":1").at("/payload/draws").forEach(d -> drawn.add(d.get("num").asInt()));
+        }
+        assertTrue(Set.of(4, 18).containsAll(drawn), "only the characters of the portal: " + drawn);
+
+        JsonNode poor = recruit(PRIV, ",\"portal\":\"or\",\"count\":" + MULTI);
+        assertEquals(402, poor.get("status").asInt(), "10 x 600 is more gold than left");
+        assertEquals("money", poor.at("/payload/currency").asText());
+        assertEquals(GOLD - 6 * 600, poor.at("/payload/money").asInt());
+    }
+
+    @Test
+    void aDisabledPortalIsNeitherListedNorSummoned() throws Exception {
+        savePortal("{\"code\":\"masterpack1\",\"name\":\"Masterpack vol. 1\",\"cost\":100,\"enabled\":false,"
+                + "\"characters\":[{\"num\":1,\"rate\":100}]}");
+        assertEquals(0, call(endpoints.getPortals(), "{}").at("/payload/portals").size());
+        assertEquals(404, recruit(1).get("status").asInt());
+        assertTrue(sessions.isEmpty(), "nothing was paid");
+        assertFalse(portalStore.database.get(PORTAL).enabled(), "written to the database at once");
+    }
+
     // ---- with the rest of the characters
 
     @Test
@@ -412,7 +502,7 @@ class RecruitEndpointsTest {
         String equip = "{\"user\":\"" + PUB + "\",\"private_key\":\"" + PRIV + "\",\"character\":20,\"slot\":3,\"item\":10}";
         assertEquals(404, call(characterEndpoints.equipItem(), equip).get("status").asInt(), "not recruited yet");
 
-        nextDraw(ROLL_SSS, 0);
+        nextDraw(20);
         recruit(1);
         JsonNode r = call(characterEndpoints.equipItem(), equip);
         assertEquals(200, r.get("status").asInt());
@@ -421,8 +511,8 @@ class RecruitEndpointsTest {
 
     @Test
     void theSynchronizationWritesTheRecruitsToTheDatabase() throws Exception {
-        nextDraw(ROLL_SSS, 0);
-        nextDraw(ROLL_SSS, 0);
+        nextDraw(20);
+        nextDraw(20);
         recruit(1);
         recruit(1);
         CacheSyncService sync = new CacheSyncService(userCache, itemCache, userRepo, itemRepo, lock, crewStore,

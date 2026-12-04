@@ -4,15 +4,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
-import org.bogomips.treasureInc.engine.character.CharacterCatalog.Portal;
-import org.bogomips.treasureInc.engine.character.CharacterCatalog.Rank;
 import org.bogomips.treasureInc.engine.character.CharacterService.CharacterView;
 import org.bogomips.treasureInc.engine.messaging.Protocol;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
+import org.bogomips.treasureInc.engine.user.UserService.Currency;
 
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 /** Recruitment request types: validates params, calls {@link RecruitService} and shapes the reply. */
@@ -20,19 +17,28 @@ import java.util.Map;
 class RecruitEndpoints {
 
     private final RecruitService recruits;
+    private final PortalService portals;
 
-    RecruitEndpoints(RecruitService recruits) {
+    RecruitEndpoints(RecruitService recruits, PortalService portals) {
         this.recruits = recruits;
+        this.portals = portals;
     }
 
-    /** The portals, their price, their rates and their characters: the same for every user, so no credentials. */
+    /**
+     * The enabled portals, their price, their rates and their characters (see {@link Portal#toPlayerMap}): the same
+     * for every user, so no credentials.
+     */
     @Produces
     RequestHandler getPortals() {
         return RequestHandler.of("getPortals", params -> Uni.createFrom().item(Protocol.reply(200, "OK",
-                Map.of("portals", CharacterCatalog.portals().stream().map(this::portal).toList()))));
+                Map.of("portals", portals.open().stream().map(p -> p.toPlayerMap(recruits.multi())).toList()))));
     }
 
-    /** Draws 1 or "multi" characters in a portal, paid in gems: 402 if the user has not enough gems. */
+    /**
+     * Draws 1 or "multi" characters in an enabled portal, paid in its currency: {draws, currency, gems or money: the
+     * balance afterwards, characters}; 402 {currency, gems or money} if the user cannot pay, 404 when the portal does
+     * not exist or is disabled.
+     */
     @Produces
     RequestHandler recruit() {
         return RequestHandler.of("recruit", this::recruit);
@@ -47,21 +53,30 @@ class RecruitEndpoints {
                 || !recruits.isValidCount(count)) {
             return Uni.createFrom().item(Protocol.badRequest());
         }
-        Portal portal = CharacterCatalog.portal(portalId);
+        Portal portal = portals.openPortal(portalId);
         if (portal == null) {
             return Uni.createFrom().item(Protocol.reply(404, "Portal not found"));
         }
         return recruits.recruit(publicKey, privateKey, portal, count).map(result -> switch (result.status()) {
             case UNAUTHORIZED -> Protocol.unauthorized();
-            case NOT_ENOUGH_MONEY -> Protocol.reply(402, "Not enough gems", Map.of("gems", result.gems()));
+            case NOT_ENOUGH_MONEY -> Protocol.reply(402,
+                    result.currency() == Currency.GEMS ? "Not enough gems" : "Not enough money", balance(result));
             case OK -> {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("draws", result.draws().stream().map(RecruitEndpoints::draw).toList());
-                payload.put("gems", result.gems());
+                payload.putAll(balance(result));
                 payload.put("characters", result.characters().stream().map(CharacterView::toMap).toList());
                 yield Protocol.reply(200, "OK", payload);
             }
         });
+    }
+
+    /** {currency, gems: balance} or {currency, money: balance}. */
+    private static Map<String, Object> balance(RecruitService.Result result) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("currency", Portal.currencyName(result.currency()));
+        m.put(Portal.currencyName(result.currency()), result.balance());
+        return m;
     }
 
     private static Map<String, Object> draw(RecruitService.Draw draw) {
@@ -69,30 +84,5 @@ class RecruitEndpoints {
         m.put("isNew", draw.isNew());
         m.put("copies", draw.copies());
         return m;
-    }
-
-    private Map<String, Object> portal(Portal portal) {
-        Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", portal.id());
-        m.put("name", portal.name());
-        m.put("cost", recruits.cost());
-        m.put("currency", "gems");
-        m.put("multi", recruits.multi());
-        m.put("rates", rates());
-        m.put("characters", portal.characters().stream().map(CharacterCatalog.Info::toMap).toList());
-        return m;
-    }
-
-    /** From the strongest rank to the weakest. */
-    private static List<Map<String, Object>> rates() {
-        List<Map<String, Object>> rates = new ArrayList<>();
-        for (int i = Rank.values().length - 1; i >= 0; i--) {
-            Rank rank = Rank.values()[i];
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("rank", rank.name());
-            m.put("percent", rank.percent());
-            rates.add(m);
-        }
-        return rates;
     }
 }

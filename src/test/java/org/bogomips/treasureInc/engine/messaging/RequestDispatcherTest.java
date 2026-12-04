@@ -36,7 +36,8 @@ class RequestDispatcherTest {
                 "createUser", "login", "digCase", "startExpedition", "getCharacters", "equipItem", "unequipItem",
                 "getPortals", "recruit", "getQuests", "claimQuest", "forceSync", "getGifts", "claimGift", "sendGift",
                 "getSettings", "setMaintenance", "setMinClientVersion", "getEvents", "startEventExpedition",
-                "listEvents", "saveEvent", "deleteEvent", "getForgeCosts", "forgeItem"),
+                "listEvents", "saveEvent", "deleteEvent", "getForgeCosts", "forgeItem", "listPortals", "savePortal",
+                "deletePortal"),
                 dispatcher.knownTypes());
     }
 
