@@ -4,8 +4,6 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.bogomips.treasureInc.engine.character.CharacterCatalog.Info;
-import org.bogomips.treasureInc.engine.character.CharacterCatalog.Portal;
-import org.bogomips.treasureInc.engine.character.CharacterCatalog.Rank;
 import org.bogomips.treasureInc.engine.character.CharacterService.CharacterView;
 import org.bogomips.treasureInc.engine.character.CrewStore.Crew;
 import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
@@ -21,9 +19,10 @@ import java.util.Map;
 import java.util.random.RandomGenerator;
 
 /**
- * Summons characters from a portal: the user pays in gems, and each draw gives a character of the portal without knowing
- * which one beforehand. A character the user does not have joins its crew; another one is a duplicate, which is
- * only counted. Like every change of the crew, it is made in Redis under the user's lock.
+ * Summons characters from a portal: the user pays the price of the portal, in gems or in gold, and each draw gives a
+ * character of the portal, by the chance the portal gives it, without knowing which one beforehand. A character the
+ * user does not have joins its crew; another one is a duplicate, which is only counted. Like every change of the
+ * crew, it is made in Redis under the user's lock.
  */
 @ApplicationScoped
 public class RecruitService {
@@ -32,43 +31,35 @@ public class RecruitService {
     private final CharacterService characters;
     private final UserService users;
     private final UserService.Lock lock;
-    private final int cost;
     private final int multi;
     private final RandomGenerator random;
     private final QuestTracker quests;
 
     @Inject
     public RecruitService(CrewStore crews, CharacterService characters, UserService users, UserService.Lock lock,
-                          @ConfigProperty(name = "engine.recruitment.cost", defaultValue = "100") int cost,
                           @ConfigProperty(name = "engine.recruitment.multi", defaultValue = "10") int multi,
                           QuestTracker quests) {
-        this(crews, characters, users, lock, cost, multi, RandomGenerator.getDefault(), quests);
+        this(crews, characters, users, lock, multi, RandomGenerator.getDefault(), quests);
     }
 
     /** A recruitment that counts nothing for the quests. */
     RecruitService(CrewStore crews, CharacterService characters, UserService users, UserService.Lock lock,
-                   int cost, int multi, RandomGenerator random) {
-        this(crews, characters, users, lock, cost, multi, random, QuestTracker.NONE);
+                   int multi, RandomGenerator random) {
+        this(crews, characters, users, lock, multi, random, QuestTracker.NONE);
     }
 
     RecruitService(CrewStore crews, CharacterService characters, UserService users, UserService.Lock lock,
-                   int cost, int multi, RandomGenerator random, QuestTracker quests) {
-        this.quests = quests;
-        if (cost < 0 || multi < 2) {
-            throw new IllegalArgumentException("engine.recruitment: cost cannot be negative and multi is at least 2");
+                   int multi, RandomGenerator random, QuestTracker quests) {
+        if (multi < 2) {
+            throw new IllegalArgumentException("engine.recruitment.multi is at least 2");
         }
+        this.quests = quests;
         this.crews = crews;
         this.characters = characters;
         this.users = users;
         this.lock = lock;
-        this.cost = cost;
         this.multi = multi;
         this.random = random;
-    }
-
-    /** Price of one draw, in gems. */
-    public int cost() {
-        return cost;
     }
 
     /** How many draws the "several draws at once" request makes. */
@@ -83,10 +74,11 @@ public class RecruitService {
 
     /** Pays for {@code count} draws in the portal and adds the characters drawn to the crew of the user. */
     public Uni<Result> recruit(String publicKey, String privateKey, Portal portal, int count) {
-        int price = Math.multiplyExact(cost, count);
-        return lock.withLock(publicKey, () -> pay(publicKey, privateKey, price).flatMap(spent -> {
+        int price = Math.multiplyExact(portal.cost(), count);
+        Currency currency = portal.currency();
+        return lock.withLock(publicKey, () -> users.spendLocked(publicKey, privateKey, currency, price).flatMap(spent -> {
             if (spent.status() != SpendResult.Status.OK) {
-                return Uni.createFrom().item(new Result(spent.status(), List.of(), spent.money(), List.of()));
+                return Uni.createFrom().item(new Result(spent.status(), List.of(), currency, spent.money(), List.of()));
             }
             return crews.get(publicKey).flatMap(crew -> {
                 Crew updated = crew;
@@ -102,20 +94,15 @@ public class RecruitService {
                         .flatMap(v -> users.markDirty(publicKey))
                         .flatMap(v -> quests.addLocked(publicKey, Map.of(Metric.RECRUITS, count)))
                         .flatMap(v -> characters.viewsLocked(publicKey, saved))
-                        .map(views -> new Result(SpendResult.Status.OK, draws, spent.money(), views.characters()));
+                        .map(views -> new Result(SpendResult.Status.OK, draws, currency, spent.money(),
+                                views.characters()));
             });
         }));
     }
 
-    /** The draws are paid in gems. */
-    private Uni<SpendResult> pay(String publicKey, String privateKey, int price) {
-        return users.spendLocked(publicKey, privateKey, Currency.GEMS, price);
-    }
-
-    /** One draw: the rank first, by its weight, then any character of the portal with this rank. */
+    /** One draw: any character of the portal, by its weight. */
     Info draw(Portal portal) {
-        List<Info> candidates = portal.ofRank(Rank.fromRoll(random.nextInt(Rank.TOTAL_WEIGHT)));
-        return candidates.get(random.nextInt(candidates.size()));
+        return portal.draw(random.nextInt(portal.totalWeight()));
     }
 
     // ---- values
@@ -125,9 +112,11 @@ public class RecruitService {
     }
 
     /**
-     * Gems is the balance of gems afterwards (unchanged unless OK). The draws are in the order they were made, and the
-     * characters are every character of the user afterwards; both are empty unless OK.
+     * balance is the balance afterwards of the currency the portal is paid with (unchanged unless OK). The draws are
+     * in the order they were made, and the characters are every character of the user afterwards; both are empty
+     * unless OK.
      */
-    public record Result(SpendResult.Status status, List<Draw> draws, int gems, List<CharacterView> characters) {
+    public record Result(SpendResult.Status status, List<Draw> draws, Currency currency, int balance,
+                         List<CharacterView> characters) {
     }
 }
