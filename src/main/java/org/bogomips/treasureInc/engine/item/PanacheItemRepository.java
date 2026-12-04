@@ -6,6 +6,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.persistence.LockModeType;
 import org.bogomips.treasureInc.engine.item.ItemService.ItemList;
 import org.bogomips.treasureInc.engine.item.ItemService.SellResult;
+import org.bogomips.treasureInc.engine.user.PrivateKeyHash;
 import org.bogomips.treasureInc.engine.user.User;
 
 import java.time.LocalDateTime;
@@ -100,11 +101,12 @@ class PanacheItemRepository implements ItemService.Repository {
     @Override
     public Uni<SellResult> sell(String publicKey, String privateKey, List<Integer> ids, int extraMoney) {
         return Panache.withTransaction(() ->
-                User.<User>find("publicKey = ?1 and privateKey = ?2", publicKey, privateKey)
+                // the key is stored hashed and salted: the user is read by its public key, then the key is checked
+                User.<User>find("publicKey", publicKey)
                         .withLock(LockModeType.PESSIMISTIC_WRITE)
                         .firstResult()
                         .flatMap(user -> {
-                            if (user == null) {
+                            if (user == null || !PrivateKeyHash.matchesDatabaseValue(privateKey, user.privateKey)) {
                                 return Uni.createFrom().item(SellResult.of(SellResult.Status.UNAUTHORIZED));
                             }
                             Uni<List<Item>> found = ids.isEmpty() ? Uni.createFrom().item(List.<Item>of())
