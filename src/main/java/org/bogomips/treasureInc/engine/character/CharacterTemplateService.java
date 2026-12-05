@@ -15,6 +15,7 @@ import org.jboss.logging.Logger;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * The characters of the game (name, rank, sprite, stats at level 1, skills, tiers of the duplicates), changed from
@@ -24,7 +25,7 @@ import java.util.Objects;
  * at once, then to Redis ({@link Mirror}). When the engine starts, they are read from the database (filled with
  * {@link CharacterCatalog#defaults} when it has none) and written to Redis; every engine instance reads them again
  * from Redis every {@code engine.characters.refresh}, so that a change made on one instance reaches the others. When
- * Redis has lost them, they are read again from the database.
+ * Redis has lost them, or a publication failed, they are read again from the database and publication is retried.
  * <p>
  * The stats of the characters of the users are not stored: they are computed again from these, their level and their
  * duplicates each time they are served (see {@link Leveling#stats(Info, int, int)}), so a change reaches them at
@@ -53,6 +54,9 @@ public class CharacterTemplateService {
 
     private final Repository repository;
     private final Mirror mirror;
+    // A successful reload only repairs failures observed before its database read.
+    private final AtomicLong publicationFailures = new AtomicLong();
+    private final AtomicLong repairedFailures = new AtomicLong();
 
     @Inject
     public CharacterTemplateService(Repository repository, Mirror mirror) {
@@ -67,12 +71,16 @@ public class CharacterTemplateService {
 
     /** Reads the characters from Redis, or from the database (copied back to Redis) when Redis has none. */
     public Uni<List<Info>> refresh() {
+        if (publicationFailures.get() != repairedFailures.get()) {
+            return reload();
+        }
         return mirror.read()
                 .onFailure().recoverWithItem(t -> {
                     LOG.warnf("event=characters_mirror_read_failed reason=%s", t.toString());
                     return null;
                 })
-                .flatMap(characters -> characters != null ? Uni.createFrom().item(characters) : reload())
+                .flatMap(characters -> characters != null && publicationFailures.get() == repairedFailures.get()
+                        ? Uni.createFrom().item(characters) : reload())
                 .map(CharacterTemplateService::remember);
     }
 
@@ -81,6 +89,7 @@ public class CharacterTemplateService {
      * (all of them the first time) are written there as they are served now.
      */
     public Uni<List<Info>> reload() {
+        long failures = publicationFailures.get();
         return repository.load().flatMap(stored -> {
             List<Info> missing = CharacterCatalog.all().stream()
                     .filter(c -> stored.stream().noneMatch(s -> s.num() == c.num()))
@@ -90,7 +99,8 @@ public class CharacterTemplateService {
             }
             LOG.infof("event=characters_seeded nums=%s", missing.stream().map(Info::num).toList());
             return repository.saveAll(missing, Instant.now()).flatMap(v -> repository.load());
-        }).map(CharacterTemplateService::remember).call(mirror::write);
+        }).map(CharacterTemplateService::remember).call(this::publish)
+                .invoke(() -> repairedFailures.accumulateAndGet(failures, Math::max));
     }
 
     /**
@@ -103,8 +113,12 @@ public class CharacterTemplateService {
         }
         return repository.saveAll(List.of(character), Instant.now()).flatMap(saved -> {
             List<Info> all = remember(saved);
-            return mirror.write(all).replaceWith(CharacterCatalog.get(character.num()));
+            return publish(all).replaceWith(CharacterCatalog.get(character.num()));
         });
+    }
+
+    private Uni<Void> publish(List<Info> characters) {
+        return mirror.write(characters).onFailure().invoke(t -> publicationFailures.incrementAndGet());
     }
 
     private static List<Info> remember(List<Info> characters) {

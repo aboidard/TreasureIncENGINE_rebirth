@@ -27,6 +27,8 @@ class CharacterTemplateTest {
         final Map<Integer, Info> database = new TreeMap<>();
         List<Map<String, Object>> redis;
         int saves;
+        int failedWrites;
+        int reads;
 
         @Override
         public Uni<List<Info>> load() {
@@ -42,6 +44,7 @@ class CharacterTemplateTest {
 
         @Override
         public Uni<List<Info>> read() {
+            reads++;
             if (redis == null) {
                 return Uni.createFrom().nullItem();
             }
@@ -52,6 +55,10 @@ class CharacterTemplateTest {
 
         @Override
         public Uni<Void> write(List<Info> characters) {
+            if (failedWrites > 0) {
+                failedWrites--;
+                return Uni.createFrom().failure(new IllegalStateException("Redis unavailable"));
+            }
             redis = new ArrayList<>(characters.stream().map(Info::toMap).toList());
             return Uni.createFrom().voidItem();
         }
@@ -177,6 +184,40 @@ class CharacterTemplateTest {
         store.redis.set(4, changed.toMap());
         service.refresh().await().indefinitely();
         assertEquals("Maëlle", CharacterCatalog.get(5).name());
+    }
+
+    @Test
+    void failedPublicationIsRetriedFromTheDatabaseBeforeReadingRedis() {
+        service.reload().await().indefinitely();
+        Info changed = new Info(5, "Maëlle", Rank.D, null, 9, 9, 9, 9, List.of(), List.of());
+        store.failedWrites = 2;
+        assertThrows(IllegalStateException.class, () -> service.save(changed).await().indefinitely());
+        assertEquals(changed, store.database.get(5));
+        assertNotEquals("Maëlle", store.redis.get(4).get("name"));
+
+        assertThrows(IllegalStateException.class, () -> service.refresh().await().indefinitely());
+        assertEquals(0, store.reads);
+        Info otherChange = new Info(6, "Autre", Rank.D, null, 8, 8, 8, 8, List.of(), List.of());
+        store.database.put(6, otherChange);
+        service.refresh().await().indefinitely();
+        assertEquals(0, store.reads);
+        assertEquals("Maëlle", store.redis.get(4).get("name"));
+        assertEquals("Autre", store.redis.get(5).get("name"));
+        CharacterCatalog.reset();
+        service.refresh().await().indefinitely();
+        assertEquals(1, store.reads);
+        assertEquals(changed, CharacterCatalog.get(5));
+        assertEquals(otherChange, CharacterCatalog.get(6));
+    }
+
+    @Test
+    void failedStartupPublicationIsRetried() {
+        store.failedWrites = 1;
+        assertThrows(IllegalStateException.class, () -> service.reload().await().indefinitely());
+        assertEquals(20, store.database.size());
+        service.refresh().await().indefinitely();
+        assertEquals(0, store.reads);
+        assertEquals(20, store.redis.size());
     }
 
     @Test
