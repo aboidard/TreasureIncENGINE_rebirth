@@ -44,9 +44,13 @@ public class GameCharacterRow extends PanacheEntityBase {
     @JdbcTypeCode(SqlTypes.JSON)
     public Map<String, Object> baseStats;
 
-    /** The skills it has from the start: ["last_stand", "riposte"]. */
+    /**
+     * The skills it has from the start: {"ids": ["last_stand", "riposte"]}. An object, not a bare array: Hibernate
+     * Reactive reads and writes every JSON column as a map, and fails on a top-level array ("Cannot deserialize
+     * LinkedHashMap from Array value").
+     */
     @JdbcTypeCode(SqlTypes.JSON)
-    public List<String> skills;
+    public Map<String, Object> skills;
 
     /**
      * What its duplicates give: {"tiers": [{"duplicates": 1, "statsPercent": 2}, {"duplicates": 2, "skill":
@@ -65,7 +69,9 @@ public class GameCharacterRow extends PanacheEntityBase {
         rank = info.rank().name();
         sprite = info.sprite();
         baseStats = info.stats();
-        skills = info.skillIds();
+        Map<String, Object> s = new LinkedHashMap<>();
+        s.put("ids", info.skillIds());
+        skills = s;
         Map<String, Object> d = new LinkedHashMap<>();
         d.put("tiers", info.tiers().stream().map(CharacterCatalog.Tier::toMap).toList());
         duplicates = d;
@@ -80,7 +86,7 @@ public class GameCharacterRow extends PanacheEntityBase {
         m.put("rank", rank);
         m.put("sprite", sprite);
         m.put("stats", baseStats == null ? Map.of() : baseStats);
-        m.put("skills", skills == null ? List.of() : skills);
+        m.put("skills", skills == null ? List.of() : skills.getOrDefault("ids", List.of()));
         m.put("tiers", duplicates == null ? List.of() : duplicates.getOrDefault("tiers", List.of()));
         return CharacterCatalog.fromJson(MAPPER.valueToTree(m));
     }

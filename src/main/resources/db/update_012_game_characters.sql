@@ -10,7 +10,7 @@ BEGIN;
 -- num is the number of the character, known by the client (which has its portrait) and stored in characters.num and
 -- game_portal_characters.num: never renumber a character. sprite is the name of its picture in TreasureIncWeb
 -- (public/assets/characters/<sprite>.png). base_stats are its stats at level 1 with no duplicate:
--- {"for": 22, "con": 22, "agi": 18, "luk": 26}. skills are those it has from the start: ["last_stand", "riposte"].
+-- {"for": 22, "con": 22, "agi": 18, "luk": 26}. skills are those it has from the start: {"ids": ["last_stand", "riposte"]}.
 -- duplicates is what its duplicates (the copies beyond the first one) give, tier by tier, either a bonus on all its
 -- stats in percent (added up) or one more skill:
 -- {"tiers": [{"duplicates": 1, "statsPercent": 2}, {"duplicates": 2, "skill": "thorns"},
@@ -22,7 +22,7 @@ CREATE TABLE public.game_characters (
     rank character varying(3) NOT NULL CHECK (rank IN ('D', 'C', 'B', 'A', 'S', 'SS', 'SSS')),
     sprite character varying(100),
     base_stats jsonb DEFAULT '{}'::jsonb NOT NULL,
-    skills jsonb DEFAULT '[]'::jsonb NOT NULL,
+    skills jsonb DEFAULT '{"ids": []}'::jsonb NOT NULL,
     duplicates jsonb DEFAULT '{"tiers": []}'::jsonb NOT NULL,
     updatedat timestamp without time zone
 );
