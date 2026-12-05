@@ -32,6 +32,10 @@ engine:
     count: 3
     # how long the characters read from the database stay in Redis; no expiry while a change waits for the sync
     cache-ttl-seconds: 300
+    # how often every engine instance reads the characters of the game (name, rank, stats, skills, tiers of the
+    # duplicates) again from Redis; they are loaded from the database (table game_characters) when the engine starts,
+    # and changed from Maestro (written to the database at once, then to Redis)
+    refresh: 30s
   recruitment:
     # the portals (title, price in gems or gold, image, characters and their chances) are in the database (tables
     # game_portals, game_portal_characters), changed from Maestro and mirrored in Redis: see portals below

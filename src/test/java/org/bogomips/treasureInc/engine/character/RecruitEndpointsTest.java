@@ -241,12 +241,9 @@ class RecruitEndpointsTest {
 
     @Test
     void aRarerCharacterHasMoreSkillsOfItsOwn() {
-        assertEquals(0, CharacterCatalog.skillCount(Rank.D));
-        assertEquals(0, CharacterCatalog.skillCount(Rank.C));
-        assertEquals(1, CharacterCatalog.skillCount(Rank.B));
-        assertEquals(5, CharacterCatalog.skillCount(Rank.SSS));
-        for (Info c : CharacterCatalog.all()) {
-            assertEquals(CharacterCatalog.skillCount(c.rank()), c.skills().size(), c.name());
+        for (Info c : CharacterCatalog.defaults()) {
+            // none for a D or a C, then 1 for a B up to 5 for a SSS
+            assertEquals(Math.max(0, c.rank().ordinal() - 1), c.skills().size(), c.name());
             assertEquals(c.skills().size(), new HashSet<>(c.skills()).size(), c.name() + " has the same skill twice");
             assertTrue(c.skills().stream().noneMatch(s -> s.type() == Skill.Type.OTHER),
                     c.name() + " only has fight skills");
@@ -386,6 +383,41 @@ class RecruitEndpointsTest {
         assertEquals(2, r.at("/payload/characters/1/copies").asInt());
         assertEquals(1, r.at("/payload/characters/0/copies").asInt());
         assertEquals(START_GEMS - COST, gems(), "a duplicate is paid too");
+        assertEquals(1, r.at("/payload/draws/0/duplicates").asInt());
+        assertEquals(0, r.at("/payload/draws/0/tiersReached").size(), "a D reaches its first tier at 10 duplicates");
+    }
+
+    @Test
+    void aDuplicateThatReachesATierSaysWhatItGave() throws Exception {
+        // Malphas (SSS): +2 % at 1 duplicate, thorns at 2, +3 % at 3
+        nextDraw(20);
+        nextDraw(20);
+        nextDraw(20);
+        nextDraw(20);
+        JsonNode draws = recruit(MULTI).at("/payload/draws");
+        assertTrue(draws.at("/0/isNew").asBoolean());
+        assertEquals(0, draws.at("/0/tiersReached").size(), "the first copy is no duplicate");
+        assertEquals(1, draws.at("/1/duplicates").asInt());
+        assertEquals(2.0, draws.at("/1/tiersReached/0/statsPercent").asDouble());
+        assertEquals("thorns", draws.at("/2/tiersReached/0/skill").asText());
+        assertEquals(3.0, draws.at("/3/tiersReached/0/statsPercent").asDouble());
+        assertEquals(5.0, draws.at("/3/statsPercent").asDouble(), 1e-9);
+
+        JsonNode malphas = null;
+        for (JsonNode c : call(characterEndpoints.getCharacters(),
+                "{\"user\":\"" + PUB + "\",\"private_key\":\"" + PRIV + "\"}").at("/payload/characters")) {
+            if (c.get("num").asInt() == 20) {
+                malphas = c;
+            }
+        }
+        assertNotNull(malphas);
+        assertEquals(3, malphas.get("duplicates").asInt());
+        assertEquals(5.0, malphas.get("statsPercent").asDouble(), 1e-9);
+        // 22, 22, 18, 26 at level 1, +5 %
+        assertEquals(Map.of("for", 23, "con", 23, "agi", 19, "luk", 27),
+                mapper.convertValue(malphas.get("stats"), Map.class));
+        assertTrue(malphas.get("skills").toString().contains("thorns"), "its duplicates gave it thorns");
+        assertFalse(malphas.get("skills").toString().contains("berserk"), "berserk takes 4 duplicates");
     }
 
     @Test

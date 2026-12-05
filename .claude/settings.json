@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./target/**)",
+      "Read(./.idea/**)",
+      "Read(./.mvn/**)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/*.ppk)",
+      "Read(**/*.pem)",
+      "Read(**/yarn.lock)"
+    ]
+  }
+}

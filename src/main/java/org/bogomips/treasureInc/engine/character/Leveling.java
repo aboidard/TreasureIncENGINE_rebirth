@@ -96,6 +96,20 @@ public final class Leveling {
     }
 
     /**
+     * The stats of a character at a level with this many duplicates: {@link #stats(Info, int)} raised by the bonus of
+     * the tiers reached ({@link Info#statsPercent}), each stat rounded to the nearest.
+     */
+    public static Map<String, Object> stats(Info info, int level, int duplicates) {
+        Map<String, Object> stats = stats(info, level);
+        double factor = 1 + info.statsPercent(Math.max(0, duplicates)) / 100.0;
+        if (factor == 1) {
+            return stats;
+        }
+        stats.replaceAll((key, value) -> (int) Math.round(((Integer) value) * factor));
+        return stats;
+    }
+
+    /**
      * @param level  from {@link #MIN_LEVEL} to {@link #MAX_LEVEL}
      * @param xp     the points earned since this level was reached
      * @param xpNext the points this level takes; 0 at the highest level
