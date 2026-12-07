@@ -17,6 +17,8 @@ import org.bogomips.treasureInc.engine.item.ItemService.SellResult;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
 import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
 import org.bogomips.treasureInc.engine.quest.QuestTracker;
+import org.bogomips.treasureInc.engine.tutorial.InMemoryTutorials;
+import org.bogomips.treasureInc.engine.tutorial.Tutorial;
 import org.bogomips.treasureInc.engine.user.UserInfo;
 import org.bogomips.treasureInc.engine.user.UserService;
 import org.bogomips.treasureInc.engine.user.UserService.CachedSession;
@@ -1074,6 +1076,64 @@ class ExpeditionEndpointsTest {
         assertTrue(r.at("/payload/run/dead").asBoolean());
         assertEquals(NOW.plusMillis(fixed + walk).toString(), r.at("/payload/readyAt").asText());
         assertEquals(NOW.plusMillis(fixed + walk / 3 - 1000).toString(), r.at("/payload/fastestAt").asText());
+    }
+
+    // ---- tutorial
+
+    private final InMemoryTutorials tutorialSteps = new InMemoryTutorials();
+
+    private JsonNode startTutorial() throws Exception {
+        endpoints.tutorials = tutorialSteps.service();
+        return call(endpoints.startTutorialExpedition(), "\"private_key\":\"" + PRIV + "\"");
+    }
+
+    @Test
+    void theExpeditionOfTheTutorialIsAlwaysTheSameAndLeavesOnce() throws Exception {
+        tutorialSteps.steps.put(1, Tutorial.EXPEDITION);
+
+        JsonNode sent = startTutorial();
+        assertEquals(200, sent.get("status").asInt());
+        assertEquals(START_MONEY, sent.at("/payload/money").asInt(), "free");
+        assertEquals(Tutorial.CHARACTER, sent.at("/payload/character").asInt());
+        assertEquals(Tutorial.FLOORS, sent.at("/payload/floors").asInt());
+        assertEquals("mordak", sent.at("/payload/location").asText(), "the location of level 1");
+        JsonNode run = sent.at("/payload/run");
+        assertFalse(run.get("dead").asBoolean());
+        assertEquals(2, run.get("floorsCompleted").asInt());
+        assertEquals("barricade", run.at("/floors/0/encounters/0/type").asText());
+        assertEquals("monster", run.at("/floors/1/encounters/0/type").asText());
+        assertEquals("rat", run.at("/floors/1/encounters/0/monster/kind").asText());
+        assertTrue(run.at("/floors/1/encounters/0/fight/win").asBoolean());
+        assertEquals("uncommon", run.at("/floors/0/chest").asText());
+        assertEquals("rare", run.at("/floors/1/chest").asText());
+        assertEquals(Tutorial.CHEST, tutorialSteps.steps.get(1), "the engine moves the step");
+
+        assertEquals(409, startTutorial().get("status").asInt(), "only once");
+
+        JsonNode chest = open(sent.at("/payload/expeditionId").asText());
+        assertEquals(200, chest.get("status").asInt());
+        List<String> names = new ArrayList<>();
+        chest.at("/payload/items").forEach(item -> names.add(item.get("name").asText()));
+        assertEquals(Tutorial.chests("t").stream().flatMap(List::stream).map(ItemInfo::name).toList(), names);
+        assertTrue(chest.at("/payload/items/2/stats/slot").isInt(), "the machete is an equipment");
+        assertTrue(chest.at("/payload/items/0/id").asInt() > 0, "the items get their ids");
+    }
+
+    @Test
+    void anOlderAccountOrAStrangerCannotSendTheExpeditionOfTheTutorial() throws Exception {
+        assertEquals(409, startTutorial().get("status").asInt(), "no step: the tutorial is over");
+        tutorialSteps.steps.put(1, Tutorial.EXPEDITION);
+        assertEquals(401, call(endpoints.startTutorialExpedition(), "\"private_key\":\"bad\"").get("status").asInt());
+        assertEquals(Tutorial.EXPEDITION, tutorialSteps.steps.get(1));
+    }
+
+    @Test
+    void theStepComesBackWhenKentuckyCannotLeave() throws Exception {
+        tutorialSteps.steps.put(1, Tutorial.EXPEDITION);
+        assertEquals(200, start("\"location\":\"mordak\",\"difficulty\":1,\"character\":1").get("status").asInt());
+
+        assertEquals(409, startTutorial().get("status").asInt(), "Kentucky is on another expedition");
+        assertEquals(Tutorial.EXPEDITION, tutorialSteps.steps.get(1), "the tutorial can send it later");
     }
 
     @RepeatedTest(20)

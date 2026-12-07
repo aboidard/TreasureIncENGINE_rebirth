@@ -13,6 +13,8 @@ import org.bogomips.treasureInc.engine.item.ItemService.ItemList;
 import org.bogomips.treasureInc.engine.item.ItemService.SellResult;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
 import org.bogomips.treasureInc.engine.sync.CacheSyncService;
+import org.bogomips.treasureInc.engine.tutorial.InMemoryTutorials;
+import org.bogomips.treasureInc.engine.tutorial.Tutorial;
 import org.bogomips.treasureInc.engine.user.UserInfo;
 import org.bogomips.treasureInc.engine.user.UserService;
 import org.bogomips.treasureInc.engine.user.UserService.CachedSession;
@@ -301,6 +303,66 @@ class RecruitEndpointsTest {
         Map<Integer, Integer> expected = new HashMap<>();
         InMemoryPortals.masterpack().characters().forEach(e -> expected.put(e.num(), e.weight()));
         assertEquals(expected, inScript);
+    }
+
+    // ---- tutorialRecruit
+
+    private final InMemoryTutorials tutorialSteps = new InMemoryTutorials();
+
+    private JsonNode tutorialRecruit() throws Exception {
+        endpoints.users = users;
+        endpoints.tutorials = tutorialSteps.service();
+        return call(endpoints.tutorialRecruit(), "{\"user\":\"" + PUB + "\",\"private_key\":\"" + PRIV
+                + "\",\"portal\":\"" + PORTAL + "\"}");
+    }
+
+    @Test
+    void theSummonOfTheTutorialCostsWhatTheTrinketsSellForAndIsMadeOnce() throws Exception {
+        tutorialSteps.steps.put(USER_ID, Tutorial.SUMMON);
+        sessions.put(PUB, new CachedSession(new UserInfo(USER_ID, PUB, 8000, START_GEMS, "t", "t", "t"), "old",
+                CachedSession.hashKey(PRIV)));
+
+        JsonNode r = tutorialRecruit();
+        assertEquals(200, r.get("status").asInt());
+        assertEquals("money", r.at("/payload/currency").asText(), "paid in gold, whatever the portal");
+        assertEquals(8000 - Tutorial.recruitCost(), r.at("/payload/money").asInt());
+        assertEquals(START_GEMS, sessions.get(PUB).user().gems());
+        assertEquals(1, r.at("/payload/draws").size());
+        assertEquals(Tutorial.FAREWELL, tutorialSteps.steps.get(USER_ID));
+
+        assertEquals(409, tutorialRecruit().get("status").asInt(), "only once");
+    }
+
+    @Test
+    void theStepComesBackWhenTheSummonOfTheTutorialCannotBePaid() throws Exception {
+        tutorialSteps.steps.put(USER_ID, Tutorial.SUMMON);
+
+        JsonNode r = tutorialRecruit();
+        assertEquals(402, r.get("status").asInt(), GOLD + " gold is not enough");
+        assertEquals(Tutorial.SUMMON, tutorialSteps.steps.get(USER_ID), "the player may try again after the sale");
+    }
+
+    @Test
+    void aSummonOfTheTutorialThatFailsOncePaidIsNotPaidTwice() throws Exception {
+        tutorialSteps.steps.put(USER_ID, Tutorial.SUMMON);
+        sessions.put(PUB, new CachedSession(new UserInfo(USER_ID, PUB, 20000, START_GEMS, "t", "t", "t"), "old",
+                CachedSession.hashKey(PRIV)));
+        RecruitEndpoints failing = new RecruitEndpoints(new RecruitService(crewStore, characters, users, lock, MULTI,
+                random, (publicKey, amounts) -> Uni.createFrom().failure(new IllegalStateException("quests"))),
+                portals);
+        failing.users = users;
+        failing.tutorials = tutorialSteps.service();
+
+        assertThrows(IllegalStateException.class, () -> call(failing.tutorialRecruit(), "{\"user\":\"" + PUB
+                + "\",\"private_key\":\"" + PRIV + "\",\"portal\":\"" + PORTAL + "\"}"));
+        assertEquals(Tutorial.FAREWELL, tutorialSteps.steps.get(USER_ID));
+        assertEquals(409, tutorialRecruit().get("status").asInt());
+        assertEquals(20000 - Tutorial.recruitCost(), sessions.get(PUB).user().money(), "debited once");
+    }
+
+    @Test
+    void anOlderAccountHasNoSummonOfTheTutorial() throws Exception {
+        assertEquals(409, tutorialRecruit().get("status").asInt());
     }
 
     // ---- getPortals

@@ -56,6 +56,16 @@ public record Monster(String kind, String name, boolean guardian, int hp, int at
     }
 
     /**
+     * The weakest monster of this floor, never a guardian: the rat of the expedition of the tutorial.
+     *
+     * @param level the level of the location, from 1
+     * @param floor the floor it is met on, from 1
+     */
+    public static Monster weakest(int level, int floor) {
+        return of(KINDS.get(0), level, floor, false);
+    }
+
+    /**
      * How strong what is met on a floor is, in percent of what is met on the first floor of a location of level 1.
      *
      * @param level the level of the location, from 1

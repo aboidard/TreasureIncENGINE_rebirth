@@ -3,6 +3,7 @@ package org.bogomips.treasureInc.engine.user;
 import io.quarkus.hibernate.reactive.panache.Panache;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
+import org.bogomips.treasureInc.engine.tutorial.UserTutorial;
 
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
@@ -64,7 +65,9 @@ class PanacheUserRepository implements UserService.Repository {
         user.createdAt = now;
         user.updatedAt = now;
         user.lastLogin = now;
-        return Panache.withTransaction(() -> user.<User>persist()).map(User::toInfo);
+        // a new player starts the tutorial: its step is written with it (an older account has none: finished)
+        return Panache.withTransaction(() -> user.<User>persist()
+                .call(created -> UserTutorial.start(created.id).persist())).map(User::toInfo);
     }
 
     private static Uni<User> findByPublicKey(String publicKey) {
