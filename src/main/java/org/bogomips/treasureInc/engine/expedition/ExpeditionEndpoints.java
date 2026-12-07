@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Inject;
+import org.bogomips.treasureInc.engine.tutorial.Tutorial;
+import org.bogomips.treasureInc.engine.tutorial.TutorialService;
 import org.bogomips.treasureInc.engine.character.CharacterService;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.messaging.Protocol;
@@ -17,6 +20,7 @@ import org.bogomips.treasureInc.engine.user.UserService;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** Expedition request types: validates params, calls the services and shapes the reply. */
 @ApplicationScoped
@@ -27,6 +31,9 @@ class ExpeditionEndpoints {
     private final CharacterService characters;
     private final EventService events;
     private final UserService users;
+    /** The steps of the tutorial; null in the tests that send no expedition of the tutorial. */
+    @Inject
+    TutorialService tutorials;
 
     ExpeditionEndpoints(ExpeditionService expeditions, ExpeditionRules rules, CharacterService characters,
                         EventService events, UserService users) {
@@ -82,6 +89,41 @@ class ExpeditionEndpoints {
     @Produces
     RequestHandler generateItemsForUser() {
         return RequestHandler.of("generateItemsForUser", this::open);
+    }
+
+    /**
+     * params: {user, private_key}: sends the expedition of the tutorial (see {@link Tutorial}), for free; the reply is
+     * that of startExpedition, "location" telling where it goes. 409 when the player is past this step of its
+     * tutorial (or never had one) or when Kentucky Johanes is already on an expedition.
+     */
+    @Produces
+    RequestHandler startTutorialExpedition() {
+        return RequestHandler.of("startTutorialExpedition", this::startTutorial);
+    }
+
+    private Uni<Object> startTutorial(JsonNode params) {
+        String publicKey = Protocol.publicKey(params);
+        String privateKey = Protocol.text(params, "private_key");
+        if (publicKey == null || privateKey == null) {
+            return Uni.createFrom().item(Protocol.badRequest());
+        }
+        return users.authenticate(publicKey, privateKey).flatMap(user -> {
+            if (user == null) {
+                return Uni.createFrom().item(Protocol.unauthorized());
+            }
+            // the step moves first, so that the expedition is only sent once
+            return tutorials.advance(user.id(), Tutorial.CHEST).flatMap(moved -> {
+                if (!moved) {
+                    return Uni.createFrom().item(Protocol.reply(409, "The tutorial is past its expedition"));
+                }
+                Supplier<Uni<Boolean>> rewind = () -> tutorials.rewind(user.id(), Tutorial.CHEST,
+                        Tutorial.EXPEDITION);
+                return expeditions.startTutorial(publicKey, privateKey)
+                        .onFailure().call(rewind::get)
+                        .call(result -> result.expedition() == null ? rewind.get() : Uni.createFrom().voidItem())
+                        .map(this::startReply);
+            });
+        });
     }
 
     private Uni<Object> dig(JsonNode params) {
@@ -187,6 +229,7 @@ class ExpeditionEndpoints {
             payload.put("floors", result.expedition().difficulty());
             payload.put("readyAt", result.expedition().readyAt());
             payload.put("fastestAt", result.expedition().fastestAt());
+            payload.put("location", result.expedition().location());
             ExpeditionConfig.Timing timing = rules.timing();
             payload.put("timing", Map.of("walkMs", timing.walkMs(), "maxBoost", timing.maxBoost()));
             return Protocol.reply(200, "OK", payload);

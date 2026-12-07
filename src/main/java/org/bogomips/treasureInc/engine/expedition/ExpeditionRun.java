@@ -60,9 +60,7 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
                 String type = spot.type();
                 int position = spot.position();
                 if (BARRICADE.equals(type)) {
-                    int solidity = BARRICADE_HP * Monster.scale(level, floor) / 100;
-                    encounters.add(new Encounter(type, position, solidity, barricadeDuration(fighter, solidity),
-                            null, null));
+                    encounters.add(barricade(fighter, level, floor, position));
                     continue;
                 }
                 Monster monster = Monster.random(level, floor, GUARDIAN.equals(type), random);
@@ -90,6 +88,31 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
             done.add(new Floor(List.copyOf(encounters), healed, hp, looted, null));
         }
         return new ExpeditionRun(fighter.maxHp(), List.copyOf(done), completed, dead, bonusItems);
+    }
+
+    /**
+     * The run of the expedition of the tutorial, always the same: a barricade halfway through the first floor, then
+     * the weakest monster halfway through the second one. A beginner always wins this fight; were it lost, a
+     * barricade would stand there instead: the tutorial never ends with a death.
+     *
+     * @param level the level of the location
+     */
+    static ExpeditionRun tutorial(Fighter fighter, int level, RandomGenerator random) {
+        int hp = fighter.maxHp();
+        Floor first = new Floor(List.of(barricade(fighter, level, 1, 50)), 0, hp, 0, null);
+        Monster monster = Monster.weakest(level, 2);
+        Combat.Result fight = Combat.fight(fighter, hp, monster, true, random);
+        Floor second = fight.win()
+                ? new Floor(List.of(new Encounter(MONSTER, 50, monster.hp(), fight.duration(), monster, fight)), 0,
+                        fight.hpEnd(), 0, null)
+                : new Floor(List.of(barricade(fighter, level, 2, 50)), 0, hp, 0, null);
+        return new ExpeditionRun(fighter.maxHp(), List.of(first, second), 2, false, 0);
+    }
+
+    /** A barricade of this floor, and the time the character takes to destroy it. */
+    private static Encounter barricade(Fighter fighter, int level, int floor, int position) {
+        int solidity = BARRICADE_HP * Monster.scale(level, floor) / 100;
+        return new Encounter(BARRICADE, position, solidity, barricadeDuration(fighter, solidity), null, null);
     }
 
     /**

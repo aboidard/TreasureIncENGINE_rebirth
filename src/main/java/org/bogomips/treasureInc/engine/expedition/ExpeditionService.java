@@ -15,6 +15,7 @@ import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
 import org.bogomips.treasureInc.engine.quest.QuestTracker;
+import org.bogomips.treasureInc.engine.tutorial.Tutorial;
 import org.bogomips.treasureInc.engine.user.UserService;
 import org.bogomips.treasureInc.engine.user.UserService.SpendResult;
 
@@ -184,6 +185,39 @@ class ExpeditionService {
                 });
             });
         });
+    }
+
+    /**
+     * Sends the expedition of the tutorial, for free (see {@link Tutorial}): Kentucky Johanes goes down 2 floors of the
+     * first location of level 1, meets a barricade then a rat, and always brings back the same items. Whether the
+     * player may still send it is checked by the caller (the step of its tutorial).
+     */
+    Uni<StartResult> startTutorial(String publicKey, String privateKey) {
+        String location = rules.firstLocationAtLevel(1);
+        if (location == null) {
+            return Uni.createFrom().failure(new IllegalStateException("no location of level 1 for the tutorial"));
+        }
+        int character = Tutorial.CHARACTER;
+        int floors = Tutorial.FLOORS;
+        return startWith(publicKey, privateKey, character, () -> users.openSession(publicKey, privateKey)
+                .flatMap(user -> {
+                    if (user == null) {
+                        return Uni.createFrom().item(StartResult.refused(SpendResult.Status.UNAUTHORIZED, 0, false,
+                                false));
+                    }
+                    return characters.fighterLocked(publicKey, character).flatMap(fighter -> {
+                        ExpeditionRun run = ExpeditionRun.tutorial(fighter, rules.level(location), random);
+                        String now = clock.instant().toString();
+                        List<List<ItemInfo>> chests = Tutorial.chests(now);
+                        List<ItemInfo> loot = chests.stream().flatMap(List::stream).toList();
+                        Expedition expedition = timed(new Expedition(UUID.randomUUID().toString(), location, floors,
+                                NO_RARITY, loot.size(), now, character, rules.xp(location, floors, NO_RARITY),
+                                run.floorsCompleted(), 0, run.monstersFought()), run).withLoot(loot);
+                        ExpeditionRun told = run.withChests(chests.stream().map(ItemService::bestRarity).toList());
+                        return store.put(publicKey, expedition).replaceWith(new StartResult(SpendResult.Status.OK,
+                                expedition, user.money(), false, false, told, false));
+                    });
+                }));
     }
 
     private Uni<StartResult> startWith(String publicKey, String privateKey, int character,

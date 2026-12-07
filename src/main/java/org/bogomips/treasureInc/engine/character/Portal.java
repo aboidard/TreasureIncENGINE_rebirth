@@ -94,6 +94,11 @@ public record Portal(String code, String name, String image, int cost, Currency 
         return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, at);
     }
 
+    /** The same portal at another price: the summon of the tutorial. */
+    public Portal withPrice(int cost, Currency currency) {
+        return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, updatedAt);
+    }
+
     /** The chance of each rank, from the strongest to the weakest; only the ranks the portal has. */
     public List<Map<String, Object>> rates() {
         int total = totalWeight();

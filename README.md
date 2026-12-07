@@ -65,6 +65,10 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `claimQuest` | `user`, `private_key`, `quest` (ou `daily_bonus`) | 200 `{quest, money, gems, reward: {money, gems, items}, quests}` · 401 · 404 (quête absente des tableaux du joueur) · 409 (quête non terminée ou déjà récupérée) |
 | `getGifts` | `user`, `private_key` | 200 `{count, gifts}` (voir « Boîte à cadeaux ») · 401 |
 | `claimGift` | `user`, `private_key`, `gift` (id) | 200 `{gift, title, money, gems, reward: {money, gems, items}, gifts}` · 401 · 404 (pas un cadeau du joueur) · 409 (déjà récupéré) · 410 (expiré) |
+| `getTutorial` | `user`, `private_key` | 200 `{step, done, character, floors, recruitCost}` (voir « Tutoriel ») · 401 |
+| `setTutorialStep` | `user`, `private_key`, `step` (0 à 7) | 200 comme `getTutorial` (une étape déjà dépassée ne change rien) · 400 · 401 |
+| `startTutorialExpedition` | `user`, `private_key` | 200 comme `startExpedition`, plus `location` · 401 · 409 (tutoriel au-delà de l'expédition, ou Kentucky déjà parti) |
+| `tutorialRecruit` | `user`, `private_key`, `portal` | 200 comme `recruit`, payé en or · 401 · 402 `{currency, money}` · 404 (portail) · 409 (tutoriel au-delà de l'invocation) |
 | `healthcheck` | — | `{name, status, data, checks: [{name, status}]}` (checks de readiness : base, Redis) |
 | `forceSync` | — | 200 `{startedAt, durationMs, syncedUsers, errors}` (administration, voir « Synchronisation forcée ») |
 | `sendGift` | `title`, `reward`, `players` (optionnel), `expiresInDays` (optionnel) | 200 `{batch, sent}` · 400 avec la raison (administration, voir « Boîte à cadeaux ») |
@@ -406,6 +410,26 @@ armures générées avec un sprite de casque ou de bottes) puis `update_005_gems
 `update_010_private_key_hash.sql` hache les clés privées (voir « Clés des joueurs »).
 `update_011_portals.sql` crée les tables des portails avec `masterpack1` : à passer **avant** de déployer le moteur qui
 les lit (sans portail, `recruit` répond 404).
+
+### Tutoriel
+
+Un nouveau joueur suit le tutoriel de Marius dans le client. Le moteur garde l'**étape atteinte** (table
+`user_tutorials`, écrite tout de suite en base et pas par la session Redis) et fournit ce qui y est toujours pareil
+(`tutorial/Tutorial`) :
+
+| Étape | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| | accueil | expédition | coffre | équiper | vendre | invoquer | au revoir | terminé |
+
+- L'étape **n'avance que** (mise à jour conditionnelle) : `setTutorialStep` vers une étape dépassée ne change rien.
+- Un joueur **sans ligne** a fini le tutoriel : les comptes antérieurs à `update_014_tutorial.sql` n'en ont pas, un
+  compte créé ensuite reçoit sa ligne (étape 0) avec lui, dans la même transaction.
+- `startTutorialExpedition` passe l'étape à 2 puis envoie gratuitement **Kentucky Johanes** (personnage 1, que tout
+  nouveau joueur possède) sur **2 étages** du premier lieu de niveau 1 : une barricade au premier, le monstre le plus
+  faible (rat) au second, toujours vaincu. Le coffre contient toujours les mêmes objets : une machette (arme, rare)
+  et quatre babioles qui se revendent **7 000 pièces** ensemble. L'étape revient à 1 si l'expédition ne part pas.
+- `tutorialRecruit` passe l'étape à 6 puis fait **un tirage** dans le portail demandé, au prix de la vente des
+  babioles, **en or** quel que soit le portail. L'étape revient à 5 si le joueur ne peut pas payer.
 
 ### Quêtes
 

@@ -77,12 +77,17 @@ class ExpeditionRules {
 
     /** The rarity chances of the first location of the story of this level; null when there is none. */
     List<Integer> lootAtLevel(int level) {
+        String location = firstLocationAtLevel(level);
+        return location == null ? null : loot(location);
+    }
+
+    /** The key of the first location of the story of this level, by name; null when there is none. */
+    String firstLocationAtLevel(int level) {
         return config.locations().entrySet().stream()
                 .filter(e -> e.getValue().level() == level)
                 .map(Map.Entry::getKey)
                 .sorted()
                 .findFirst()
-                .map(this::loot)
                 .orElse(null);
     }
 
