@@ -343,6 +343,24 @@ class RecruitEndpointsTest {
     }
 
     @Test
+    void aSummonOfTheTutorialThatFailsOncePaidIsNotPaidTwice() throws Exception {
+        tutorialSteps.steps.put(USER_ID, Tutorial.SUMMON);
+        sessions.put(PUB, new CachedSession(new UserInfo(USER_ID, PUB, 20000, START_GEMS, "t", "t", "t"), "old",
+                CachedSession.hashKey(PRIV)));
+        RecruitEndpoints failing = new RecruitEndpoints(new RecruitService(crewStore, characters, users, lock, MULTI,
+                random, (publicKey, amounts) -> Uni.createFrom().failure(new IllegalStateException("quests"))),
+                portals);
+        failing.users = users;
+        failing.tutorials = tutorialSteps.service();
+
+        assertThrows(IllegalStateException.class, () -> call(failing.tutorialRecruit(), "{\"user\":\"" + PUB
+                + "\",\"private_key\":\"" + PRIV + "\",\"portal\":\"" + PORTAL + "\"}"));
+        assertEquals(Tutorial.FAREWELL, tutorialSteps.steps.get(USER_ID));
+        assertEquals(409, tutorialRecruit().get("status").asInt());
+        assertEquals(20000 - Tutorial.recruitCost(), sessions.get(PUB).user().money(), "debited once");
+    }
+
+    @Test
     void anOlderAccountHasNoSummonOfTheTutorial() throws Exception {
         assertEquals(409, tutorialRecruit().get("status").asInt());
     }

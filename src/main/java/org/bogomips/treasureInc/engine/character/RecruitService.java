@@ -74,12 +74,18 @@ public class RecruitService {
 
     /** Pays for {@code count} draws in the portal and adds the characters drawn to the crew of the user. */
     public Uni<Result> recruit(String publicKey, String privateKey, Portal portal, int count) {
+        return recruit(publicKey, privateKey, portal, count, () -> { });
+    }
+
+    /** The same, running {@code paid} once the user is debited: what fails after that must not be paid again. */
+    Uni<Result> recruit(String publicKey, String privateKey, Portal portal, int count, Runnable paid) {
         int price = Math.multiplyExact(portal.cost(), count);
         Currency currency = portal.currency();
         return lock.withLock(publicKey, () -> users.spendLocked(publicKey, privateKey, currency, price).flatMap(spent -> {
             if (spent.status() != SpendResult.Status.OK) {
                 return Uni.createFrom().item(new Result(spent.status(), List.of(), currency, spent.money(), List.of()));
             }
+            paid.run();
             return crews.get(publicKey).flatMap(crew -> {
                 Crew updated = crew;
                 List<Draw> draws = new ArrayList<>();

@@ -429,7 +429,8 @@ Un nouveau joueur suit le tutoriel de Marius dans le client. Le moteur garde l'*
   faible (rat) au second, toujours vaincu. Le coffre contient toujours les mêmes objets : une machette (arme, rare)
   et quatre babioles qui se revendent **7 000 pièces** ensemble. L'étape revient à 1 si l'expédition ne part pas.
 - `tutorialRecruit` passe l'étape à 6 puis fait **un tirage** dans le portail demandé, au prix de la vente des
-  babioles, **en or** quel que soit le portail. L'étape revient à 5 si le joueur ne peut pas payer.
+  babioles, **en or** quel que soit le portail. L'étape revient à 5 si le joueur ne peut pas payer
+  ou si l'invocation échoue avant le débit ; après le débit, elle reste à 6 pour ne pas faire payer deux fois.
 
 ### Quêtes
 

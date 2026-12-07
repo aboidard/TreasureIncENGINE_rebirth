@@ -16,6 +16,7 @@ import org.bogomips.treasureInc.engine.user.UserService.SpendResult;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Supplier;
 
 /** Recruitment request types: validates params, calls {@link RecruitService} and shapes the reply. */
@@ -88,8 +89,10 @@ class RecruitEndpoints {
                 Supplier<Uni<Boolean>> rewind = () -> tutorials.rewind(user.id(), Tutorial.FAREWELL,
                         Tutorial.SUMMON);
                 Portal priced = portal.withPrice(Tutorial.recruitCost(), Currency.MONEY);
-                return recruits.recruit(publicKey, privateKey, priced, 1)
-                        .onFailure().call(rewind::get)
+                AtomicBoolean paid = new AtomicBoolean();
+                return recruits.recruit(publicKey, privateKey, priced, 1, () -> paid.set(true))
+                        // once debited, the step stays: a second try would be paid a second time
+                        .onFailure().call(() -> paid.get() ? Uni.createFrom().voidItem() : rewind.get())
                         .call(result -> result.status() == SpendResult.Status.OK ? Uni.createFrom().voidItem()
                                 : rewind.get())
                         .map(this::recruitReply);
