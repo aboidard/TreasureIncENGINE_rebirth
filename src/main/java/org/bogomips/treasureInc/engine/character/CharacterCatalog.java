@@ -95,9 +95,17 @@ public final class CharacterCatalog {
      * {@link Leveling}), its duplicates (tiers) and its equipment add. skills are the skills it has from the start,
      * whatever it wears; its tiers may give it more. sprite is the name of its picture for the administration
      * (TreasureIncWeb, public/assets/characters/&lt;sprite&gt;.png): the client has its own portraits, by number.
+     *
+     * nameEn is the English name written by the administration; null when none (the client translates by itself).
      */
     public record Info(int num, String name, Rank rank, String sprite, int strength, int constitution, int agility,
-                       int luck, List<Skill> skills, List<Tier> tiers) {
+                       int luck, List<Skill> skills, List<Tier> tiers, String nameEn) {
+
+        /** A character without an English name. */
+        public Info(int num, String name, Rank rank, String sprite, int strength, int constitution, int agility,
+                    int luck, List<Skill> skills, List<Tier> tiers) {
+            this(num, name, rank, sprite, strength, constitution, agility, luck, skills, tiers, null);
+        }
 
         public Info {
             skills = List.copyOf(skills);
@@ -113,6 +121,7 @@ public final class CharacterCatalog {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("num", num);
             m.put("name", name);
+            m.put("nameEn", nameEn);
             m.put("rank", rank.name());
             m.put("sprite", sprite);
             m.put("stats", stats());
@@ -378,6 +387,7 @@ public final class CharacterCatalog {
             throw new IllegalArgumentException("num is a whole number from 1");
         }
         String name = text(node, "name", MAX_NAME, true);
+        String nameEn = text(node, "nameEn", MAX_NAME, false);
         Rank rank = Rank.of(text(node, "rank", 3, true));
         if (rank == null) {
             throw new IllegalArgumentException("rank is one of " + Arrays.toString(Rank.values()));
@@ -392,7 +402,7 @@ public final class CharacterCatalog {
         }
         Info info = new Info(num.asInt(), name, rank, sprite, stat(stats, Equipment.STRENGTH),
                 stat(stats, Equipment.CONSTITUTION), stat(stats, Equipment.AGILITY), stat(stats, Equipment.LUCK),
-                skills(node.get("skills")), tiers(node.get("tiers")));
+                skills(node.get("skills")), tiers(node.get("tiers")), nameEn);
         check(info);
         return info;
     }
@@ -421,7 +431,8 @@ public final class CharacterCatalog {
                 node.hasNonNull("sprite") ? node.path("sprite").asText() : null,
                 stats.path(Equipment.STRENGTH).asInt(0), stats.path(Equipment.CONSTITUTION).asInt(0),
                 stats.path(Equipment.AGILITY).asInt(0), stats.path(Equipment.LUCK).asInt(0), skills,
-                tiersFromJson(node.path("tiers")));
+                tiersFromJson(node.path("tiers")),
+                node.hasNonNull("nameEn") ? node.path("nameEn").asText() : null);
     }
 
     /** The tiers of {@link Tier#toMap}; those that are not tiers, or give a skill unknown to this engine, are left out. */

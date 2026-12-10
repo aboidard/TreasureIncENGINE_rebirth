@@ -49,7 +49,7 @@ class EquipmentTest {
             Kind kind = kindOf(slot);
             seen.add(kind.slot);
             assertTrue(kind.graphics.contains(item.graphics()), item.graphics() + " is not a sprite of " + kind);
-            assertTrue(kind.nouns.stream().anyMatch(n -> item.name().startsWith(n.split(",")[0] + " ")), item.name());
+            assertTrue(kind.nouns.stream().anyMatch(n -> item.name().equals(ItemCatalog.key("noun.", n.split(",")[0]))), item.name());
 
             int value = (Integer) stats.get(kind.stat);
             int[] range = range(Rarity.fromValue(item.rarity()));
@@ -86,8 +86,8 @@ class EquipmentTest {
             Set<Slot> seen = EnumSet.noneOf(Slot.class);
             for (int sprite : Equipment.forgeableSprites()) {
                 Equipment.Forgeable forgeable = Equipment.forgeable(Integer.valueOf(sprite));
-                ItemInfo ordinary = new ItemInfo(sprite, "babiole terne", "Il manque la notice.", sprite, 1500,
-                        rarity.value(), "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+                ItemInfo ordinary = new ItemInfo(sprite, "noun.babiole", "adj.terne", "item.desc.common.4", sprite, 1500,
+                        rarity.value(), "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z", null);
                 ItemInfo forged = catalog.forge(ordinary);
 
                 assertTrue(forged.equipable());
@@ -95,17 +95,19 @@ class EquipmentTest {
                 assertEquals(sprite, forged.graphics(), "it keeps its sprite");
                 assertEquals(rarity.value(), forged.rarity());
                 assertEquals(1500, forged.price());
-                assertEquals("Il manque la notice.", forged.resolvedDescription());
+                assertEquals("item.desc.common.4", forged.description());
                 assertEquals("2026-01-01T00:00:00Z", forged.createdAt());
 
                 Kind kind = kindOf(Equipment.slot(forged.stats()));
                 assertEquals(forgeable.kind(), kind, "the kind its icon shows");
                 seen.add(kind.slot);
                 if (kind.graphics.contains(sprite)) {
-                    assertTrue(forgeable.nouns().stream().anyMatch(n -> forged.name().startsWith(n.split(",")[0] + " ")),
+                    assertTrue(forgeable.nouns().stream()
+                                    .anyMatch(n -> forged.name().equals(ItemCatalog.key("noun.", n.split(",")[0]))),
                             forged.name());
                 } else {
                     assertEquals(ordinary.name(), forged.name(), "a lookalike keeps its name");
+                    assertEquals(ordinary.adjective(), forged.adjective());
                 }
                 int value = (Integer) forged.stats().get(kind.stat);
                 int[] range = range(rarity);
@@ -130,15 +132,15 @@ class EquipmentTest {
                 if (sprite >= Equipment.SHEET_SPRITES) {
                     continue;
                 }
-                ItemInfo forged = catalog.forge(new ItemInfo(1, "babiole terne", "d", sprite, 1, "epic", "t", "t"));
+                ItemInfo forged = catalog.forge(new ItemInfo(1, "noun.babiole", "adj.terne", "d", sprite, 1, "epic", "t", "t", null));
                 assertEquals(kind.slot.number(), Equipment.slot(forged.stats()), "sprite " + sprite);
-                assertTrue(kind.nouns.stream().anyMatch(n -> forged.name().startsWith(n.split(",")[0] + " ")),
+                assertTrue(kind.nouns.stream().anyMatch(n -> forged.name().equals(ItemCatalog.key("noun.", n.split(",")[0]))),
                         "named after its kind: " + forged.name());
             }
             for (int sprite : kind.lookalikes) {
-                ItemInfo forged = catalog.forge(new ItemInfo(1, "bijou prodigieux", "d", sprite, 1, "epic", "t", "t"));
+                ItemInfo forged = catalog.forge(new ItemInfo(1, "noun.bijou", "adj.prodigieux", "d", sprite, 1, "epic", "t", "t", null));
                 assertEquals(kind.slot.number(), Equipment.slot(forged.stats()), "sprite " + sprite);
-                assertEquals("bijou prodigieux", forged.name(), "a lookalike keeps its name");
+                assertEquals("noun.bijou", forged.name(), "a lookalike keeps its name");
             }
         }
         // the crowns are helmets, the axes weapons

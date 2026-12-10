@@ -85,13 +85,13 @@ public class GiftService {
      * Puts a gift in the box of every player matching the target: {@code expiresIn} is null for a gift that never
      * expires. The values must have been checked (see {@link Reward#isValid}).
      */
-    public Uni<SendReport> send(Target target, String title, Reward reward, Duration expiresIn) {
+    public Uni<SendReport> send(Target target, String title, String titleEn, Reward reward, Duration expiresIn) {
         String batch = UUID.randomUUID().toString();
-        return repository.send(target, title, reward, expiresIn, batch, clock.instant())
+        return repository.send(target, title, titleEn, reward, expiresIn, batch, clock.instant())
                 .map(sent -> new SendReport(batch, sent));
     }
 
-    /** {"count", "gifts": [{"id", "title", "reward": {"money", "gems", "items", "rarity"}, "createdAt", "expiresAt"}]} */
+    /** {"count", "gifts": [{"id", "title", "titleEn", "reward": {"money", "gems", "items", "rarity"}, "createdAt", "expiresAt"}]} */
     public static Map<String, Object> toMap(Pending pending) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("count", pending.count());
@@ -103,6 +103,7 @@ public class GiftService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", gift.id());
         m.put("title", gift.title());
+        m.put("titleEn", gift.titleEn());
         m.put("reward", gift.reward().toMap());
         m.put("createdAt", gift.createdAt());
         m.put("expiresAt", gift.expiresAt());
@@ -156,7 +157,12 @@ public class GiftService {
     }
 
     /** A gift as the client sees it; the times are ISO-8601, expiresAt is null when it never expires. */
-    public record GiftInfo(int id, String title, Reward reward, String createdAt, String expiresAt) {
+    public record GiftInfo(int id, String title, Reward reward, String createdAt, String expiresAt, String titleEn) {
+
+        /** A gift without an English title. */
+        public GiftInfo(int id, String title, Reward reward, String createdAt, String expiresAt) {
+            this(id, title, reward, createdAt, expiresAt, null);
+        }
     }
 
     /** The gifts waiting in a box: how many there are, and the latest of them. */
@@ -199,7 +205,7 @@ public class GiftService {
         Uni<ClaimOutcome> claim(int userId, int giftId, java.time.Instant now);
 
         /** Gives the gift to every player matching the target; emits how many received it. */
-        Uni<Integer> send(Target target, String title, Reward reward, Duration expiresIn, String batch,
+        Uni<Integer> send(Target target, String title, String titleEn, Reward reward, Duration expiresIn, String batch,
                           java.time.Instant now);
     }
 }

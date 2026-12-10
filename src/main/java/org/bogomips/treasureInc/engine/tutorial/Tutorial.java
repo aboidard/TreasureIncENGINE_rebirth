@@ -56,22 +56,12 @@ public final class Tutorial {
     public static List<List<ItemInfo>> chests(String now) {
         return List.of(
                 List.of(
-                        trinket("Pièces de monnaie très anciennes",
-                                "Au moins 2003. Un numismate a pleuré en les voyant ; personne ne sait si c'était de joie.",
-                                46, "common", 1500, now),
-                        trinket("Carte au trésor du parking",
-                                "La croix rouge indique l'emplacement exact d'un trésor. Ou d'une Twingo, les avis divergent.",
-                                48, "uncommon", 3200, now)),
+                        trinket("coins", 46, "common", 1500, now, null),
+                        trinket("map", 48, "uncommon", 3200, now, null)),
                 List.of(
-                        new ItemInfo(0, "Machette émoussée de Kentucky",
-                                "Elle coupe surtout le beurre, mais avec une conviction rare. Kentucky la cherchait depuis 1987.",
-                                98, 6500, "rare", now, now, null, machete()),
-                        trinket("Gérard, ver de terre sacré",
-                                "Vénéré par une civilisation disparue. Lui, en revanche, est toujours là, et il a faim.",
-                                153, "common", 1100, now),
-                        trinket("Parchemin maudit",
-                                "Malédiction ancestrale ou conditions générales de vente : les experts hésitent encore.",
-                                142, "common", 1200, now)));
+                        trinket("machete", 98, "rare", 6500, now, machete()),
+                        trinket("worm", 153, "common", 1100, now, null),
+                        trinket("scroll", 142, "common", 1200, now, null)));
     }
 
     /** The price of the summon of the tutorial, in gold: what the trinkets of the chest sell for together. */
@@ -82,9 +72,11 @@ public final class Tutorial {
                 .sum();
     }
 
-    private static ItemInfo trinket(String name, String description, int graphics, String rarity, int price,
-                                    String now) {
-        return new ItemInfo(0, name, description, graphics, price, rarity, now, now, null, null);
+    /** An item of the tutorial: its name and its description are the keys "item.tutorial.{id}.name" and ".desc". */
+    private static ItemInfo trinket(String id, int graphics, String rarity, int price, String now,
+                                    Map<String, Object> stats) {
+        return new ItemInfo(0, "item.tutorial." + id + ".name", "item.tutorial." + id + ".desc", graphics, price,
+                rarity, now, now, stats);
     }
 
     /** A weapon (sprite 98, a cleaver of the sheet): a little strength and luck, and the finishing blow. */

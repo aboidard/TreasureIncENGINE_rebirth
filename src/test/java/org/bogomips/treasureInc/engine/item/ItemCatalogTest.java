@@ -1,0 +1,60 @@
+package org.bogomips.treasureInc.engine.item;
+
+import org.bogomips.treasureInc.engine.tutorial.Tutorial;
+import org.junit.jupiter.api.Test;
+
+import java.util.Random;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class ItemCatalogTest {
+
+    @Test
+    void aKeyIsTheWordWithoutAccentsAndPunctuation() {
+        assertEquals("noun.porte_bonheur", ItemCatalog.key("noun.", "porte-bonheur"));
+        assertEquals("noun.chef_d_oeuvre", ItemCatalog.key("noun.", "chef-d'oeuvre"));
+        assertEquals("adj.etincelant", ItemCatalog.key("adj.", "étincelant"));
+        assertEquals("adj.d_exception", ItemCatalog.key("adj.", "d'exception"));
+        assertEquals("noun.paire_de_bottes", ItemCatalog.key("noun.", "paire de bottes"));
+    }
+
+    @Test
+    void aGeneratedItemHasOnlyKeys() {
+        ItemCatalog catalog = new ItemCatalog(new Random(3), 200, 50);
+        for (int id = 0; id < 2000; id++) {
+            ItemInfo item = catalog.generate(id);
+            assertTrue(item.name().matches("noun\\.[a-z0-9_]+"), item.name());
+            assertTrue(item.adjective().matches("adj\\.[a-z0-9_]+(\\.f)?"), item.adjective());
+            assertTrue(item.description().matches("item\\.desc\\.(common|uncommon|rare|epic|legendary)\\.\\d+"),
+                    item.description());
+            assertTrue(item.description().contains("." + item.rarity() + "."), "the description of its rarity");
+        }
+    }
+
+    @Test
+    void anAdjectiveAgreesWithAFeminineNounWhenItHasAFeminineForm() {
+        ItemCatalog catalog = new ItemCatalog(new Random(5), 200, 0);
+        boolean agreed = false;
+        for (int id = 0; id < 2000; id++) {
+            ItemInfo item = catalog.generate(id, ItemCatalog.Rarity.COMMON);
+            boolean feminineNoun = item.name().matches("noun\\.(babiole|breloque|broutille|bricole|curiosite|etrangete|bizarrerie|decoration)");
+            if (!feminineNoun) {
+                assertTrue(!item.adjective().endsWith(".f"), item.name() + " " + item.adjective());
+            } else if (item.adjective().endsWith(".f")) {
+                agreed = true;
+            }
+        }
+        assertTrue(agreed, "feminine forms are used");
+    }
+
+    @Test
+    void theItemsOfTheTutorialHaveTheirKeys() {
+        Tutorial.chests("now").stream().flatMap(java.util.List::stream).forEach(item -> {
+            assertTrue(item.name().matches("item\\.tutorial\\.\\w+\\.name"), item.name());
+            assertTrue(item.description().matches("item\\.tutorial\\.\\w+\\.desc"), item.description());
+            assertNull(item.adjective());
+        });
+    }
+}

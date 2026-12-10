@@ -70,8 +70,8 @@ class ItemEndpointsTest {
                 if (dbItems.stream().anyMatch(d -> d.id() == i.id())) {
                     continue;
                 }
-                dbItems.add(new ItemInfo(i.id(), i.name(), i.resolvedDescription(), i.graphics(), i.price(), i.rarity(),
-                        "t", "t", null, i.stats()));
+                dbItems.add(new ItemInfo(i.id(), i.name(), i.adjective(), i.description(), i.graphics(), i.price(),
+                        i.rarity(), "t", "t", i.stats()));
             }
             cacheDown = failCacheAfterInsert;
             return Uni.createFrom().voidItem();
@@ -81,8 +81,8 @@ class ItemEndpointsTest {
             dbUpdates.addAll(items);
             for (ItemInfo i : items) {
                 // as the contract says: only the rows the database has are written
-                dbItems.replaceAll(d -> d.id() != i.id() ? d : new ItemInfo(i.id(), i.name(), i.resolvedDescription(),
-                        i.graphics(), i.price(), i.rarity(), "t", "t", null, i.stats()));
+                dbItems.replaceAll(d -> d.id() != i.id() ? d : new ItemInfo(i.id(), i.name(), i.adjective(),
+                        i.description(), i.graphics(), i.price(), i.rarity(), "t", "t", i.stats()));
             }
             return Uni.createFrom().voidItem();
         }
@@ -276,8 +276,7 @@ class ItemEndpointsTest {
         }
         assertEquals(8, itemCache.get(PUB).items().size());
         assertEquals(Set.of(101, 102, 103, 104, 105), itemCache.get(PUB).pendingIds());
-        assertNull(itemCache.get(PUB).items().get(3).description());
-        assertNotNull(itemCache.get(PUB).items().get(3).descriptionId());
+        assertTrue(itemCache.get(PUB).items().get(3).description().startsWith("item.desc."));
         assertEquals(3, dbItems.size());
     }
 
@@ -668,6 +667,7 @@ class ItemEndpointsTest {
         assertEquals(12000 - 1000, syncedMoney);
         ItemInfo row = dbItems.stream().filter(i -> i.id() == 3).findFirst().orElseThrow();
         assertEquals(forged.name(), row.name());
+        assertEquals(forged.adjective(), row.adjective());
         assertEquals(forged.graphics(), row.graphics());
         assertEquals(forged.stats(), row.stats());
         assertEquals(3, dbItems.size(), "updated, not inserted");

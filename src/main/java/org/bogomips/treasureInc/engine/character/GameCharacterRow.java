@@ -33,6 +33,10 @@ public class GameCharacterRow extends PanacheEntityBase {
 
     public String name;
 
+    /** The English name; null when none. */
+    @Column(name = "name_en")
+    public String nameEn;
+
     /** D, C, B, A, S, SS or SSS. */
     public String rank;
 
@@ -66,6 +70,7 @@ public class GameCharacterRow extends PanacheEntityBase {
     void copy(Info info, Instant at) {
         num = info.num();
         name = info.name();
+        nameEn = info.nameEn();
         rank = info.rank().name();
         sprite = info.sprite();
         baseStats = info.stats();
@@ -83,6 +88,7 @@ public class GameCharacterRow extends PanacheEntityBase {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("num", num);
         m.put("name", name);
+        m.put("nameEn", nameEn);
         m.put("rank", rank);
         m.put("sprite", sprite);
         m.put("stats", baseStats == null ? Map.of() : baseStats);

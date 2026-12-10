@@ -72,8 +72,8 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `healthcheck` | — | `{name, status, data, checks: [{name, status}]}` (checks de readiness : base, Redis) |
 | `forceSync` | — | 200 `{startedAt, durationMs, syncedUsers, errors}` (administration, voir « Synchronisation forcée ») |
 | `sendGift` | `title`, `reward`, `players` (optionnel), `expiresInDays` (optionnel) | 200 `{batch, sent}` · 400 avec la raison (administration, voir « Boîte à cadeaux ») |
-| `getSettings` | — | 200 `{maintenance: {enabled, active, reason, start, end}, minClientVersion, updatedAt}` (administration, voir « Maintenance et version du client ») |
-| `setMaintenance` | `enabled`, `reason` (obligatoire pour activer), `start`, `end` (ISO-8601, optionnels) | 200 les réglages · 400 avec la raison (administration) |
+| `getSettings` | — | 200 `{maintenance: {enabled, active, reason, reasonEn, start, end}, minClientVersion, updatedAt}` (administration, voir « Maintenance et version du client ») |
+| `setMaintenance` | `enabled`, `reason` (obligatoire pour activer), `reasonEn` (anglais, facultatif), `start`, `end` (ISO-8601, optionnels) | 200 les réglages · 400 avec la raison (administration) |
 | `setMinClientVersion` | `version` (ex. `0.22`) | 200 les réglages · 400 (administration) |
 | `listPortals` | — | 200 `{portals, characters, rankRates, multi}` (administration, voir « Recrutement ») |
 | `savePortal` | `code`, `name`, `image`, `cost`, `currency`, `enabled`, `sortOrder`, `characters: [{num, rate}]` | 200 le portail · 400 avec la raison (administration) |
@@ -94,8 +94,17 @@ Pour ne pas solliciter la base à chaque génération, les ids sont réservés *
 
 Une synchronisation interrompue (panne entre l'insertion en base et la mise à jour de Redis) est simplement rejouée : les objets déjà écrits sont ignorés. Avant d'écrire, les ids concernés sont notés dans la liste Redis (`insertingIds`) : si le joueur en vend un entre-temps, sa ligne est aussi supprimée de la base.
 
+**Textes d'un objet : des clés, jamais du texte.** Le moteur ne stocke ni ne renvoie de français : `name` est la clé d'un
+nom (`noun.babiole`) ou d'un nom entier (`item.tutorial.map.name`), `adjective` celle de son adjectif (`adj.terne`,
+`adj.insignifiant.f` quand le nom est féminin et que l'adjectif a une forme féminine) ou `null`, `description` celle de
+sa description (`item.desc.common.3` : le 4ᵉ texte de la rareté). Ce sont des clés du `strings.csv` du client, qui compose
+le texte dans la langue de l'appareil (`L.ItemName`, `L.ItemDescription`). Les listes de `ItemCatalog` gardent le français
+du catalogue, dont `tools/i18n-names.js` du client tire les clés et le texte français de `strings.csv` : y ajouter à la fin
+seulement, l'indice d'une description est stocké. Un mot ajouté demande son anglais dans cet outil (`--check` échoue sinon).
+Colonnes `items.name`, `items.adjective`, `items.description` ; bases existantes : `update_015_item_text_keys.sql`.
+
 Un objet **modifié** dans Redis (forgé, voir « Forge ») est noté dans `modifiedIds` : après les insertions, la
-synchronisation réécrit sa ligne en base (nom, description, sprite, prix, rareté, `stats` : `Repository.updateAll`). Un
+synchronisation réécrit sa ligne en base (nom, adjectif, description, sprite, prix, rareté, `stats` : `Repository.updateAll`). Un
 objet encore en attente d'insertion est inséré tel qu'il est devenu, et la mise à jour qui suit ne change rien. Un id ne
 quitte `modifiedIds` que si l'objet n'a pas encore changé pendant l'écriture ; un objet vendu en sort aussitôt. Tant que
 la liste a des insertions ou des modifications en attente, elle est gardée dans Redis sans expiration.

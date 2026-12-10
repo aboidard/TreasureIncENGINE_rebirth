@@ -1,16 +1,20 @@
 package org.bogomips.treasureInc.engine.item;
 
+import java.text.Normalizer;
 import java.time.Instant;
 import org.bogomips.treasureInc.engine.item.Equipment.Kind;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.random.RandomGenerator;
 
 /**
  * Creates random items from the item text catalogues and the rarity table.
- * A generated item keeps its description as an id: its index in the rarity's list, as stored in Redis,
- * so only ever append to those lists.
+ * An item keeps no text: its name is the key of a noun and of an adjective, its description the key of its
+ * index in the rarity's list ("item.desc.common.3"), all keys of the client's strings.csv (see {@link ItemInfo}).
+ * The lists hold the French of the catalogue, from which the client's tools write strings.csv: only ever append
+ * to them, an index is stored.
  */
 class ItemCatalog {
 
@@ -246,13 +250,15 @@ class ItemCatalog {
         if (equipmentKinds.isEmpty() || random.nextDouble() * 100 >= equipableChance) {
             // the sprites after those of the sheet are skins of equipment
             int sprite = random.nextInt(Math.min(graphicsCount, Equipment.SHEET_SPRITES));
-            return new ItemInfo(id, itemName(nouns(rarity), rarity, random), null, sprite, price,
-                    rarity.value(), now, now, randomDescriptionId(rarity, random));
+            String[] name = itemName(nouns(rarity), rarity, random);
+            return new ItemInfo(id, name[0], name[1], randomDescription(rarity, random), sprite, price,
+                    rarity.value(), now, now, null);
         }
         Kind kind = equipmentKinds.get(random.nextInt(equipmentKinds.size()));
         List<Integer> sprites = equipmentSprites.get(kind);
-        return new ItemInfo(id, itemName(kind.nouns, rarity, random), null, sprites.get(random.nextInt(sprites.size())),
-                price, rarity.value(), now, now, randomDescriptionId(rarity, random),
+        String[] name = itemName(kind.nouns, rarity, random);
+        return new ItemInfo(id, name[0], name[1], randomDescription(rarity, random),
+                sprites.get(random.nextInt(sprites.size())), price, rarity.value(), now, now,
                 Equipment.randomStats(kind, rarity, random));
     }
 
@@ -271,12 +277,12 @@ class ItemCatalog {
         }
         Rarity rarity = Rarity.fromValue(item.rarity());
         Kind kind = forgeable.kind();
-        String name = kind.graphics.contains(item.graphics())
+        String[] name = kind.graphics.contains(item.graphics())
                 ? itemName(forgeable.nouns(), rarity, random)
-                : item.name();
-        return new ItemInfo(item.id(), name, item.description(),
+                : new String[] {item.name(), item.adjective()};
+        return new ItemInfo(item.id(), name[0], name[1], item.description(),
                 item.graphics(), item.price(), item.rarity(), item.createdAt(), Instant.now().toString(),
-                item.descriptionId(), Equipment.randomStats(kind, rarity, random));
+                Equipment.randomStats(kind, rarity, random));
     }
 
     /** Whether the forge can make an equipment of this item: its icon shows one, and it is not one already. */
@@ -284,14 +290,23 @@ class ItemCatalog {
         return !item.equipable() && Equipment.forgeable(item.graphics()) != null;
     }
 
-    /** Text for a stored description id; null if the id is unknown. */
-    public static String description(Rarity rarity, Integer id) {
-        List<String> list = descriptions(rarity);
-        return id == null || id < 0 || id >= list.size() ? null : list.get(id);
+    /**
+     * The key of strings.csv of a word of the catalogue: the prefix and the word without accents, in lower case, its
+     * other characters made underscores ("porte-bonheur" is "noun.porte_bonheur"). The client's
+     * tools/i18n-names.js writes the keys of strings.csv the same way.
+     */
+    static String key(String prefix, String word) {
+        String slug = Normalizer.normalize(word, Normalizer.Form.NFD).replaceAll("[\\u0300-\\u036f]", "")
+                .toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+        return prefix + slug;
     }
 
-    /** @param nouns "noun,gender" entries; the adjective comes from the rarity and agrees with the noun */
-    private static String itemName(List<String> nouns, Rarity rarity, RandomGenerator random) {
+    /**
+     * @param nouns "noun,gender" entries; the adjective comes from the rarity and agrees with the noun
+     * @return the keys of the noun and of the adjective, which has the suffix ".f" for a feminine noun when the
+     *         adjective has a feminine form
+     */
+    private static String[] itemName(List<String> nouns, Rarity rarity, RandomGenerator random) {
         List<String> adjectives = switch (rarity) {
             case UNCOMMON -> UNCOMMON_ADJECTIVE;
             case RARE -> RARE_ADJECTIVE;
@@ -301,16 +316,17 @@ class ItemCatalog {
         };
         String[] adj = pick(adjectives, random).split(",");
         String[] item = pick(nouns, random).split(",");
-        return item[0] + " " + agree(adj, FEMININE.equals(item[1]));
+        boolean feminine = adj.length > 1 && !adj[1].equals(adj[0]) && FEMININE.equals(item[1]);
+        return new String[] {key("noun.", item[0]), key("adj.", adj[0]) + (feminine ? ".f" : "")};
     }
 
     private static List<String> nouns(Rarity rarity) {
         return rarity == Rarity.COMMON || rarity == Rarity.UNCOMMON ? COMMON_ITEM : RARE_ITEM;
     }
 
-    /** Random description id, valid for {@link #description(Rarity, Integer)} with the same rarity. */
-    private static int randomDescriptionId(Rarity rarity, RandomGenerator random) {
-        return random.nextInt(descriptions(rarity).size());
+    /** The key of a random description of the rarity: "item.desc.common.3" for the fourth of the common ones. */
+    private static String randomDescription(Rarity rarity, RandomGenerator random) {
+        return "item.desc." + rarity.value() + "." + random.nextInt(descriptions(rarity).size());
     }
 
     private static List<String> descriptions(Rarity rarity) {
@@ -321,10 +337,6 @@ class ItemCatalog {
             case LEGENDARY -> LEGENDARY_DESCRIPTION;
             default -> COMMON_DESCRIPTION;
         };
-    }
-
-    private static String agree(String[] adjective, boolean feminine) {
-        return adjective.length > 1 && feminine ? adjective[1] : adjective[0];
     }
 
     private static String pick(List<String> list, RandomGenerator random) {

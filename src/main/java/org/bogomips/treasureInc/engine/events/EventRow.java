@@ -22,6 +22,12 @@ public class EventRow extends PanacheEntityBase {
 
     public String description;
 
+    @Column(name = "name_en")
+    public String nameEn;
+
+    @Column(name = "description_en")
+    public String descriptionEn;
+
     public String image;
 
     public Integer level;
@@ -60,6 +66,8 @@ public class EventRow extends PanacheEntityBase {
         code = e.code();
         name = e.name();
         description = e.description();
+        nameEn = e.nameEn();
+        descriptionEn = e.descriptionEn();
         image = e.image();
         level = e.level();
         biome = e.biome();
@@ -79,7 +87,8 @@ public class EventRow extends PanacheEntityBase {
         return new GameEvent(code, name, description, image, or(level, 1),
                 GameEvent.biomeOrDefault(biome), or(floors, GameEvent.MAX_FLOORS),
                 or(rewardGems, 0), or(rewardMoney, 0), or(rewardItems, 0), or(maxPerDay, 0), instant(startAt),
-                instant(endAt), Boolean.TRUE.equals(enabled), or(sortOrder, 0), instant(updatedAt));
+                instant(endAt), Boolean.TRUE.equals(enabled), or(sortOrder, 0), instant(updatedAt),
+                nameEn, descriptionEn);
     }
 
     private static int or(Integer value, int fallback) {

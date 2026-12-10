@@ -78,6 +78,7 @@ class SettingsEndpointsTest {
         assertEquals("Mise à jour", out.at("/payload/maintenance/reason").asText());
         assertEquals("2026-11-22T12:00:00Z", out.at("/payload/maintenance/end").asText());
         assertTrue(out.at("/payload/maintenance/start").isNull());
+        assertTrue(out.at("/payload/maintenance/reasonEn").isNull());
         assertEquals(stored, mirrored);
         assertNotNull(service.activeMaintenance());
         assertEquals(7200, service.activeMaintenance().secondsLeft(NOW));
@@ -85,6 +86,17 @@ class SettingsEndpointsTest {
         call(endpoints.setMaintenance(), "{\"enabled\":false}");
         assertNull(service.activeMaintenance());
         assertFalse(mirrored.maintenance().enabled());
+    }
+
+    @Test
+    void theEnglishReasonIsStoredAndMirrored() throws Exception {
+        JsonNode out = call(endpoints.setMaintenance(),
+                "{\"enabled\":true,\"reason\":\"Mise à jour\",\"reasonEn\":\" Update \"}");
+        assertEquals(200, out.get("status").asInt());
+        assertEquals("Update", out.at("/payload/maintenance/reasonEn").asText());
+        assertEquals("Update", stored.maintenance().reasonEn());
+        assertEquals(stored, mirrored);
+        assertEquals("Update", Settings.fromJson(new ObjectMapper().valueToTree(stored.toMap(NOW))).maintenance().reasonEn());
     }
 
     @Test
@@ -104,7 +116,9 @@ class SettingsEndpointsTest {
         for (String params : new String[]{"{}", "{\"enabled\":\"yes\"}", "{\"enabled\":true}",
                 "{\"enabled\":true,\"reason\":\"   \"}", "{\"enabled\":true,\"reason\":\"x\",\"start\":\"demain\"}",
                 "{\"enabled\":true,\"reason\":\"x\",\"start\":\"2026-11-22T12:00:00Z\",\"end\":\"2026-11-22T11:00:00Z\"}",
-                "{\"enabled\":true,\"reason\":\"" + "x".repeat(Settings.MAX_REASON + 1) + "\"}"}) {
+                "{\"enabled\":true,\"reason\":\"" + "x".repeat(Settings.MAX_REASON + 1) + "\"}",
+                "{\"enabled\":true,\"reason\":\"x\",\"reasonEn\":3}",
+                "{\"enabled\":true,\"reason\":\"x\",\"reasonEn\":\"" + "x".repeat(Settings.MAX_REASON + 1) + "\"}"}) {
             assertEquals(400, call(endpoints.setMaintenance(), params).get("status").asInt(), params);
         }
         assertEquals(Settings.DEFAULT, stored);

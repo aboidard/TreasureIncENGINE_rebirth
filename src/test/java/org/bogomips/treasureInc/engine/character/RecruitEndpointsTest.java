@@ -52,7 +52,7 @@ class RecruitEndpointsTest {
     private final Map<String, CachedSession> sessions = new HashMap<>();
     private final Map<String, ItemList> itemLists = new HashMap<>();
     private final List<ItemInfo> dbItems = List.of(
-            new ItemInfo(10, "épée terne", "d", 91, 100, "common", "t", "t", null, Map.of("slot", 3, "for", 4)));
+            new ItemInfo(10, "épée terne", "d", 91, 100, "common", "t", "t", Map.of("slot", 3, "for", 4)));
 
     private final UserService.Repository userRepo = new UserService.Repository() {
         public Uni<UserInfo> login(String pub, String priv) {
