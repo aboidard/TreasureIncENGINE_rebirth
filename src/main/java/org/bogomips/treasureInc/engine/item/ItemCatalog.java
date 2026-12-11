@@ -8,13 +8,15 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.random.RandomGenerator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Creates random items from the item text catalogues and the rarity table.
  * An item keeps no text: its name is the key of a noun and of an adjective, its description the key of its
  * index in the rarity's list ("item.desc.common.3"), all keys of the client's strings.csv (see {@link ItemInfo}).
  * The lists hold the French of the catalogue, from which the client's tools write strings.csv: only ever append
- * to them, an index is stored.
+ * to them, an index is stored. The database keeps only this index (see {@link #storedDescription}).
  */
 class ItemCatalog {
 
@@ -349,6 +351,37 @@ class ItemCatalog {
 
     private static List<String> nouns(Rarity rarity) {
         return rarity == Rarity.COMMON || rarity == Rarity.UNCOMMON ? COMMON_ITEM : RARE_ITEM;
+    }
+
+    private static final Pattern DESCRIPTION_KEY = Pattern.compile("item\\.desc\\.([a-z]+)\\.([0-9]{1,9})");
+
+    private static final Pattern DESCRIPTION_INDEX = Pattern.compile("[0-9]{1,9}");
+
+    /**
+     * What the database keeps of a description: the index alone ("3") for the key of a description of the item's own
+     * rarity ("item.desc.common.3" on a common item, whatever the case of the stored rarity), since the rarity has its
+     * column. Anything else is kept whole: a tutorial key, or a key of another rarity than the item's, which the
+     * index alone could not give back.
+     */
+    static String storedDescription(String key, String rarity) {
+        if (key == null) {
+            return null;
+        }
+        Matcher m = DESCRIPTION_KEY.matcher(key);
+        return m.matches() && m.group(1).equalsIgnoreCase(rarity) ? m.group(2) : key;
+    }
+
+    /**
+     * The key of a description read from the database: "3" on a "Common" item is "item.desc.common.3". A value that is
+     * not an index is returned as it is (a whole key: written before update_020, or left whole by it). An index past
+     * the end of the rarity's list, which only a rarity changed by hand can give, wraps around.
+     */
+    static String descriptionKey(String stored, String rarity) {
+        if (stored == null || !DESCRIPTION_INDEX.matcher(stored).matches()) {
+            return stored;
+        }
+        Rarity r = Rarity.fromValue(rarity);
+        return "item.desc." + r.value() + "." + Integer.parseInt(stored) % descriptions(r).size();
     }
 
     /** The key of a random description of the rarity: "item.desc.common.3" for the fourth of the common ones. */

@@ -103,6 +103,11 @@ du catalogue, dont `tools/i18n-names.js` du client tire les clés et le texte fr
 seulement, l'indice d'une description est stocké. Un mot ajouté demande son anglais dans cet outil (`--check` échoue sinon).
 Colonnes `items.name`, `items.adjective`, `items.description` ; bases existantes : `update_015_item_text_keys.sql`.
 
+En base, `items.description` ne garde que l'indice (`3`) : le moteur recompose `item.desc.<rareté en minuscules>.3` à la
+lecture. Une clé qui ne suit pas ce modèle (tutoriel, ou rareté différente de celle de l'objet) est gardée entière.
+Changer la rareté d'un objet à la main en base lui donne donc la description de même indice dans la nouvelle rareté
+(modulo la taille de sa liste). Bases existantes : `update_020_item_description_index.sql`, après le déploiement du moteur.
+
 Un objet **modifié** dans Redis (forgé, voir « Forge ») est noté dans `modifiedIds` : après les insertions, la
 synchronisation réécrit sa ligne en base (nom, adjectif, description, sprite, prix, rareté, `stats` : `Repository.updateAll`). Un
 objet encore en attente d'insertion est inséré tel qu'il est devenu, et la mise à jour qui suit ne change rien. Un id ne

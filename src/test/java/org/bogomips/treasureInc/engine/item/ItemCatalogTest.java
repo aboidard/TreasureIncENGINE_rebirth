@@ -76,6 +76,42 @@ class ItemCatalogTest {
     }
 
     @Test
+    void theDatabaseKeepsOnlyTheIndexOfADescription() {
+        assertEquals("3", ItemCatalog.storedDescription("item.desc.common.3", "common"));
+        assertEquals("3", ItemCatalog.storedDescription("item.desc.common.3", "Common"));
+        assertEquals("item.desc.common.3", ItemCatalog.descriptionKey("3", "Common"));
+        assertEquals("item.desc.legendary.10", ItemCatalog.descriptionKey("10", "legendary"));
+        ItemCatalog catalog = new ItemCatalog(new Random(11), 200, 50);
+        for (int id = 0; id < 2000; id++) {
+            ItemInfo item = catalog.generate(id);
+            String stored = ItemCatalog.storedDescription(item.description(), item.rarity());
+            assertTrue(stored.matches("\\d+"), stored);
+            assertEquals(item.description(), ItemCatalog.descriptionKey(stored, item.rarity()));
+        }
+    }
+
+    @Test
+    void aDescriptionThatTheIndexCannotGiveBackIsKeptWhole() {
+        assertEquals("item.tutorial.map.desc", ItemCatalog.storedDescription("item.tutorial.map.desc", "common"));
+        assertEquals("item.desc.rare.3", ItemCatalog.storedDescription("item.desc.rare.3", "common"));
+        assertEquals("item.desc.common.3", ItemCatalog.storedDescription("item.desc.common.3", null));
+        assertNull(ItemCatalog.storedDescription(null, "common"));
+    }
+
+    @Test
+    void aWholeKeyStillInTheDatabaseIsReadAsItIs() {
+        assertEquals("item.desc.common.3", ItemCatalog.descriptionKey("item.desc.common.3", "Common"));
+        assertEquals("item.tutorial.map.desc", ItemCatalog.descriptionKey("item.tutorial.map.desc", "common"));
+        assertNull(ItemCatalog.descriptionKey(null, "common"));
+    }
+
+    @Test
+    void anIndexPastTheListOfTheRarityWrapsAround() {
+        // 8 uncommon descriptions: a common item turned uncommon by hand
+        assertEquals("item.desc.uncommon.3", ItemCatalog.descriptionKey("51", "uncommon"));
+    }
+
+    @Test
     void theItemsOfTheTutorialHaveTheirKeys() {
         Tutorial.chests("now").stream().flatMap(java.util.List::stream).forEach(item -> {
             assertTrue(item.name().matches("item\\.tutorial\\.\\w+\\.name"), item.name());

@@ -20,7 +20,8 @@ INSERT INTO item_description_counts VALUES
 -- what will change, by rarity (a rarity missing from the counts is not changed: see the last query)
 SELECT i.rarity, count(*) AS to_change
   FROM public.items i
- WHERE i.description IS NULL OR (i.description NOT LIKE 'item.desc.%' AND i.description NOT LIKE 'item.tutorial.%')
+ WHERE i.description IS NULL
+    OR (i.description !~ '^[0-9]+$' AND i.description NOT LIKE 'item.desc.%' AND i.description NOT LIKE 'item.tutorial.%')
  GROUP BY i.rarity ORDER BY i.rarity;
 
 WITH changed AS (
@@ -29,7 +30,8 @@ WITH changed AS (
       FROM item_description_counts c
      WHERE lower(i.rarity) = c.rarity  -- some old rows are capitalized ("Common")
        AND (i.description IS NULL
-            OR (i.description NOT LIKE 'item.desc.%' AND i.description NOT LIKE 'item.tutorial.%'))
+            OR (i.description !~ '^[0-9]+$'  -- an index alone, as update_020 leaves it
+                AND i.description NOT LIKE 'item.desc.%' AND i.description NOT LIKE 'item.tutorial.%'))
     RETURNING i.rarity
 )
 SELECT rarity, count(*) AS changed FROM changed GROUP BY rarity ORDER BY rarity;
@@ -37,7 +39,8 @@ SELECT rarity, count(*) AS changed FROM changed GROUP BY rarity ORDER BY rarity;
 -- what is left without a key: an item whose rarity is none of the five (the engine reads it as common)
 SELECT rarity, count(*) AS left_without_key
   FROM public.items
- WHERE description IS NULL OR (description NOT LIKE 'item.desc.%' AND description NOT LIKE 'item.tutorial.%')
+ WHERE description IS NULL
+    OR (description !~ '^[0-9]+$' AND description NOT LIKE 'item.desc.%' AND description NOT LIKE 'item.tutorial.%')
  GROUP BY rarity;
 
 COMMIT;
