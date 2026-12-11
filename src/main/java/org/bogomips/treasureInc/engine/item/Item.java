@@ -21,8 +21,16 @@ public class Item extends PanacheEntityBase {
     @Id
     public Integer id;
 
+    /** Key of the noun, or of the whole name, in the client's strings.csv (see {@link ItemInfo}). */
     public String name;
 
+    /** Key of the adjective, null when the name has none. */
+    public String adjective;
+
+    /**
+     * The description: the index of a description of the item's rarity ("3"), or a whole key of the client's
+     * strings.csv (a tutorial item). {@link #toInfo} gives the key (see ItemCatalog#descriptionKey).
+     */
     public String description;
 
     public Integer graphics;
@@ -45,7 +53,7 @@ public class Item extends PanacheEntityBase {
     public Map<String, Object> stats;
 
     public ItemInfo toInfo() {
-        return new ItemInfo(id, name, description, graphics, price, rarity, iso(createdAt), iso(updatedAt), null, stats);
+        return new ItemInfo(id, name, adjective, ItemCatalog.descriptionKey(description, rarity), graphics, price, rarity, iso(createdAt), iso(updatedAt), stats);
     }
 
     private static String iso(LocalDateTime t) {

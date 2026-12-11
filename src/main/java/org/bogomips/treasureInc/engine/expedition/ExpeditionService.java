@@ -349,7 +349,8 @@ class ExpeditionService {
     /** The items the user receives from the expedition's chest, with their ids. */
     private Uni<List<ItemInfo>> chestItems(String publicKey, String privateKey, Expedition expedition) {
         if (expedition.loot() != null) {
-            return items.storeLocked(publicKey, privateKey, expedition.loot());
+            // an expedition sent by an older engine holds items with texts instead of keys
+            return items.storeLocked(publicKey, privateKey, items.withKeys(Tutorial.upToDate(expedition.loot())));
         }
         int found = expedition.itemsFound();
         // a character that comes back with nothing has no chest for its luck charms to fill

@@ -29,10 +29,20 @@ import java.util.regex.Pattern;
  * @param enabled     closed whatever the dates when false
  * @param sortOrder   the events are listed by increasing sortOrder
  * @param updatedAt   the last change; null when never changed
+ * @param nameEn      the English name; null when none
+ * @param descriptionEn the English description; null when none
  */
 public record GameEvent(String code, String name, String description, String image, int level, String biome, int floors,
                         int rewardGems, int rewardMoney, int rewardItems, int maxPerDay, Instant start, Instant end,
-                        boolean enabled, int sortOrder, Instant updatedAt) {
+                        boolean enabled, int sortOrder, Instant updatedAt, String nameEn, String descriptionEn) {
+
+    /** An event without English texts. */
+    public GameEvent(String code, String name, String description, String image, int level, String biome, int floors,
+                     int rewardGems, int rewardMoney, int rewardItems, int maxPerDay, Instant start, Instant end,
+                     boolean enabled, int sortOrder, Instant updatedAt) {
+        this(code, name, description, image, level, biome, floors, rewardGems, rewardMoney, rewardItems, maxPerDay,
+                start, end, enabled, sortOrder, updatedAt, null, null);
+    }
 
     public static final Pattern CODE = Pattern.compile("[a-z0-9_-]{1,40}");
     public static final int MAX_LEVEL = 3;
@@ -69,7 +79,7 @@ public record GameEvent(String code, String name, String description, String ima
 
     public GameEvent withUpdatedAt(Instant at) {
         return new GameEvent(code, name, description, image, level, biome, floors, rewardGems, rewardMoney, rewardItems,
-                maxPerDay, start, end, enabled, sortOrder, at);
+                maxPerDay, start, end, enabled, sortOrder, at, nameEn, descriptionEn);
     }
 
     /** Everything about the event: the JSON mirrored in Redis and what Maestro reads. */
@@ -78,6 +88,8 @@ public record GameEvent(String code, String name, String description, String ima
         m.put("code", code);
         m.put("name", name);
         m.put("description", description);
+        m.put("nameEn", nameEn);
+        m.put("descriptionEn", descriptionEn);
         m.put("image", image);
         m.put("level", level);
         m.put("biome", biome);
@@ -106,6 +118,8 @@ public record GameEvent(String code, String name, String description, String ima
         m.put("rewards", rewards());
         m.put("maxPerDay", maxPerDay);
         m.put("runsToday", runsToday);
+        m.put("nameEn", nameEn);
+        m.put("descriptionEn", descriptionEn);
         // null when there is no limit
         m.put("remainingToday", maxPerDay == 0 ? null : Math.max(0, maxPerDay - runsToday));
         m.put("end", iso(end));
@@ -133,7 +147,7 @@ public record GameEvent(String code, String name, String description, String ima
                 rewards.path("gems").asInt(0), rewards.path("money").asInt(0), rewards.path("items").asInt(0),
                 node.path("maxPerDay").asInt(0), instantOrNull(node, "start"), instantOrNull(node, "end"),
                 node.path("enabled").asBoolean(false), node.path("sortOrder").asInt(0),
-                instantOrNull(node, "updatedAt"));
+                instantOrNull(node, "updatedAt"), textOrNull(node, "nameEn"), textOrNull(node, "descriptionEn"));
     }
 
     /**
@@ -153,6 +167,8 @@ public record GameEvent(String code, String name, String description, String ima
         String name = text(node, "name", MAX_NAME, true);
         String description = text(node, "description", MAX_DESCRIPTION, false);
         String image = text(node, "image", MAX_IMAGE, false);
+        String nameEn = text(node, "nameEn", MAX_NAME, false);
+        String descriptionEn = text(node, "descriptionEn", MAX_DESCRIPTION, false);
         int level = integer(node, "level", 1, MAX_LEVEL, null);
         int floors = integer(node, "floors", 1, MAX_FLOORS, null);
         String biome = text(node, "biome", 20, false);
@@ -178,7 +194,7 @@ public record GameEvent(String code, String name, String description, String ima
         }
         int sortOrder = integer(node, "sortOrder", Integer.MIN_VALUE, Integer.MAX_VALUE, 0);
         return new GameEvent(code, name, description, image, level, biomeOrDefault(biome), floors, gems, money, items, maxPerDay, start, end,
-                enabled == null || enabled.isNull() || enabled.asBoolean(), sortOrder, null);
+                enabled == null || enabled.isNull() || enabled.asBoolean(), sortOrder, null, nameEn, descriptionEn);
     }
 
     private static String text(JsonNode node, String field, int max, boolean required) {

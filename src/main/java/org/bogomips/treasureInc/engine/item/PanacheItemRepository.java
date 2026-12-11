@@ -47,7 +47,8 @@ class PanacheItemRepository implements ItemService.Repository {
             Item e = new Item();
             e.id = i.id();
             e.name = i.name();
-            e.description = i.resolvedDescription();
+            e.adjective = i.adjective();
+            e.description = ItemCatalog.storedDescription(i.description(), i.rarity());
             e.graphics = i.graphics();
             e.price = i.price();
             e.rarity = i.rarity();
@@ -82,7 +83,8 @@ class PanacheItemRepository implements ItemService.Repository {
                 .invoke(rows -> rows.forEach(row -> {
                     ItemInfo item = byId.get(row.id);
                     row.name = item.name();
-                    row.description = item.resolvedDescription();
+                    row.adjective = item.adjective();
+                    row.description = ItemCatalog.storedDescription(item.description(), item.rarity());
                     row.graphics = item.graphics();
                     row.price = item.price();
                     row.rarity = item.rarity();

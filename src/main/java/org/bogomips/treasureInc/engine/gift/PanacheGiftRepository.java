@@ -57,18 +57,23 @@ class PanacheGiftRepository implements GiftService.Repository {
      * null are written as literals.
      */
     @Override
-    public Uni<Integer> send(Target target, String title, Reward reward, Duration expiresIn, String batch, Instant now) {
+    public Uni<Integer> send(Target target, String title, String titleEn, Reward reward, Duration expiresIn, String batch, Instant now) {
         LocalDateTime at = utc(now);
         Map<String, Object> params = new LinkedHashMap<>();
         StringBuilder sql = new StringBuilder("INSERT INTO public.gifts")
-                .append(" (user_id, title, money, gems, items, rarity, batch, createdat, expiresat)")
-                .append(" SELECT u.id, CAST(:title AS varchar), CAST(:money AS integer), CAST(:gems AS integer),")
+                .append(" (user_id, title, title_en, money, gems, items, rarity, batch, createdat, expiresat)")
+                .append(" SELECT u.id, CAST(:title AS varchar), ")
+                .append(titleEn == null ? "NULL" : "CAST(:titleEn AS varchar)")
+                .append(", CAST(:money AS integer), CAST(:gems AS integer),")
                 .append(" CAST(:items AS integer), ")
                 .append(reward.rarity() == null ? "NULL" : "CAST(:rarity AS varchar)")
                 .append(", CAST(:batch AS varchar), CAST(:now AS timestamp), ")
                 .append(expiresIn == null ? "NULL" : "CAST(:expiresAt AS timestamp)")
                 .append(" FROM public.users u WHERE true");
         params.put("title", title);
+        if (titleEn != null) {
+            params.put("titleEn", titleEn);
+        }
         params.put("money", reward.money());
         params.put("gems", reward.gems());
         params.put("items", reward.items());

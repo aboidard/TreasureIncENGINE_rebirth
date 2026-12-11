@@ -641,10 +641,10 @@ class ExpeditionEndpointsTest {
     /** Character 1 wears two luck charms and a ring without the skill. */
     private void wearLuckCharms() {
         itemLists.put(PUB, new ItemList(true, List.of(
-                new ItemInfo(1, "anneau rare", "d", 0, 10, "rare", "t", "t", null, Map.of("slot", 7, "luk", 9, "spe1", "luck_charm")),
-                new ItemInfo(2, "amulette rare", "d", 7, 10, "rare", "t", "t", null,
+                new ItemInfo(1, "anneau rare", "d", 0, 10, "rare", "t", "t", Map.of("slot", 7, "luk", 9, "spe1", "luck_charm")),
+                new ItemInfo(2, "amulette rare", "d", 7, 10, "rare", "t", "t",
                         Map.of("slot", 8, "luk", 9, "spe1", "breakable", "spe2", "luck_charm")),
-                new ItemInfo(3, "talisman rare", "d", 39, 10, "rare", "t", "t", null, Map.of("slot", 9, "luk", 9)))));
+                new ItemInfo(3, "talisman rare", "d", 39, 10, "rare", "t", "t", Map.of("slot", 9, "luk", 9)))));
         assertEquals(CharacterService.Status.OK, characters.equip(PUB, PRIV, 1, 7, 1).await().indefinitely().status());
         assertEquals(CharacterService.Status.OK, characters.equip(PUB, PRIV, 1, 8, 2).await().indefinitely().status());
         assertEquals(CharacterService.Status.OK, characters.equip(PUB, PRIV, 1, 9, 3).await().indefinitely().status());
@@ -901,9 +901,9 @@ class ExpeditionEndpointsTest {
     @Test
     void theEquipmentOfTheCharacterFightsWithIt() throws Exception {
         itemLists.put(PUB, new ItemList(true, List.of(
-                new ItemInfo(1, "épée épique", "d", 91, 10, "epic", "t", "t", null,
+                new ItemInfo(1, "épée épique", "d", 91, 10, "epic", "t", "t",
                         Map.of("slot", 3, "for", 30, "spe1", "ambush")),
-                new ItemInfo(2, "armure épique", "d", 126, 10, "epic", "t", "t", null,
+                new ItemInfo(2, "armure épique", "d", 126, 10, "epic", "t", "t",
                         Map.of("slot", 2, "con", 30, "spe1", "tough")))));
         assertEquals(CharacterService.Status.OK, characters.equip(PUB, PRIV, 1, 3, 1).await().indefinitely().status());
         assertEquals(CharacterService.Status.OK, characters.equip(PUB, PRIV, 1, 2, 2).await().indefinitely().status());
@@ -1117,6 +1117,23 @@ class ExpeditionEndpointsTest {
         assertEquals(Tutorial.chests("t").stream().flatMap(List::stream).map(ItemInfo::name).toList(), names);
         assertTrue(chest.at("/payload/items/2/stats/slot").isInt(), "the machete is an equipment");
         assertTrue(chest.at("/payload/items/0/id").asInt() > 0, "the items get their ids");
+    }
+
+    @Test
+    void theChestOfATutorialSentByAnOlderEngineGivesTheItemsWithTheirKeys() throws Exception {
+        tutorialSteps.steps.put(1, Tutorial.EXPEDITION);
+        String id = startTutorial().at("/payload/expeditionId").asText();
+        // as an older engine stored it: texts instead of keys
+        Expedition sent = stored.get(id);
+        stored.put(id, sent.withLoot(sent.loot().stream().map(i -> new ItemInfo(0, "un texte", "un autre texte",
+                i.graphics(), i.price(), i.rarity(), i.createdAt(), i.updatedAt(), i.stats())).toList()));
+
+        JsonNode chest = open(id);
+
+        assertEquals(200, chest.get("status").asInt());
+        List<String> names = new ArrayList<>();
+        chest.at("/payload/items").forEach(item -> names.add(item.get("name").asText()));
+        assertEquals(Tutorial.chests("t").stream().flatMap(List::stream).map(ItemInfo::name).toList(), names);
     }
 
     @Test

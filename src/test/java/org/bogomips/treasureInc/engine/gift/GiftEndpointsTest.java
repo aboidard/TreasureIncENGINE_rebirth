@@ -88,7 +88,7 @@ class GiftEndpointsTest {
             return Uni.createFrom().item(new ClaimOutcome(ClaimOutcome.Status.NOT_FOUND, null));
         }
 
-        public Uni<Integer> send(Target target, String title, Reward reward, Duration expiresIn, String batch,
+        public Uni<Integer> send(Target target, String title, String titleEn, Reward reward, Duration expiresIn, String batch,
                                  Instant now) {
             lastSent = new Sent(target, title, reward, expiresIn, batch);
             return Uni.createFrom().item(42);

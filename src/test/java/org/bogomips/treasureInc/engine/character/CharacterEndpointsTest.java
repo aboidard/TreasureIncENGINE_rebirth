@@ -46,10 +46,10 @@ class CharacterEndpointsTest {
     private final Map<Integer, CharacterService.Busy> busy = new HashMap<>();
     private final List<Integer> soldInDatabase = new ArrayList<>();
     private final List<ItemInfo> dbItems = List.of(
-            new ItemInfo(SWORD, "épée terne", "d", 91, 100, "common", "t", "t", null, Map.of("slot", 3, "for", 4)),
-            new ItemInfo(BETTER_SWORD, "lame rare", "d", 92, 900, "rare", "t", "t", null,
+            new ItemInfo(SWORD, "épée terne", "d", 91, 100, "common", "t", "t", Map.of("slot", 3, "for", 4)),
+            new ItemInfo(BETTER_SWORD, "lame rare", "d", 92, 900, "rare", "t", "t",
                     Map.of("slot", 3, "for", 12, "spe1", "luck_charm")),
-            new ItemInfo(SHIELD, "bouclier terne", "d", 148, 120, "common", "t", "t", null, Map.of("slot", 4, "con", 2)),
+            new ItemInfo(SHIELD, "bouclier terne", "d", 148, 120, "common", "t", "t", Map.of("slot", 4, "con", 2)),
             new ItemInfo(TRINKET, "babiole terne", "d", 60, 50, "common", "t", "t"));
 
     private final UserService.Repository userRepo = new UserService.Repository() {

@@ -22,6 +22,9 @@ public class PortalRow extends PanacheEntityBase {
 
     public String name;
 
+    @Column(name = "name_en")
+    public String nameEn;
+
     public String image;
 
     public Integer cost;
@@ -41,6 +44,7 @@ public class PortalRow extends PanacheEntityBase {
     void copy(Portal p) {
         code = p.code();
         name = p.name();
+        nameEn = p.nameEn();
         image = p.image();
         cost = p.cost();
         currency = Portal.currencyName(p.currency());
@@ -58,6 +62,6 @@ public class PortalRow extends PanacheEntityBase {
                 .toList();
         Instant at = updatedAt == null ? null : updatedAt.toInstant(ZoneOffset.UTC);
         return new Portal(code, name, image, cost == null ? 0 : cost, c == null ? Currency.GEMS : c,
-                Boolean.TRUE.equals(enabled), sortOrder == null ? 0 : sortOrder, entries, at);
+                Boolean.TRUE.equals(enabled), sortOrder == null ? 0 : sortOrder, entries, at, nameEn);
     }
 }

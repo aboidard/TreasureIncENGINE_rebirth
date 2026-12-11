@@ -137,6 +137,11 @@ public class ItemService {
         return rolled;
     }
 
+    /** These items with keys for texts, those drawn by an older engine included (see ItemCatalog#withKeys). */
+    public List<ItemInfo> withKeys(List<ItemInfo> rolled) {
+        return rolled.stream().map(catalog::withKeys).toList();
+    }
+
     /** Gives the user items drawn by {@link #roll}, each with a new id, like {@link #generateLocked}. */
     public Uni<List<ItemInfo>> storeLocked(String publicKey, String privateKey, List<ItemInfo> rolled) {
         return generateLocked(publicKey, privateKey, rolled.size(), (index, id) -> rolled.get(index).withId(id));

@@ -27,11 +27,17 @@ public record Settings(Maintenance maintenance, String minClientVersion, Instant
      * The maintenance switch. While {@code enabled}, the requests of the game are refused from {@code start} (now
      * when null) until {@code end} (until it is switched off when null): {@link #active}.
      *
-     * @param reason what the players read
+     * @param reason   what the players read
+     * @param reasonEn the same in English; null when none (the client then shows the French reason)
      */
-    public record Maintenance(boolean enabled, String reason, Instant start, Instant end) {
+    public record Maintenance(boolean enabled, String reason, Instant start, Instant end, String reasonEn) {
 
-        public static final Maintenance OFF = new Maintenance(false, null, null, null);
+        public static final Maintenance OFF = new Maintenance(false, null, null, null, null);
+
+        /** A maintenance without an English reason. */
+        public Maintenance(boolean enabled, String reason, Instant start, Instant end) {
+            this(enabled, reason, start, end, null);
+        }
 
         public boolean active(Instant now) {
             return enabled && (start == null || !now.isBefore(start)) && (end == null || now.isBefore(end));
@@ -50,13 +56,14 @@ public record Settings(Maintenance maintenance, String minClientVersion, Instant
             m.put("enabled", enabled);
             m.put("active", active(now));
             m.put("reason", reason);
+            m.put("reasonEn", reasonEn);
             m.put("start", iso(start));
             m.put("end", iso(end));
             return m;
         }
 
         /**
-         * Reads {"enabled", "reason", "start", "end"} (ISO-8601 times, null or absent when not planned).
+         * Reads {"enabled", "reason", "reasonEn", "start", "end"} (ISO-8601 times, null or absent when not planned).
          *
          * @throws IllegalArgumentException with what is wrong
          */
@@ -74,6 +81,7 @@ public record Settings(Maintenance maintenance, String minClientVersion, Instant
             if (reason != null && reason.length() > MAX_REASON) {
                 throw new IllegalArgumentException("reason is " + MAX_REASON + " characters at most");
             }
+            String reasonEn = optionalText(node, "reasonEn");
             if (enabled && reason == null) {
                 throw new IllegalArgumentException("reason is required to switch the maintenance on");
             }
@@ -82,7 +90,19 @@ public record Settings(Maintenance maintenance, String minClientVersion, Instant
             if (start != null && end != null && !end.isAfter(start)) {
                 throw new IllegalArgumentException("end must be after start");
             }
-            return new Maintenance(enabled, reason, start, end);
+            return new Maintenance(enabled, reason, start, end, reasonEn);
+        }
+
+        private static String optionalText(JsonNode node, String field) {
+            JsonNode value = node.get(field);
+            if (value != null && !value.isNull() && !value.isTextual()) {
+                throw new IllegalArgumentException(field + " is a text");
+            }
+            String text = value == null || value.isNull() || value.asText().isBlank() ? null : value.asText().strip();
+            if (text != null && text.length() > MAX_REASON) {
+                throw new IllegalArgumentException(field + " is " + MAX_REASON + " characters at most");
+            }
+            return text;
         }
 
         private static Instant instant(JsonNode node, String field) {
@@ -123,7 +143,7 @@ public record Settings(Maintenance maintenance, String minClientVersion, Instant
         JsonNode m = node.path("maintenance");
         Maintenance maintenance = m.isObject()
                 ? new Maintenance(m.path("enabled").asBoolean(false), textOrNull(m, "reason"),
-                        instantOrNull(m, "start"), instantOrNull(m, "end"))
+                        instantOrNull(m, "start"), instantOrNull(m, "end"), textOrNull(m, "reasonEn"))
                 : Maintenance.OFF;
         String version = textOrNull(node, "minClientVersion");
         return new Settings(maintenance, version == null ? DEFAULT.minClientVersion() : version,

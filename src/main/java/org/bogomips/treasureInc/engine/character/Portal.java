@@ -35,9 +35,16 @@ import java.util.regex.Pattern;
  * @param sortOrder  the portals are listed by increasing sortOrder
  * @param characters the characters the portal may give, by number
  * @param updatedAt  the last change; null when never changed
+ * @param nameEn     the English title; null when none
  */
 public record Portal(String code, String name, String image, int cost, Currency currency, boolean enabled,
-                     int sortOrder, List<Entry> characters, Instant updatedAt) {
+                     int sortOrder, List<Entry> characters, Instant updatedAt, String nameEn) {
+
+    /** A portal without an English title. */
+    public Portal(String code, String name, String image, int cost, Currency currency, boolean enabled,
+                  int sortOrder, List<Entry> characters, Instant updatedAt) {
+        this(code, name, image, cost, currency, enabled, sortOrder, characters, updatedAt, null);
+    }
 
     /** 100 %, in thousandths of a percent. */
     public static final int TOTAL_WEIGHT = 100_000;
@@ -91,12 +98,12 @@ public record Portal(String code, String name, String image, int cost, Currency 
     }
 
     public Portal withUpdatedAt(Instant at) {
-        return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, at);
+        return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, at, nameEn);
     }
 
     /** The same portal at another price: the summon of the tutorial. */
     public Portal withPrice(int cost, Currency currency) {
-        return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, updatedAt);
+        return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, updatedAt, nameEn);
     }
 
     /** The chance of each rank, from the strongest to the weakest; only the ranks the portal has. */
@@ -121,6 +128,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("code", code);
         m.put("name", name);
+        m.put("nameEn", nameEn);
         m.put("image", image);
         m.put("cost", cost);
         m.put("currency", currencyName(currency));
@@ -145,6 +153,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", code);
         m.put("name", name);
+        m.put("nameEn", nameEn);
         m.put("image", image);
         m.put("cost", cost);
         m.put("currency", currencyName(currency));
@@ -199,7 +208,8 @@ public record Portal(String code, String name, String image, int cost, Currency 
         }
         return new Portal(code, textOrNull(node, "name"), textOrNull(node, "image"), node.path("cost").asInt(0),
                 currency == null ? Currency.GEMS : currency, node.path("enabled").asBoolean(false),
-                node.path("sortOrder").asInt(0), entries, updatedAt);
+                node.path("sortOrder").asInt(0), entries, updatedAt,
+                textOrNull(node, "nameEn"));
     }
 
     /**
@@ -219,6 +229,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
         }
         String name = text(node, "name", MAX_NAME, true);
         String image = text(node, "image", MAX_IMAGE, false);
+        String nameEn = text(node, "nameEn", MAX_NAME, false);
         JsonNode cost = node.get("cost");
         if (cost == null || !cost.isIntegralNumber() || !cost.canConvertToInt() || cost.asInt() < 0
                 || cost.asInt() > MAX_COST) {
@@ -239,7 +250,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
         }
         return new Portal(code, name, image, cost.asInt(), currency,
                 enabled == null || enabled.isNull() || enabled.asBoolean(),
-                sortOrder == null || sortOrder.isNull() ? 0 : sortOrder.asInt(), entries(node.get("characters")), null);
+                sortOrder == null || sortOrder.isNull() ? 0 : sortOrder.asInt(), entries(node.get("characters")), null, nameEn);
     }
 
     private static List<Entry> entries(JsonNode characters) {

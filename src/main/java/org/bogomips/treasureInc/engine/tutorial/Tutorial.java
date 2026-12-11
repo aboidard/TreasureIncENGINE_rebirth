@@ -6,6 +6,7 @@ import org.bogomips.treasureInc.engine.item.ItemInfo;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * The tutorial of a new player, led by Marius in the client. The engine only keeps the step the player reached and
@@ -56,22 +57,37 @@ public final class Tutorial {
     public static List<List<ItemInfo>> chests(String now) {
         return List.of(
                 List.of(
-                        trinket("Pièces de monnaie très anciennes",
-                                "Au moins 2003. Un numismate a pleuré en les voyant ; personne ne sait si c'était de joie.",
-                                46, "common", 1500, now),
-                        trinket("Carte au trésor du parking",
-                                "La croix rouge indique l'emplacement exact d'un trésor. Ou d'une Twingo, les avis divergent.",
-                                48, "uncommon", 3200, now)),
+                        trinket("coins", 46, "common", 1500, now, null),
+                        trinket("map", 48, "uncommon", 3200, now, null)),
                 List.of(
-                        new ItemInfo(0, "Machette émoussée de Kentucky",
-                                "Elle coupe surtout le beurre, mais avec une conviction rare. Kentucky la cherchait depuis 1987.",
-                                98, 6500, "rare", now, now, null, machete()),
-                        trinket("Gérard, ver de terre sacré",
-                                "Vénéré par une civilisation disparue. Lui, en revanche, est toujours là, et il a faim.",
-                                153, "common", 1100, now),
-                        trinket("Parchemin maudit",
-                                "Malédiction ancestrale ou conditions générales de vente : les experts hésitent encore.",
-                                142, "common", 1200, now)));
+                        trinket("machete", 98, "rare", 6500, now, machete()),
+                        trinket("worm", 153, "common", 1100, now, null),
+                        trinket("scroll", 142, "common", 1200, now, null)));
+    }
+
+    /**
+     * The loot of an expedition, that of the tutorial given its items of today: an expedition of the tutorial sent by
+     * an older engine holds them with their texts instead of their keys, and the client has to know them. It is
+     * recognized by the numbers of its items (sprite, rarity and price, in order), never by their texts. Any other
+     * loot is returned as it is.
+     */
+    public static List<ItemInfo> upToDate(List<ItemInfo> loot) {
+        if (loot.isEmpty()) {
+            return loot;
+        }
+        List<ItemInfo> current = chests(loot.get(0).createdAt()).stream().flatMap(List::stream).toList();
+        if (loot.size() != current.size()) {
+            return loot;
+        }
+        for (int i = 0; i < current.size(); i++) {
+            ItemInfo old = loot.get(i);
+            ItemInfo item = current.get(i);
+            if (!Objects.equals(old.graphics(), item.graphics()) || !Objects.equals(old.price(), item.price())
+                    || !Objects.equals(old.rarity(), item.rarity())) {
+                return loot;
+            }
+        }
+        return current;
     }
 
     /** The price of the summon of the tutorial, in gold: what the trinkets of the chest sell for together. */
@@ -82,9 +98,11 @@ public final class Tutorial {
                 .sum();
     }
 
-    private static ItemInfo trinket(String name, String description, int graphics, String rarity, int price,
-                                    String now) {
-        return new ItemInfo(0, name, description, graphics, price, rarity, now, now, null, null);
+    /** An item of the tutorial: its name and its description are the keys "item.tutorial.{id}.name" and ".desc". */
+    private static ItemInfo trinket(String id, int graphics, String rarity, int price, String now,
+                                    Map<String, Object> stats) {
+        return new ItemInfo(0, "item.tutorial." + id + ".name", "item.tutorial." + id + ".desc", graphics, price,
+                rarity, now, now, stats);
     }
 
     /** A weapon (sprite 98, a cleaver of the sheet): a little strength and luck, and the finishing blow. */

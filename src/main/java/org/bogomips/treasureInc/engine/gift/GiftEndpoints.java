@@ -88,6 +88,7 @@ class GiftEndpoints {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("gift", result.gift().id());
                 payload.put("title", result.gift().title());
+                payload.put("titleEn", result.gift().titleEn());
                 payload.put("money", result.money());
                 payload.put("gems", result.gems());
                 payload.put("reward", reward);
@@ -98,14 +99,19 @@ class GiftEndpoints {
     }
 
     /**
-     * params: {"title", "reward": {"money", "gems", "items", "rarity"}, "players": {"activeDays", "inactiveDays",
-     * "createdDays", "publicKeys": []}, "expiresInDays"}; "players" and "expiresInDays" are optional.
+     * params: {"title", "titleEn", "reward": {"money", "gems", "items", "rarity"}, "players": {"activeDays", "inactiveDays",
+     * "createdDays", "publicKeys": []}, "expiresInDays"}; "titleEn" (English), "players" and "expiresInDays" are optional.
      * Answers {"batch", "sent"}, or 400 with what is wrong.
      */
     private Uni<Object> send(JsonNode params) {
         String title = params == null ? null : Protocol.text(params, "title");
         if (title == null || title.isBlank() || title.strip().length() > MAX_TITLE) {
             return invalid("title is required, " + MAX_TITLE + " characters at most");
+        }
+        String titleEn = Protocol.text(params, "titleEn");
+        titleEn = titleEn == null || titleEn.isBlank() ? null : titleEn.strip();
+        if (titleEn != null && titleEn.length() > MAX_TITLE) {
+            return invalid("titleEn is " + MAX_TITLE + " characters at most");
         }
         Reward reward = reward(params.get("reward"));
         if (reward == null || !reward.isValid()) {
@@ -130,7 +136,7 @@ class GiftEndpoints {
         }
         Duration expiresIn = expiresInDays == null ? null : Duration.ofDays(expiresInDays);
         String cleanTitle = title.strip();
-        return gifts.send(target, cleanTitle, reward, expiresIn).map(report -> {
+        return gifts.send(target, cleanTitle, titleEn, reward, expiresIn).map(report -> {
             LOG.infof("event=gift_sent batch=%s sent=%d title=\"%s\" reward=%s target=%s expiresInDays=%s",
                     report.batch(), report.sent(), cleanTitle, reward, describe(target), expiresInDays);
             Map<String, Object> payload = new LinkedHashMap<>();
