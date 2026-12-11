@@ -1120,6 +1120,23 @@ class ExpeditionEndpointsTest {
     }
 
     @Test
+    void theChestOfATutorialSentByAnOlderEngineGivesTheItemsWithTheirKeys() throws Exception {
+        tutorialSteps.steps.put(1, Tutorial.EXPEDITION);
+        String id = startTutorial().at("/payload/expeditionId").asText();
+        // as an older engine stored it: texts instead of keys
+        Expedition sent = stored.get(id);
+        stored.put(id, sent.withLoot(sent.loot().stream().map(i -> new ItemInfo(0, "un texte", "un autre texte",
+                i.graphics(), i.price(), i.rarity(), i.createdAt(), i.updatedAt(), i.stats())).toList()));
+
+        JsonNode chest = open(id);
+
+        assertEquals(200, chest.get("status").asInt());
+        List<String> names = new ArrayList<>();
+        chest.at("/payload/items").forEach(item -> names.add(item.get("name").asText()));
+        assertEquals(Tutorial.chests("t").stream().flatMap(List::stream).map(ItemInfo::name).toList(), names);
+    }
+
+    @Test
     void anOlderAccountOrAStrangerCannotSendTheExpeditionOfTheTutorial() throws Exception {
         assertEquals(409, startTutorial().get("status").asInt(), "no step: the tutorial is over");
         tutorialSteps.steps.put(1, Tutorial.EXPEDITION);

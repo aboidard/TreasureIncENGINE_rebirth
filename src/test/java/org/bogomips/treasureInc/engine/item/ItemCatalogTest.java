@@ -50,6 +50,32 @@ class ItemCatalogTest {
     }
 
     @Test
+    void anItemWithTextsInsteadOfKeysGetsKeysAndKeepsTheRest() {
+        ItemCatalog catalog = new ItemCatalog(new Random(7), 200, 100);
+        ItemInfo equipment = catalog.generate(0, ItemCatalog.Rarity.RARE);
+        ItemInfo old = new ItemInfo(0, "n'importe quel texte", "Une description.", equipment.graphics(),
+                equipment.price(), equipment.rarity(), "then", "then", equipment.stats());
+
+        ItemInfo item = catalog.withKeys(old);
+
+        assertTrue(item.name().matches("noun\\.[a-z0-9_]+"), item.name());
+        assertTrue(item.adjective().startsWith("adj."), item.adjective());
+        assertTrue(item.description().startsWith("item.desc.rare."), item.description());
+        assertEquals(old.graphics(), item.graphics());
+        assertEquals(old.price(), item.price());
+        assertEquals(old.stats(), item.stats());
+    }
+
+    @Test
+    void anItemWithKeysIsNotChanged() {
+        ItemCatalog catalog = new ItemCatalog(new Random(9), 200, 50);
+        ItemInfo item = catalog.generate(1);
+        assertEquals(item, catalog.withKeys(item));
+        Tutorial.chests("now").stream().flatMap(java.util.List::stream)
+                .forEach(trinket -> assertEquals(trinket, catalog.withKeys(trinket)));
+    }
+
+    @Test
     void theItemsOfTheTutorialHaveTheirKeys() {
         Tutorial.chests("now").stream().flatMap(java.util.List::stream).forEach(item -> {
             assertTrue(item.name().matches("item\\.tutorial\\.\\w+\\.name"), item.name());

@@ -285,6 +285,33 @@ class ItemCatalog {
                 Equipment.randomStats(kind, rarity, random));
     }
 
+    /**
+     * An item whose texts are keys: this one when they already are. An item drawn before the texts became keys (the
+     * chest of an expedition sent by an older engine, still in Redis) gets a new name and a new description of its
+     * rarity, and of its kind for an equipment; everything else is kept. The old texts are not read: nothing here
+     * depends on how they were written, and the player never saw them, its chest not being open.
+     */
+    ItemInfo withKeys(ItemInfo item) {
+        if (isKey(item.name()) && isKey(item.description())) {
+            return item;
+        }
+        Rarity rarity = Rarity.fromValue(item.rarity());
+        Integer slot = Equipment.slot(item.stats());
+        List<String> nouns = equipmentKinds.stream()
+                .filter(kind -> slot != null && kind.slot.number() == slot)
+                .map(kind -> kind.nouns)
+                .findFirst()
+                .orElse(nouns(rarity));
+        String[] name = itemName(nouns, rarity, random);
+        return new ItemInfo(item.id(), name[0], name[1], randomDescription(rarity, random), item.graphics(),
+                item.price(), item.rarity(), item.createdAt(), item.updatedAt(), item.stats());
+    }
+
+    /** Whether a text of an item is a key of strings.csv (see {@link ItemInfo}). */
+    static boolean isKey(String text) {
+        return text != null && text.matches("(noun|item)\\.[a-z0-9_.]+");
+    }
+
     /** Whether the forge can make an equipment of this item: its icon shows one, and it is not one already. */
     public static boolean forgeable(ItemInfo item) {
         return !item.equipable() && Equipment.forgeable(item.graphics()) != null;

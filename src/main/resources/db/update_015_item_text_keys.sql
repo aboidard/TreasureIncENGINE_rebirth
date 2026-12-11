@@ -247,7 +247,7 @@ UPDATE public.items i
 UPDATE public.items i SET name = t.name_key FROM item_tutorial t WHERE i.name = t.fr_name;
 
 UPDATE public.items i SET description = d.key
-  FROM item_descriptions d WHERE i.description = d.fr AND i.rarity = d.rarity;
+  FROM item_descriptions d WHERE i.description = d.fr AND lower(i.rarity) = d.rarity;  -- some old rows say "Common"
 
 UPDATE public.items i SET description = t.description_key FROM item_tutorial t WHERE i.description = t.fr_description;
 

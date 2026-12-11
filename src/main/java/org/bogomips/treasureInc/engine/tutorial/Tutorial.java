@@ -6,6 +6,7 @@ import org.bogomips.treasureInc.engine.item.ItemInfo;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * The tutorial of a new player, led by Marius in the client. The engine only keeps the step the player reached and
@@ -62,6 +63,31 @@ public final class Tutorial {
                         trinket("machete", 98, "rare", 6500, now, machete()),
                         trinket("worm", 153, "common", 1100, now, null),
                         trinket("scroll", 142, "common", 1200, now, null)));
+    }
+
+    /**
+     * The loot of an expedition, that of the tutorial given its items of today: an expedition of the tutorial sent by
+     * an older engine holds them with their texts instead of their keys, and the client has to know them. It is
+     * recognized by the numbers of its items (sprite, rarity and price, in order), never by their texts. Any other
+     * loot is returned as it is.
+     */
+    public static List<ItemInfo> upToDate(List<ItemInfo> loot) {
+        if (loot.isEmpty()) {
+            return loot;
+        }
+        List<ItemInfo> current = chests(loot.get(0).createdAt()).stream().flatMap(List::stream).toList();
+        if (loot.size() != current.size()) {
+            return loot;
+        }
+        for (int i = 0; i < current.size(); i++) {
+            ItemInfo old = loot.get(i);
+            ItemInfo item = current.get(i);
+            if (!Objects.equals(old.graphics(), item.graphics()) || !Objects.equals(old.price(), item.price())
+                    || !Objects.equals(old.rarity(), item.rarity())) {
+                return loot;
+            }
+        }
+        return current;
     }
 
     /** The price of the summon of the tutorial, in gold: what the trinkets of the chest sell for together. */

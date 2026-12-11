@@ -4,6 +4,6 @@
 
 BEGIN;
 
-ALTER TABLE public.app_settings ADD COLUMN maintenancereason_en character varying(500);
+ALTER TABLE public.app_settings ADD COLUMN IF NOT EXISTS maintenancereason_en character varying(500);
 
 COMMIT;
