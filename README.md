@@ -396,14 +396,16 @@ combat (`RaidCombat`), décidé par le moteur à l'envoi comme une expédition. 
 jusqu'à l'ouverture du coffre. Le premier raid est « Raid à Gardakan » (`update_021_raids.sql`).
 
 - **Le boss** (`Boss`) : Fulbubulg le terrible (`fulbubulg`), troll des cavernes. Sa vie, son attaque et sa défense sont
-  en pourcentage d'un monstre moyen du premier étage du niveau du raid (3 400 %, 160 %, 500 %) ; sa vie est donnée pour
-  3 personnages et suit la taille du groupe. Au niveau 2 : 7 072 points de vie, 54 d'attaque, 40 de défense, une
-  attaque toutes les 2,6 s. Réglé pour une équipe de niveau 20 : trois rangs B niveau 20 en équipement rare gagnent
-  presque toujours, en équipement peu commun environ une fois sur trois, trois rangs C en équipement commun perdent.
+  en pourcentage d'un monstre moyen du premier étage du niveau du raid (13 600 %, 480 %, 500 %) ; sa vie est donnée pour
+  3 personnages et suit la taille du groupe. Au niveau 2 : 28 288 points de vie, 163 d'attaque, 40 de défense, une
+  attaque toutes les 2,6 s. Réservé aux meilleures équipes de niveau 20 : trois rangs S en équipement épique gagnent
+  presque toujours, trois rangs A en épique presque jamais, trois rangs B en rare jamais.
 - **Cible** : chaque attaque frappe un personnage encore debout, au hasard.
 - **Gros coup** : toutes les 4 attaques, le boss charge 1,5 s (événement `charge`), puis frappe tous les personnages
   debout à 150 % de son attaque (`smash`, suivi d'un `hit` par personnage).
 - **Rage** : une fois, sous 30 % de sa vie (`rage`) : il attaque 40 % plus vite et 25 % plus fort.
+- **Entrave** : toutes les 12 s (la première à 6 s), il immobilise un personnage debout au hasard (de préférence un qui
+  ne l'est pas déjà) : celui-ci n'attaque pas pendant 5 s (`fetter`, `amount` = durée en ms ; il peut encore être frappé).
 - Les personnages se battent comme en expédition (statistiques, critiques, compétences). Ce qu'une compétence fait au
   boss vaut pour tout le groupe (`war_cry`, `shield_bash`, qui retarde aussi le gros coup). Un personnage à 0 point de
   vie est hors combat (`down`). Le groupe perd quand tous sont tombés, ou au bout de 3 minutes.
@@ -417,9 +419,9 @@ jusqu'à l'ouverture du coffre. Le premier raid est « Raid à Gardakan » (`upd
 - Un client plus ancien ne voit pas les raids (`getEvents` sans `raids`) et `startEventExpedition` les refuse.
 
 Réponse de `startRaid` : `raid` vaut `{boss: {kind, name, hp, attack, defense, interval, smashEvery, chargeMs,
-ragePercent}, party: [{character, maxHp, hpEnd}], win, duration, bossHp, events, chest}` (`chest` : meilleure rareté du
+ragePercent, fetterMs}, party: [{character, maxHp, hpEnd}], win, duration, bossHp, events, chest}` (`chest` : meilleure rareté du
 coffre, `null` s'il est vide). Un événement : `{t, type, by, hero, skill, amount, crit, hp, bossHp}` ; `type` vaut `hit`,
-`heal`, `dodge`, `skill`, `down`, `charge`, `smash` ou `rage` ; `by` vaut `c` (personnage) ou `m` (boss) ; `hero` est
+`heal`, `dodge`, `skill`, `down`, `charge`, `smash`, `rage` ou `fetter` ; `by` vaut `c` (personnage) ou `m` (boss) ; `hero` est
 l'indice du personnage concerné dans `party` (celui qui agit, ou celui que le boss frappe ; absent pour `charge`,
 `smash`, `rage`) et `hp` sa vie après l'événement. À l'ouverture du coffre (`generateItemsForUser`), `xps` donne
 l'expérience de chaque personnage du groupe (`xp` : celle du premier) et `characters` le groupe.

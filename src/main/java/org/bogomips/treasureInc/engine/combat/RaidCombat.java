@@ -13,7 +13,8 @@ import java.util.random.RandomGenerator;
  * {@link Combat}, which it follows for everything a character does (its speed, its critical hits, its active skills).
  * <p>
  * Each character attacks every "interval" milliseconds; the boss hits one of those still standing, at random, and
- * every {@link Boss#smashEvery} attacks charges a blow that strikes them all (see {@link Boss}). A character whose
+ * every {@link Boss#smashEvery} attacks charges a blow that strikes them all, and now and then fetters one of them,
+ * who cannot attack for a while (see {@link Boss}). A character whose
  * life falls to zero is out of the fight. The party wins when the boss dies; it loses when every character fell, or
  * after {@value #MAX_DURATION} ms.
  * <p>
@@ -42,6 +43,8 @@ public final class RaidCombat {
     private int smashAt;
     private boolean rage;
     private int warCryUntil;
+    /** When the boss fetters a character next; 0 when it never does. */
+    private int nextFetter;
 
     private RaidCombat(List<Fighter> party, Boss boss, RandomGenerator random) {
         this.boss = boss;
@@ -86,6 +89,9 @@ public final class RaidCombat {
             if (bossHp > 0) {
                 anger();
             }
+            if (bossHp > 0 && nextFetter > 0 && time >= nextFetter) {
+                fetter();
+            }
             if (bossHp > 0 && smashAt > 0 && time >= smashAt) {
                 smash();
             } else if (bossHp > 0 && smashAt == 0 && time >= nextBossAttack) {
@@ -108,6 +114,7 @@ public final class RaidCombat {
 
     private void start() {
         nextBossAttack = boss.interval();
+        nextFetter = boss.fetterEvery() > 0 && boss.fetterMs() > 0 ? boss.fetterEvery() / 2 : 0;
         for (Hero hero : heroes) {
             hero.start();
         }
@@ -153,6 +160,21 @@ public final class RaidCombat {
         target.receive(bossAttack(100));
     }
 
+    /**
+     * A character standing, at random, is fettered: it cannot attack until the fetter falls. One not fettered yet is
+     * chosen when there is one.
+     */
+    private void fetter() {
+        nextFetter = time + boss.fetterEvery();
+        List<Hero> standing = heroes.stream().filter(Hero::alive).toList();
+        List<Hero> free = standing.stream().filter(h -> time >= h.fetteredUntil).toList();
+        List<Hero> pool = free.isEmpty() ? standing : free;
+        Hero target = pool.get(random.nextInt(pool.size()));
+        target.fetteredUntil = time + boss.fetterMs();
+        target.nextAttack = Math.max(target.nextAttack, target.fetteredUntil);
+        events.add(new Event(time, Event.FETTER, BOSS, target.index, null, boss.fetterMs(), false, target.hp, bossHp));
+    }
+
     /** The charged blow: every character standing is hit. */
     private void smash() {
         smashAt = 0;
@@ -184,6 +206,8 @@ public final class RaidCombat {
         int nextPoison;
         int poisonUntil;
         int nextPoisonTick;
+        /** Until when the boss keeps it from attacking. */
+        int fetteredUntil;
 
         Hero(int index, Fighter fighter) {
             this.index = index;
@@ -325,7 +349,8 @@ public final class RaidCombat {
      * @param time   milliseconds since the fight started
      * @param type   {@link #HIT}, {@link #HEAL}, {@link #DODGE}, {@link #SKILL} (a skill used, with no hit),
      *               {@link #DOWN} (a character fell), {@link #CHARGE} (the boss starts charging its blow),
-     *               {@link #SMASH} (the blow falls: the hits on each character follow) or {@link #RAGE}
+     *               {@link #SMASH} (the blow falls: the hits on each character follow), {@link #RAGE} or
+     *               {@link #FETTER} (the character cannot attack for "amount" ms)
      * @param by     who did it: {@link RaidCombat#CHARACTER} or {@link RaidCombat#BOSS}
      * @param hero   the index of the character concerned in the party: the one who acts, or the one the boss hits;
      *               -1 for what concerns the boss alone
@@ -345,6 +370,8 @@ public final class RaidCombat {
         public static final String CHARGE = "charge";
         public static final String SMASH = "smash";
         public static final String RAGE = "rage";
+        /** The boss fetters a character: it cannot attack for "amount" ms. */
+        public static final String FETTER = "fetter";
 
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();

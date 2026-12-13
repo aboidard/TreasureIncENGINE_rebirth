@@ -13,14 +13,17 @@ import java.util.Map;
  * <li>every {@link #smashEvery} attacks, it charges a big blow for {@link #chargeMs} ms, then strikes every
  * character standing at {@link #smashPercent} % of its attack;</li>
  * <li>below {@link #ragePercent} % of its life it gets angry, once: it attacks {@link #rageSpeedPercent} % as fast,
- * {@link #rageAttackPercent} % as hard.</li>
+ * {@link #rageAttackPercent} % as hard;</li>
+ * <li>every {@link #fetterEvery} ms (the first time after half of it) it fetters a character standing, at random:
+ * that character cannot attack for {@link #fetterMs} ms. 0: it never does.</li>
  * </ul>
  *
  * @param kind     which boss it is; the client draws it from this id: never rename one
  * @param interval milliseconds between two attacks, before its rage
  */
 public record Boss(String kind, String name, int hp, int attack, int defense, int interval, int smashEvery,
-                   int smashPercent, int chargeMs, int ragePercent, int rageSpeedPercent, int rageAttackPercent) {
+                   int smashPercent, int chargeMs, int ragePercent, int rageSpeedPercent, int rageAttackPercent,
+                   int fetterEvery, int fetterMs) {
 
     /** The party a boss is made for: its life is given for so many characters. */
     public static final int BASE_PARTY = 3;
@@ -30,14 +33,16 @@ public record Boss(String kind, String name, int hp, int attack, int defense, in
      * of the level of the raid (see {@link Monster#scale}).
      */
     record Kind(String id, String name, int hp, int attack, int defense, int interval, int smashEvery,
-                int smashPercent, int chargeMs, int ragePercent, int rageSpeedPercent, int rageAttackPercent) {
+                int smashPercent, int chargeMs, int ragePercent, int rageSpeedPercent, int rageAttackPercent,
+                int fetterEvery, int fetterMs) {
     }
 
     /** Fulbubulg the terrible, the cave troll of Gardakan: made for 3 characters of level 20. */
     public static final String FULBUBULG = "fulbubulg";
 
     static final List<Kind> KINDS = List.of(
-            new Kind(FULBUBULG, "Fulbubulg le terrible", 3400, 160, 500, 2600, 4, 150, 1500, 30, 140, 125));
+            new Kind(FULBUBULG, "Fulbubulg le terrible", 13600, 480, 500, 2600, 4, 150, 1500, 30, 140, 125,
+                    12_000, 5_000));
 
     /** Whether a boss of this id exists. */
     public static boolean exists(String kind) {
@@ -66,7 +71,7 @@ public record Boss(String kind, String name, int hp, int attack, int defense, in
                 (int) Math.max(1, Math.round(attack / 10_000.0)),
                 Math.round(scale * found.defense() / 10_000f),
                 found.interval(), found.smashEvery(), found.smashPercent(), found.chargeMs(), found.ragePercent(),
-                found.rageSpeedPercent(), found.rageAttackPercent());
+                found.rageSpeedPercent(), found.rageAttackPercent(), found.fetterEvery(), found.fetterMs());
     }
 
     public Map<String, Object> toMap() {
@@ -80,6 +85,7 @@ public record Boss(String kind, String name, int hp, int attack, int defense, in
         m.put("smashEvery", smashEvery);
         m.put("chargeMs", chargeMs);
         m.put("ragePercent", ragePercent);
+        m.put("fetterMs", fetterMs);
         return m;
     }
 }

@@ -27,7 +27,7 @@ class RaidCombatTest {
 
     /** A boss of 1000 life and 20 attack, without defense, attacking every 2 s, charging every 4th attack. */
     private static Boss boss(int hp, int attack) {
-        return new Boss("test", "Test", hp, attack, 0, 2000, 4, 150, 1500, 30, 140, 125);
+        return new Boss("test", "Test", hp, attack, 0, 2000, 4, 150, 1500, 30, 140, 125, 0, 0);
     }
 
     private static List<Event> of(Result result, String type) {
@@ -38,13 +38,17 @@ class RaidCombatTest {
     private static final Fighter B20_UNCOMMON = Fighter.of(50, 33, 19, 37, Set.of());
     private static final Fighter B20_RARE = Fighter.of(62, 51, 25, 55, Set.of());
     private static final Fighter C20_COMMON = Fighter.of(30, 20, 12, 15, Set.of());
+    // level 20 characters at the top: rank A in epic equipment, rank S in epic equipment
+    private static final Fighter A20_EPIC = Fighter.of(100, 80, 40, 90, Set.of());
+    private static final Fighter S20_EPIC = Fighter.of(130, 100, 50, 110, Set.of());
 
     @Test
     void fulbubulgIsMadeForThreeCharactersOfLevelTwenty() {
         Boss fulbubulg = Boss.of(Boss.FULBUBULG, 2, 3);
         assertEquals("fulbubulg", fulbubulg.kind());
-        assertEquals(7072, fulbubulg.hp());
-        assertEquals(54, fulbubulg.attack());
+        assertEquals(28288, fulbubulg.hp());
+        assertEquals(163, fulbubulg.attack());
+        assertEquals(5000, fulbubulg.fetterMs());
         assertEquals(40, fulbubulg.defense());
         assertEquals(2 * fulbubulg.hp(), Boss.of(Boss.FULBUBULG, 2, 6).hp(), "a bigger party meets a stronger boss");
         assertTrue(Boss.exists("fulbubulg"));
@@ -53,21 +57,39 @@ class RaidCombatTest {
     }
 
     @Test
-    void aGoodPartyOfLevelTwentyWinsAndAWeakOneLoses() {
+    void onlyTheBestPartiesOfLevelTwentyWin() {
         Boss fulbubulg = Boss.of(Boss.FULBUBULG, 2, 3);
         Random random = new Random(42);
+        int best = 0;
+        int epic = 0;
         int rare = 0;
-        int uncommon = 0;
-        int common = 0;
         for (int i = 0; i < 300; i++) {
+            best += RaidCombat.fight(List.of(S20_EPIC, S20_EPIC, S20_EPIC), fulbubulg, random).win() ? 1 : 0;
+            epic += RaidCombat.fight(List.of(A20_EPIC, A20_EPIC, A20_EPIC), fulbubulg, random).win() ? 1 : 0;
             rare += RaidCombat.fight(List.of(B20_RARE, B20_RARE, B20_RARE), fulbubulg, random).win() ? 1 : 0;
-            uncommon += RaidCombat.fight(List.of(B20_UNCOMMON, B20_UNCOMMON, B20_UNCOMMON), fulbubulg, random).win()
-                    ? 1 : 0;
-            common += RaidCombat.fight(List.of(C20_COMMON, C20_COMMON, C20_COMMON), fulbubulg, random).win() ? 1 : 0;
         }
-        assertTrue(rare > 270, "rank B in rare equipment nearly always wins: " + rare);
-        assertTrue(uncommon > 30 && uncommon < 200, "rank B in uncommon equipment sometimes wins: " + uncommon);
-        assertTrue(common < 10, "rank C in common equipment loses: " + common);
+        assertTrue(best > 270, "rank S in epic equipment nearly always wins: " + best);
+        assertTrue(epic < 30, "rank A in epic equipment nearly always loses: " + epic);
+        assertEquals(0, rare, "rank B in rare equipment loses");
+    }
+
+    @Test
+    void theBossFettersACharacterWhoCannotAttackMeanwhile() {
+        Boss fetterer = new Boss("test", "Test", 100_000, 1, 0, 2000, 0, 150, 1500, 0, 140, 125, 10_000, 5_000);
+        Fighter hero = Fighter.of(10, 50, 0, 0, Set.of());
+        Result r = RaidCombat.fight(List.of(hero), fetterer, UNLUCKY);
+        List<Event> fetters = of(r, Event.FETTER);
+        assertFalse(fetters.isEmpty());
+        Event first = fetters.get(0);
+        assertEquals(5_000, first.time(), "the first fetter after half of its delay");
+        assertEquals(0, first.hero());
+        assertEquals(5_000, first.amount());
+        assertEquals(RaidCombat.BOSS, first.by());
+        assertTrue(r.events().stream().noneMatch(e -> e.by().equals(RaidCombat.CHARACTER) && e.type().equals(Event.HIT)
+                && e.time() > first.time() && e.time() < first.time() + 5_000), "no hit while fettered");
+        assertTrue(r.events().stream().anyMatch(e -> e.by().equals(RaidCombat.CHARACTER) && e.type().equals(Event.HIT)
+                && e.time() >= first.time() + 5_000 && e.time() < first.time() + 7_100), "it hits again afterwards");
+        assertEquals(15_000, fetters.get(1).time());
     }
 
     @Test
