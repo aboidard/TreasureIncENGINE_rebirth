@@ -54,6 +54,9 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `digCase` | `user`, `private_key`, `location`, `case_id`, `cost` (≥ 0) | 200 `{rarity, money}` · 401 · 402 `{money}` · 409 (plus aucun personnage disponible) |
 | `startExpedition` | `user`, `private_key`, `location`, `difficulty`, `character`, `case_id` (optionnel) | 200 `{expeditionId, character, money, itemCount, xp, run}` (voir « Obstacles et combats ») · 401 · 402 `{money}` · 404 (personnage non recruté) · 409 (personnage déjà en expédition) |
 | `generateItemsForUser` | `user`, `private_key`, `expedition_id` | 200 `{items, xp, floors, floorsCompleted}` (voir « Niveaux et expérience ») · 401 · 404 |
+| `getEvents` | `user`, `private_key`, `raids` (booléen, faux par défaut) | 200 `{events}` (évènements ouverts ; les raids seulement si `raids`, voir « Raids ») · 401 |
+| `startEventExpedition` | `user`, `private_key`, `event`, `character` | 200 comme `startExpedition`, plus `floors` · 400 (l'évènement est un raid) · 401 · 404 · 409 · 429 (déjà fait aujourd'hui) |
+| `startRaid` | `user`, `private_key`, `event`, `characters: [numéros]` | 200 `{expeditionId, characters, money, itemCount, xp, raid, readyAt, fastestAt, timing: {introMs, endMs}}` (voir « Raids ») · 400 (groupe incorrect ou pas un raid) · 401 · 404 · 409 (un personnage en expédition) · 429 |
 | `getCharacters` | `user`, `private_key` | 200 `{characters}` · 401 |
 | `equipItem` | `user`, `private_key`, `character`, `slot`, `item` | 200 `{characters}` · 400 (mauvais slot) · 401 · 404 (objet absent ou personnage non recruté) · 409 (personnage en expédition) |
 | `unequipItem` | `user`, `private_key`, `character`, `slot` | 200 `{characters}` · 401 · 404 · 409 |
@@ -384,6 +387,42 @@ ou `m` (monstre) ; `hp` et `monsterHp` sont les points de vie après l'événeme
 
 Seul le résultat est gardé dans Redis avec l'expédition (`floorsCompleted`, `bonusItems`) : le détail des combats n'est
 envoyé qu'une fois, dans la réponse de `startExpedition`.
+
+### Raids
+
+Un évènement de type `raid` (champ `kind` de `game_events`, `expedition` par défaut) n'a pas d'étages : un **groupe** de
+`partySize` personnages différents (3 pour l'instant, 6 au plus) affronte ensemble un **boss** (`boss`), en un seul
+combat (`RaidCombat`), décidé par le moteur à l'envoi comme une expédition. Les personnages du groupe sont tous occupés
+jusqu'à l'ouverture du coffre. Le premier raid est « Raid à Gardakan » (`update_021_raids.sql`).
+
+- **Le boss** (`Boss`) : Fulbubulg le terrible (`fulbubulg`), troll des cavernes. Sa vie, son attaque et sa défense sont
+  en pourcentage d'un monstre moyen du premier étage du niveau du raid (3 400 %, 160 %, 500 %) ; sa vie est donnée pour
+  3 personnages et suit la taille du groupe. Au niveau 2 : 7 072 points de vie, 54 d'attaque, 40 de défense, une
+  attaque toutes les 2,6 s. Réglé pour une équipe de niveau 20 : trois rangs B niveau 20 en équipement rare gagnent
+  presque toujours, en équipement peu commun environ une fois sur trois, trois rangs C en équipement commun perdent.
+- **Cible** : chaque attaque frappe un personnage encore debout, au hasard.
+- **Gros coup** : toutes les 4 attaques, le boss charge 1,5 s (événement `charge`), puis frappe tous les personnages
+  debout à 150 % de son attaque (`smash`, suivi d'un `hit` par personnage).
+- **Rage** : une fois, sous 30 % de sa vie (`rage`) : il attaque 40 % plus vite et 25 % plus fort.
+- Les personnages se battent comme en expédition (statistiques, critiques, compétences). Ce qu'une compétence fait au
+  boss vaut pour tout le groupe (`war_cry`, `shield_bash`, qui retarde aussi le gros coup). Un personnage à 0 point de
+  vie est hors combat (`down`). Le groupe perd quand tous sont tombés, ou au bout de 3 minutes.
+- **Récompenses** : si le boss meurt, le coffre contient l'or, les gemmes et les `rewardItems` objets de l'évènement
+  (tirés comme un coffre du même niveau), ce qu'ajoutent les porte-bonheur de tout le groupe, et un objet d'au moins la
+  rareté `rewardMinRarity` (les chances des raretés inférieures sont reportées sur les autres). Chaque personnage gagne
+  l'expérience de 10 étages du niveau du raid. Rien si le groupe perd.
+- **Durée** : 3 s d'arrivée du groupe, le combat, puis 2,5 s (ou la pause de la mort) : rien à accélérer.
+- `rewardMinRarity` vaut pour tout évènement : l'expédition d'un évènement qui va jusqu'au bout l'ajoute à son dernier
+  coffre.
+- Un client plus ancien ne voit pas les raids (`getEvents` sans `raids`) et `startEventExpedition` les refuse.
+
+Réponse de `startRaid` : `raid` vaut `{boss: {kind, name, hp, attack, defense, interval, smashEvery, chargeMs,
+ragePercent}, party: [{character, maxHp, hpEnd}], win, duration, bossHp, events, chest}` (`chest` : meilleure rareté du
+coffre, `null` s'il est vide). Un événement : `{t, type, by, hero, skill, amount, crit, hp, bossHp}` ; `type` vaut `hit`,
+`heal`, `dodge`, `skill`, `down`, `charge`, `smash` ou `rage` ; `by` vaut `c` (personnage) ou `m` (boss) ; `hero` est
+l'indice du personnage concerné dans `party` (celui qui agit, ou celui que le boss frappe ; absent pour `charge`,
+`smash`, `rage`) et `hp` sa vie après l'événement. À l'ouverture du coffre (`generateItemsForUser`), `xps` donne
+l'expérience de chaque personnage du groupe (`xp` : celle du premier) et `characters` le groupe.
 
 ### Recrutement
 

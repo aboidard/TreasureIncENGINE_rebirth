@@ -373,6 +373,172 @@ class ExpeditionEndpointsTest {
         assertEquals("mine", GameEvent.fromJson(mapper.readTree("{\"code\":\"x\",\"level\":2}")).biome());
         assertEquals("lac", GameEvent.fromJson(mapper.valueToTree(LAUNCH.toMap(NOW))).biome());
     }
+
+    // ---- raids
+
+    /** A raid on Fulbubulg for 3 characters, free and without daily limit: 5000 gold, 5 items and a rare one. */
+    private static GameEvent raid(String code, int level) {
+        return new GameEvent(code, "Raid à Gardakan", null, "gardakan", level, "mine", 1, 0, 5000, 5, 0, null, null,
+                true, 0, null, "Raid on Gardakan", null, GameEvent.RAID, 3, "fulbubulg", "rare");
+    }
+
+    /** Each character of the tests wears an epic sword and an epic armor. */
+    private void armParty() {
+        List<ItemInfo> worn = new ArrayList<>();
+        for (int num = 1; num <= 3; num++) {
+            worn.add(new ItemInfo(2 * num - 1, "épée épique", "d", 91, 10, "epic", "t", "t", Map.of("slot", 3, "for", 30)));
+            worn.add(new ItemInfo(2 * num, "armure épique", "d", 126, 10, "epic", "t", "t", Map.of("slot", 2, "con", 30)));
+        }
+        itemLists.put(PUB, new ItemList(true, worn));
+        for (int num = 1; num <= 3; num++) {
+            assertEquals(CharacterService.Status.OK,
+                    characters.equip(PUB, PRIV, num, 3, 2 * num - 1).await().indefinitely().status());
+            assertEquals(CharacterService.Status.OK,
+                    characters.equip(PUB, PRIV, num, 2, 2 * num).await().indefinitely().status());
+        }
+    }
+
+    private JsonNode startRaid(String code, String characters) throws Exception {
+        return call(endpoints.startRaid(), "\"private_key\":\"" + PRIV + "\",\"event\":\"" + code
+                + "\",\"characters\":" + characters);
+    }
+
+    @Test
+    void theRaidsAreOnlyListedForAClientThatKnowsThem() throws Exception {
+        events.save(LAUNCH).await().indefinitely();
+        events.save(raid("gardakan", 2)).await().indefinitely();
+
+        JsonNode older = call(endpoints.getEvents(), "\"private_key\":\"" + PRIV + "\"");
+        assertEquals(1, older.at("/payload/events").size(), "an older client would send one character");
+        assertEquals("expedition", older.at("/payload/events/0/kind").asText());
+
+        JsonNode list = call(endpoints.getEvents(), "\"private_key\":\"" + PRIV + "\",\"raids\":true")
+                .at("/payload/events");
+        assertEquals(2, list.size());
+        JsonNode raid = list.findParents("code").stream().filter(e -> e.get("code").asText().equals("gardakan"))
+                .findFirst().orElseThrow();
+        assertEquals("raid", raid.get("kind").asText());
+        assertEquals(3, raid.get("partySize").asInt());
+        assertEquals("fulbubulg", raid.get("boss").asText());
+        assertEquals("rare", raid.at("/rewards/minRarity").asText());
+        assertTrue(raid.get("remainingToday").isNull(), "no daily limit");
+    }
+
+    @Test
+    void aPartyOfThreeFightsTheBossAndStaysAwayUntilTheChestIsOpened() throws Exception {
+        events.save(raid("gardakan", 1)).await().indefinitely();
+        armParty();
+
+        JsonNode sent = startRaid("gardakan", "[2,1,3]");
+        assertEquals(200, sent.get("status").asInt(), sent.toString());
+        assertEquals(0, sent.at("/payload/money").asInt() - START_MONEY, "free");
+        JsonNode fight = sent.at("/payload/raid");
+        assertEquals("fulbubulg", fight.at("/boss/kind").asText());
+        assertEquals(3, fight.get("party").size());
+        assertEquals(2, fight.at("/party/0/character").asInt(), "in the order of the party");
+        assertTrue(fight.get("win").asBoolean(), "three well armed beginners beat the boss of the first level");
+        assertEquals("[2,1,3]", sent.at("/payload/characters").toString());
+        assertTrue(sent.at("/payload/timing/introMs").asInt() > 0);
+        assertFalse(fight.get("events").isEmpty());
+
+        Expedition expedition = stored.get(sent.at("/payload/expeditionId").asText());
+        assertEquals(List.of(2, 1, 3), expedition.characters());
+        assertEquals("event:gardakan", expedition.location());
+        // the whole party is busy, whatever it is sent to
+        assertEquals(409, startRaid("gardakan", "[1,2,3]").get("status").asInt());
+        assertEquals(409, start("\"location\":\"Mordak\",\"difficulty\":1,\"character\":3").get("status").asInt());
+
+        JsonNode chest = open(expedition.id());
+        assertEquals(200, chest.get("status").asInt());
+        assertEquals(5000, chest.at("/payload/money").asInt());
+        JsonNode found = chest.at("/payload/items");
+        assertEquals(6, found.size(), "5 items, and the rare one");
+        assertTrue(java.util.stream.StreamSupport.stream(found.spliterator(), false)
+                .anyMatch(item -> GameEvent.RARITIES.indexOf(item.get("rarity").asText()) >= 2), found.toString());
+        assertEquals(3, chest.at("/payload/xps").size(), "every character of the party earns its experience");
+        assertEquals(2, chest.at("/payload/xps/0/character").asInt());
+        assertEquals(chest.at("/payload/xps/0/gained").asInt(), chest.at("/payload/xps/2/gained").asInt());
+        assertEquals(2, chest.at("/payload/xp/character").asInt(), "an older client shows the first one");
+
+        assertEquals(200, startRaid("gardakan", "[1,2,3]").get("status").asInt(), "back home: they can go again");
+    }
+
+    @Test
+    void aPartyBeatenByTheBossBringsBackNothing() throws Exception {
+        events.save(raid("gardakan", 3)).await().indefinitely();
+        JsonNode sent = startRaid("gardakan", "[1,2,3]");
+        assertEquals(200, sent.get("status").asInt());
+        assertFalse(sent.at("/payload/raid/win").asBoolean(), "beginners cannot beat the boss of the third level");
+        assertTrue(sent.at("/payload/raid/chest").isNull());
+
+        JsonNode chest = open(sent.at("/payload/expeditionId").asText());
+        assertEquals(200, chest.get("status").asInt());
+        assertEquals(0, chest.at("/payload/items").size());
+        assertEquals(0, chest.at("/payload/money").asInt());
+        assertEquals(0, chest.at("/payload/floorsCompleted").asInt());
+        assertEquals(1, chest.at("/payload/floors").asInt());
+    }
+
+    @Test
+    void aRaidAsksForExactlyItsPartyOfDifferentCharacters() throws Exception {
+        events.save(raid("gardakan", 1)).await().indefinitely();
+        events.save(LAUNCH).await().indefinitely();
+        assertEquals(400, startRaid("gardakan", "[1,2]").get("status").asInt(), "too few");
+        assertEquals(3, startRaid("gardakan", "[1,2]").at("/payload/partySize").asInt());
+        assertEquals(400, startRaid("gardakan", "[1,1,2]").get("status").asInt(), "the same one twice");
+        assertEquals(400, startRaid("gardakan", "[1,2,3,4]").get("status").asInt(), "too many");
+        assertEquals(400, startRaid("gardakan", "3").get("status").asInt());
+        assertEquals(404, startRaid("morgoth", "[1,2,3]").get("status").asInt());
+        assertEquals(400, startRaid("lancement", "[1,2,3]").get("status").asInt(), "not a raid");
+        assertEquals(400, startEvent("gardakan").get("status").asInt(), "a raid is not sent one character");
+        assertEquals(404, startRaid("gardakan", "[1,2,5]").get("status").asInt(), "a character the user does not have");
+        assertTrue(stored.isEmpty());
+    }
+
+    @Test
+    void aRaidIsCheckedWhenMaestroSavesIt() throws Exception {
+        GameEvent e = GameEvent.parse(mapper.readTree("{\"code\":\"gardakan\",\"name\":\"Raid\",\"level\":2,"
+                + "\"kind\":\"raid\",\"floors\":7,\"rewards\":{\"money\":5000,\"items\":5,\"minRarity\":\"Rare\"}}"));
+        assertTrue(e.raid());
+        assertEquals(1, e.floors(), "a raid is one fight");
+        assertEquals(3, e.partySize());
+        assertEquals("fulbubulg", e.boss());
+        assertEquals("rare", e.rewardMinRarity());
+        assertEquals(e, GameEvent.fromJson(mapper.valueToTree(e.toMap(NOW))), "mirrored in Redis as it is");
+
+        GameEvent expedition = GameEvent.parse(mapper.readTree(
+                "{\"code\":\"x\",\"name\":\"X\",\"level\":1,\"floors\":10,\"partySize\":3}"));
+        assertFalse(expedition.raid());
+        assertEquals(1, expedition.partySize(), "one character goes down the floors");
+        assertNull(expedition.boss());
+        assertNull(expedition.rewardMinRarity());
+
+        assertThrows(IllegalArgumentException.class, () -> GameEvent.parse(mapper.readTree(
+                "{\"code\":\"x\",\"name\":\"X\",\"level\":1,\"kind\":\"siege\"}")));
+        assertThrows(IllegalArgumentException.class, () -> GameEvent.parse(mapper.readTree(
+                "{\"code\":\"x\",\"name\":\"X\",\"level\":1,\"kind\":\"raid\",\"boss\":\"smaug\"}")));
+        assertThrows(IllegalArgumentException.class, () -> GameEvent.parse(mapper.readTree(
+                "{\"code\":\"x\",\"name\":\"X\",\"level\":1,\"kind\":\"raid\",\"partySize\":7}")));
+        assertThrows(IllegalArgumentException.class, () -> GameEvent.parse(mapper.readTree(
+                "{\"code\":\"x\",\"name\":\"X\",\"level\":1,\"floors\":3,\"rewards\":{\"minRarity\":\"mythic\"}}")));
+        // an event mirrored before the raids is an expedition of one character
+        GameEvent old = GameEvent.fromJson(mapper.readTree("{\"code\":\"x\",\"level\":2}"));
+        assertFalse(old.raid());
+        assertEquals(1, old.partySize());
+    }
+
+    @Test
+    void theChestOfAnEventMayPromiseAnItemOfAtLeastARarity() throws Exception {
+        events.save(new GameEvent("noel", "Noël", null, null, 1, "mine", 3, 0, 0, 2, 0, null, null, true, 0, null,
+                null, null, GameEvent.EXPEDITION, 1, null, "epic")).await().indefinitely();
+        JsonNode sent = startEvent("noel");
+        assertEquals(200, sent.get("status").asInt());
+        JsonNode found = open(sent.at("/payload/expeditionId").asText()).at("/payload/items");
+        assertEquals(3, found.size(), "2 items, and the promised one");
+        assertTrue(java.util.stream.StreamSupport.stream(found.spliterator(), false)
+                .anyMatch(item -> GameEvent.RARITIES.indexOf(item.get("rarity").asText()) >= 3), found.toString());
+    }
+
     private int nextCharacter;
 
     private static String digKey(String location, int caseId) {

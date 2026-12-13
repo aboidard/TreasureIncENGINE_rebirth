@@ -18,6 +18,20 @@ record ExpeditionTiming(long fastestMs, long nominalMs) {
     private static final int FIRST_POSITION = 5;
     private static final int LAST_POSITION = 95;
 
+    /** How long the client shows the party arriving before the fight of a raid, in ms. */
+    static final int RAID_INTRO_MS = 3000;
+    /** How long the client shows the end of the fight of a raid, when the boss fell, in ms. */
+    static final int RAID_END_MS = 2500;
+
+    /**
+     * A raid: the party arrives, fights, then the client shows the end of the fight; nothing the player can hurry.
+     */
+    static ExpeditionTiming ofRaid(org.bogomips.treasureInc.engine.combat.RaidCombat.Result fight,
+                                   ExpeditionConfig.Timing timing) {
+        long total = RAID_INTRO_MS + fight.duration() + (fight.win() ? RAID_END_MS : timing.deathMs());
+        return new ExpeditionTiming(total, total);
+    }
+
     static ExpeditionTiming of(ExpeditionRun run, ExpeditionConfig.Timing timing) {
         double walk = 0;
         long fixed = 0;

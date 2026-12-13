@@ -6,6 +6,9 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.bogomips.treasureInc.engine.character.CharacterService;
 import org.bogomips.treasureInc.engine.character.CharacterService.XpGain;
+import org.bogomips.treasureInc.engine.combat.Boss;
+import org.bogomips.treasureInc.engine.combat.Fighter;
+import org.bogomips.treasureInc.engine.combat.RaidCombat;
 import org.bogomips.treasureInc.engine.events.EventService;
 import org.bogomips.treasureInc.engine.events.GameEvent;
 import org.bogomips.treasureInc.engine.user.UserInfo;
@@ -24,6 +27,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -177,7 +181,7 @@ class ExpeditionService {
                             ExpeditionRules.share(rules.xpAtLevel(event.level(), floors, NO_RARITY),
                                     run.floorsCompleted(), floors),
                             run.floorsCompleted(), run.bonusItems(), run.monstersFought(), event.level(),
-                            event.rewardGems(), event.rewardMoney(), null), run);
+                            event.rewardGems(), event.rewardMoney(), null, event.rewardMinRarity()), run);
                     return drawChests(publicKey, expedition, run).flatMap(drawn -> store.put(publicKey, drawn.expedition())
                             .flatMap(v -> events.countRun(publicKey, event.code()))
                             .replaceWith(new StartResult(SpendResult.Status.OK, drawn.expedition(), user.money(),
@@ -185,6 +189,116 @@ class ExpeditionService {
                 });
             });
         });
+    }
+
+    /**
+     * Sends a party to the raid of an event, for free: the characters fight its boss together (see {@link RaidCombat}),
+     * as they are now. Like the expedition of an event, refused ({@link StartResult#limitReached}) once the player sent
+     * as many there today as the event allows. Every character of the party is busy until the chest is opened; the
+     * chest holds the rewards of the event when the boss died, nothing otherwise.
+     *
+     * @param party the numbers of the characters, all different, as many as the event asks for (checked by the caller)
+     */
+    Uni<RaidStart> startRaid(String publicKey, String privateKey, GameEvent event, List<Integer> party) {
+        return lock.withLock(publicKey, () -> store.list(publicKey).flatMap(underWay -> {
+            Map<Integer, CharacterService.Busy> busy = busyCharacters(underWay);
+            if (party.stream().anyMatch(busy::containsKey)) {
+                // the credentials are still checked first, so a busy character tells nothing to a stranger
+                return users.openSession(publicKey, privateKey).map(user -> RaidStart.refused(user == null
+                        ? StartResult.refused(SpendResult.Status.UNAUTHORIZED, 0, false, false)
+                        : StartResult.refused(SpendResult.Status.OK, user.money(), true, false)));
+            }
+            return ownsAll(publicKey, party).flatMap(owned -> owned
+                    ? sendRaid(publicKey, privateKey, event, party)
+                    : users.openSession(publicKey, privateKey).map(user -> RaidStart.refused(user == null
+                            ? StartResult.refused(SpendResult.Status.UNAUTHORIZED, 0, false, false)
+                            : StartResult.refused(SpendResult.Status.OK, user.money(), false, true))));
+        }));
+    }
+
+    /** Whether the user has every one of these characters. */
+    private Uni<Boolean> ownsAll(String publicKey, List<Integer> party) {
+        Uni<Boolean> all = Uni.createFrom().item(true);
+        for (int num : party) {
+            all = all.flatMap(owned -> owned ? characters.ownsLocked(publicKey, num) : Uni.createFrom().item(false));
+        }
+        return all;
+    }
+
+    /** The fighters of the party, in its order. */
+    private Uni<List<Fighter>> fighters(String publicKey, List<Integer> party) {
+        Uni<List<Fighter>> fighters = Uni.createFrom().item(List.of());
+        for (int num : party) {
+            fighters = fighters.flatMap(before -> characters.fighterLocked(publicKey, num).map(fighter -> {
+                List<Fighter> all = new ArrayList<>(before);
+                all.add(fighter);
+                return all;
+            }));
+        }
+        return fighters;
+    }
+
+    private Uni<RaidStart> sendRaid(String publicKey, String privateKey, GameEvent event, List<Integer> party) {
+        return users.openSession(publicKey, privateKey).flatMap(user -> {
+            if (user == null) {
+                return Uni.createFrom().item(RaidStart.refused(
+                        StartResult.refused(SpendResult.Status.UNAUTHORIZED, 0, false, false)));
+            }
+            return events.runsToday(publicKey, event.code()).flatMap(runs -> {
+                if (event.maxPerDay() > 0 && runs >= event.maxPerDay()) {
+                    return Uni.createFrom().item(RaidStart.refused(new StartResult(SpendResult.Status.OK, null,
+                            user.money(), false, false, null, true)));
+                }
+                // the characters fight as they are now: their equipment cannot change before they are back
+                return fighters(publicKey, party).flatMap(fighters -> {
+                    Boss boss = Boss.of(event.boss(), event.level(), party.size());
+                    RaidCombat.Result fight = RaidCombat.fight(fighters, boss, random);
+                    int completed = fight.win() ? 1 : 0;
+                    Expedition expedition = new Expedition(UUID.randomUUID().toString(), event.location(),
+                            RAID_FLOORS, NO_RARITY, event.rewardItems(), clock.instant().toString(), party.get(0),
+                            ExpeditionRules.share(rules.xpAtLevel(event.level(), RAID_XP_FLOORS, NO_RARITY),
+                                    completed, RAID_FLOORS),
+                            completed, 0, 1, event.level(), event.rewardGems(), event.rewardMoney(),
+                            List.copyOf(party), event.rewardMinRarity());
+                    ExpeditionConfig.Timing timing = rules.timing();
+                    Expedition timed = expedition.withTiming(ExpeditionTiming.ofRaid(fight, timing),
+                            timing.toleranceMs());
+                    return drawRaidChest(publicKey, timed).flatMap(drawn -> store.put(publicKey, drawn)
+                            .flatMap(v -> events.countRun(publicKey, event.code()))
+                            .replaceWith(new RaidStart(new StartResult(SpendResult.Status.OK, drawn, user.money(),
+                                    false, false, null, false), boss, fight, ItemService.bestRarity(drawn.loot()))));
+                });
+            });
+        });
+    }
+
+    /**
+     * The chest of a raid, drawn when the party leaves: the items of the event, those the luck charms of the
+     * characters add, and the item of at least the rarity the event promises. Empty when the boss won.
+     */
+    private Uni<Expedition> drawRaidChest(String publicKey, Expedition expedition) {
+        if (expedition.completed() < RAID_FLOORS) {
+            return Uni.createFrom().item(expedition.withLoot(List.of()));
+        }
+        List<Integer> loot = lootOf(expedition);
+        Uni<Integer> lucky = expedition.itemCount() > 0 ? luckyItems(publicKey, expedition) : Uni.createFrom().item(0);
+        return lucky.map(bonus -> {
+            List<ItemInfo> chest = new ArrayList<>(items.roll(expedition.itemCount() + bonus, loot));
+            if (expedition.minRarity() != null) {
+                chest.add(items.rollAtLeast(loot, expedition.minRarity()));
+            }
+            return expedition.withLoot(List.copyOf(chest));
+        });
+    }
+
+    /** A raid is one fight: one floor, whose chest is that of the raid. */
+    static final int RAID_FLOORS = 1;
+    /** The experience a character earns in a raid: that of so many floors of the level of the raid. */
+    static final int RAID_XP_FLOORS = 10;
+
+    /** Whether these numbers make a party: as many as asked, all different. */
+    static boolean isParty(List<Integer> party, int size) {
+        return party != null && party.size() == size && new HashSet<>(party).size() == size;
     }
 
     /**
@@ -299,7 +413,11 @@ class ExpeditionService {
                         count += run.floors().get(completed).looted();
                     }
                 }
-                List<ItemInfo> chest = items.roll(count, loot);
+                List<ItemInfo> chest = new ArrayList<>(items.roll(count, loot));
+                if (floor == floors && expedition.minRarity() != null) {
+                    // the item the event promises to whoever reaches the end
+                    chest.add(items.rollAtLeast(loot, expedition.minRarity()));
+                }
                 all.addAll(chest);
                 chests.add(ItemService.bestRarity(chest));
             }
@@ -330,7 +448,7 @@ class ExpeditionService {
                     return Uni.createFrom().item(OpenResult.of(OpenResult.Status.NOT_FOUND));
                 }
                 if (!expedition.isBack(clock.instant())) {
-                    return Uni.createFrom().item(new OpenResult(OpenResult.Status.NOT_BACK, List.of(), null,
+                    return Uni.createFrom().item(new OpenResult(OpenResult.Status.NOT_BACK, List.of(), List.of(),
                             expedition, 0, 0, null));
                 }
                 return chestItems(publicKey, privateKey, expedition)
@@ -395,31 +513,52 @@ class ExpeditionService {
 
     /** How many items the luck charms of the expedition's character add to its chest. */
     private Uni<Integer> luckyItems(String publicKey, Expedition expedition) {
-        if (expedition.character() == null) {
+        List<Integer> party = expedition.party();
+        if (party.isEmpty()) {
             return Uni.createFrom().item(0);
         }
-        return characters.equippedLocked(publicKey, expedition.character()).map(worn -> (int) worn.stream()
-                .filter(item -> Equipment.hasSkill(item.stats(), Skill.LUCK_CHARM))
-                .filter(item -> random.nextInt(100) < Skill.LUCK_CHARM_CHANCE)
-                .count());
+        // one after the other: the draws of the luck charms follow the order of the party
+        Uni<Integer> found = Uni.createFrom().item(0);
+        for (int num : party) {
+            found = found.flatMap(before -> characters.equippedLocked(publicKey, num).map(worn -> before + (int) worn
+                    .stream()
+                    .filter(item -> Equipment.hasSkill(item.stats(), Skill.LUCK_CHARM))
+                    .filter(item -> random.nextInt(100) < Skill.LUCK_CHARM_CHANCE)
+                    .count()));
+        }
+        return found;
     }
 
-    /** What the expedition brings to its character; null when nobody led it, or a character the user lost. */
-    private Uni<XpGain> experience(String publicKey, Expedition expedition) {
-        if (expedition.character() == null) {
-            return Uni.createFrom().nullItem();
+    /**
+     * What the expedition brings to each of its characters, in the order of its party: nothing for a character the
+     * user lost; an empty list when nobody led it. Each character of a raid earns the whole experience.
+     */
+    private Uni<List<XpGain>> experience(String publicKey, Expedition expedition) {
+        List<Integer> party = expedition.party();
+        if (party.isEmpty()) {
+            return Uni.createFrom().item(List.of());
         }
         // an expedition sent before the levels existed has no points of its own
         int xp = expedition.xp() != null ? expedition.xp()
                 : rules.xp(expedition.location(), expedition.difficulty(), expedition.rarity());
-        return characters.gainXpLocked(publicKey, expedition.character(), xp);
+        Uni<List<XpGain>> gains = Uni.createFrom().item(List.of());
+        for (int num : party) {
+            gains = gains.flatMap(before -> characters.gainXpLocked(publicKey, num, xp).map(gain -> {
+                List<XpGain> all = new ArrayList<>(before);
+                if (gain != null) {
+                    all.add(gain);
+                }
+                return all;
+            }));
+        }
+        return gains;
     }
 
     /** The expedition under way of each busy character, by character number. */
     static Map<Integer, CharacterService.Busy> busyCharacters(List<Expedition> underWay) {
         Map<Integer, CharacterService.Busy> busy = new TreeMap<>();
-        underWay.stream().filter(e -> e.character() != null)
-                .forEach(e -> busy.put(e.character(), new CharacterService.Busy(e.id(), e.readyAt())));
+        underWay.forEach(e -> e.party()
+                .forEach(num -> busy.put(num, new CharacterService.Busy(e.id(), e.readyAt()))));
         return busy;
     }
 
@@ -453,7 +592,9 @@ class ExpeditionService {
             @JsonProperty("money") Integer money,
             @JsonProperty("loot") List<ItemInfo> loot,
             @JsonProperty("fastestAt") String fastestAt,
-            @JsonProperty("readyAt") String readyAt) {
+            @JsonProperty("readyAt") String readyAt,
+            @JsonProperty("characters") List<Integer> characters,
+            @JsonProperty("minRarity") String minRarity) {
 
         /**
          * An expedition to a location of the story. level, gems and money are only set for an event: its level
@@ -472,13 +613,25 @@ class ExpeditionService {
                    Integer character, Integer xp, Integer floorsCompleted, Integer bonusItems, Integer monsters,
                    Integer level, Integer gems, Integer money, List<ItemInfo> loot) {
             this(id, location, difficulty, rarity, itemCount, createdAt, character, xp, floorsCompleted, bonusItems,
-                    monsters, level, gems, money, loot, null, null);
+                    monsters, level, gems, money, loot, null, null, null, null);
+        }
+
+        /**
+         * An expedition to an event: like above, with the item of at least minRarity its chest also holds when the
+         * end is reached (null: none), and, for a raid, every character of its party (character is the first one).
+         */
+        Expedition(String id, String location, int difficulty, int rarity, int itemCount, String createdAt,
+                   Integer character, Integer xp, Integer floorsCompleted, Integer bonusItems, Integer monsters,
+                   Integer level, Integer gems, Integer money, List<Integer> characters, String minRarity) {
+            this(id, location, difficulty, rarity, itemCount, createdAt, character, xp, floorsCompleted, bonusItems,
+                    monsters, level, gems, money, null, null, null, characters, minRarity);
         }
 
         /** The same expedition, its chests holding these items. */
         Expedition withLoot(List<ItemInfo> loot) {
             return new Expedition(id, location, difficulty, rarity, itemCount, createdAt, character, xp,
-                    floorsCompleted, bonusItems, monsters, level, gems, money, loot, fastestAt, readyAt);
+                    floorsCompleted, bonusItems, monsters, level, gems, money, loot, fastestAt, readyAt, characters,
+                    minRarity);
         }
 
         /** The same expedition, sent at createdAt and taking this time. */
@@ -488,7 +641,23 @@ class ExpeditionService {
             return new Expedition(id, location, difficulty, rarity, itemCount, createdAt, character, xp,
                     floorsCompleted, bonusItems, monsters, level, gems, money, loot,
                     sent.plusMillis(Math.max(0, timing.fastestMs() - toleranceMs)).toString(),
-                    sent.plusMillis(timing.nominalMs()).toString());
+                    sent.plusMillis(timing.nominalMs()).toString(), characters, minRarity);
+        }
+
+        /**
+         * Every character of the expedition: the party of a raid, otherwise its only character (none for an
+         * expedition sent before the characters).
+         */
+        List<Integer> party() {
+            if (characters != null && !characters.isEmpty()) {
+                return characters;
+            }
+            return character == null ? List.of() : List.of(character);
+        }
+
+        /** Whether a party fought a boss: one expedition for several characters. */
+        boolean raid() {
+            return characters != null && !characters.isEmpty();
         }
 
         /** Whether the chest can be opened at this time: always for an expedition sent before the durations. */
@@ -544,16 +713,33 @@ class ExpeditionService {
     }
 
     /**
-     * xp is what the character of the expedition earned; null when nobody led it.
+     * The departure of a raid: like that of an expedition (the expedition is null unless it left), with the boss its
+     * party fights, the fight as the server played it, and the best rarity of its chest (null when empty).
+     */
+    record RaidStart(StartResult result, Boss boss, RaidCombat.Result fight, String chest) {
+
+        static RaidStart refused(StartResult result) {
+            return new RaidStart(result, null, null, null);
+        }
+    }
+
+    /**
+     * xps is what each character of the expedition earned, in the order of its party: one character, or the party
+     * of a raid; empty when nobody led it.
      * expedition is the expedition whose chest was opened, or that is not back yet (NOT_BACK); null otherwise.
      */
-    record OpenResult(Status status, List<ItemInfo> items, XpGain xp, Expedition expedition, int gems, int money,
-                      UserInfo balance) {
+    record OpenResult(Status status, List<ItemInfo> items, List<XpGain> xps, Expedition expedition, int gems,
+                      int money, UserInfo balance) {
 
         enum Status { OK, UNAUTHORIZED, NOT_FOUND, NOT_BACK }
 
         static OpenResult of(Status status) {
-            return new OpenResult(status, List.of(), null, null, 0, 0, null);
+            return new OpenResult(status, List.of(), List.of(), null, 0, 0, null);
+        }
+
+        /** What the character leading the expedition earned (the first of a raid); null when nobody led it. */
+        XpGain xp() {
+            return xps == null || xps.isEmpty() ? null : xps.get(0);
         }
     }
 

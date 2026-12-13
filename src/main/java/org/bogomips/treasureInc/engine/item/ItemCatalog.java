@@ -245,6 +245,39 @@ class ItemCatalog {
         return generate(id, Rarity.fromRoll(random.nextInt(1000) + 1, rarityWeights));
     }
 
+    /**
+     * An item of at least this rarity: the rarity is drawn from these chances (per mille, from common to legendary)
+     * left to the rarities from this one up; the rarity itself when they leave it no chance.
+     */
+    public ItemInfo generateAtLeast(int id, List<Integer> rarityWeights, Rarity min) {
+        return generate(id, rarityAtLeast(rarityWeights, min, random.nextInt(1000) + 1));
+    }
+
+    /**
+     * The rarity of an item of at least {@code min}: the chances of the rarities below it are given to the others, in
+     * proportion to their own.
+     *
+     * @param roll a number in 1..1000
+     */
+    static Rarity rarityAtLeast(List<Integer> rarityWeights, Rarity min, int roll) {
+        Rarity[] all = Rarity.values();
+        long total = 0;
+        for (int i = min.ordinal(); i < all.length && i < rarityWeights.size(); i++) {
+            total += Math.max(0, rarityWeights.get(i));
+        }
+        if (total <= 0) {
+            return min;
+        }
+        long threshold = 0;
+        for (int i = min.ordinal(); i < all.length && i < rarityWeights.size(); i++) {
+            threshold += Math.max(0, rarityWeights.get(i));
+            if (roll * total <= threshold * 1000) {
+                return all[i];
+            }
+        }
+        return all[Math.min(all.length, rarityWeights.size()) - 1];
+    }
+
     /** An item of this rarity, otherwise made like {@link #generate(int)}. */
     public ItemInfo generate(int id, Rarity rarity) {
         int price = (random.nextInt(1000) + 1000) * rarity.coef();

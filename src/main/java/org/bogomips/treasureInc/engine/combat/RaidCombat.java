@@ -1,0 +1,408 @@
+package org.bogomips.treasureInc.engine.combat;
+
+import org.bogomips.treasureInc.engine.item.Equipment.Skill;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.random.RandomGenerator;
+
+/**
+ * The fight of a raid: a party of characters against a {@link Boss}, played at once from start to end like a
+ * {@link Combat}, which it follows for everything a character does (its speed, its critical hits, its active skills).
+ * <p>
+ * Each character attacks every "interval" milliseconds; the boss hits one of those still standing, at random, and
+ * every {@link Boss#smashEvery} attacks charges a blow that strikes them all (see {@link Boss}). A character whose
+ * life falls to zero is out of the fight. The party wins when the boss dies; it loses when every character fell, or
+ * after {@value #MAX_DURATION} ms.
+ * <p>
+ * What a skill does to the boss is shared by the party: one war cry weakens the boss for everyone, one shield bash
+ * stuns it (and delays the blow it charges).
+ */
+public final class RaidCombat {
+
+    static final int TICK = Combat.TICK;
+    static final int MAX_DURATION = 180_000;
+
+    /** The two sides of a fight, as written in the events. */
+    public static final String CHARACTER = Combat.CHARACTER;
+    public static final String BOSS = Combat.MONSTER;
+
+    private final Boss boss;
+    private final RandomGenerator random;
+    private final List<Hero> heroes = new ArrayList<>();
+    private final List<Event> events = new ArrayList<>();
+
+    private int time;
+    private int bossHp;
+    private int nextBossAttack;
+    private int bossAttacks;
+    /** When the charged blow falls; 0 when the boss charges none. */
+    private int smashAt;
+    private boolean rage;
+    private int warCryUntil;
+
+    private RaidCombat(List<Fighter> party, Boss boss, RandomGenerator random) {
+        this.boss = boss;
+        this.random = random;
+        this.bossHp = boss.hp();
+        for (int i = 0; i < party.size(); i++) {
+            heroes.add(new Hero(i, party.get(i)));
+        }
+    }
+
+    /**
+     * @param party the characters, in the order the client places them: the events name them by their index there
+     */
+    public static Result fight(List<Fighter> party, Boss boss, RandomGenerator random) {
+        if (party.isEmpty()) {
+            throw new IllegalArgumentException("a raid needs a party");
+        }
+        return new RaidCombat(party, boss, random).run();
+    }
+
+    private Result run() {
+        start();
+        while (bossHp > 0 && standing() > 0 && time < MAX_DURATION) {
+            time += TICK;
+            for (Hero hero : heroes) {
+                if (bossHp > 0 && hero.alive()) {
+                    hero.poison();
+                }
+            }
+            for (Hero hero : heroes) {
+                if (bossHp > 0 && hero.alive() && hero.fighter.has(Skill.SHIELD_BASH) && time >= hero.nextShieldBash) {
+                    hero.nextShieldBash = time + Combat.SHIELD_BASH_EVERY;
+                    stun(Combat.SHIELD_BASH_STUN);
+                    hero.skill(Skill.SHIELD_BASH);
+                }
+            }
+            for (Hero hero : heroes) {
+                if (bossHp > 0 && hero.alive() && time >= hero.nextAttack) {
+                    hero.attack();
+                }
+            }
+            if (bossHp > 0) {
+                anger();
+            }
+            if (bossHp > 0 && smashAt > 0 && time >= smashAt) {
+                smash();
+            } else if (bossHp > 0 && smashAt == 0 && time >= nextBossAttack) {
+                bossAttack();
+            }
+            for (Hero hero : heroes) {
+                if (bossHp > 0 && hero.alive()) {
+                    hero.wounded();
+                }
+            }
+        }
+        boolean win = bossHp <= 0 && standing() > 0;
+        List<HeroResult> party = heroes.stream().map(h -> new HeroResult(h.fighter.maxHp(), h.hp)).toList();
+        return new Result(win, time, bossHp, party, List.copyOf(events));
+    }
+
+    private int standing() {
+        return (int) heroes.stream().filter(Hero::alive).count();
+    }
+
+    private void start() {
+        nextBossAttack = boss.interval();
+        for (Hero hero : heroes) {
+            hero.start();
+        }
+    }
+
+    /** The boss stops attacking for a while; a blow it charges falls later. */
+    private void stun(int duration) {
+        nextBossAttack = Math.max(nextBossAttack, time) + duration;
+        if (smashAt > 0) {
+            smashAt = Math.max(smashAt, time) + duration;
+        }
+    }
+
+    private int bossInterval() {
+        return rage ? Math.max(Fighter.MIN_INTERVAL, boss.interval() * 100 / boss.rageSpeedPercent())
+                : boss.interval();
+    }
+
+    private double bossAttack(int percent) {
+        double attack = boss.attack() * percent / 100.0 * (rage ? boss.rageAttackPercent() / 100.0 : 1);
+        return attack * (time < warCryUntil ? Combat.WAR_CRY_ATTACK_PERCENT / 100.0 : 1);
+    }
+
+    /** Once, when its life falls low enough: the boss attacks faster and harder until the end. */
+    private void anger() {
+        if (!rage && bossHp * 100L <= (long) boss.hp() * boss.ragePercent()) {
+            rage = true;
+            events.add(new Event(time, Event.RAGE, BOSS, -1, null, 0, false, -1, bossHp));
+        }
+    }
+
+    /** An ordinary attack on one character standing, at random; every few attacks, a blow is charged instead. */
+    private void bossAttack() {
+        bossAttacks++;
+        if (boss.smashEvery() > 0 && bossAttacks % boss.smashEvery() == 0) {
+            smashAt = time + boss.chargeMs();
+            events.add(new Event(time, Event.CHARGE, BOSS, -1, null, 0, false, -1, bossHp));
+            return;
+        }
+        nextBossAttack = time + bossInterval();
+        List<Hero> standing = heroes.stream().filter(Hero::alive).toList();
+        Hero target = standing.get(random.nextInt(standing.size()));
+        target.receive(bossAttack(100));
+    }
+
+    /** The charged blow: every character standing is hit. */
+    private void smash() {
+        smashAt = 0;
+        nextBossAttack = time + bossInterval();
+        events.add(new Event(time, Event.SMASH, BOSS, -1, null, 0, false, -1, bossHp));
+        for (Hero hero : heroes) {
+            if (hero.alive() && bossHp > 0) {
+                hero.receive(bossAttack(boss.smashPercent()));
+            }
+        }
+    }
+
+    /** A character of the party and what it did in the fight so far: its own part of {@link Combat}. */
+    private final class Hero {
+        final int index;
+        final Fighter fighter;
+        int hp;
+        int nextAttack;
+        int attacks;
+        boolean lastStandLeft;
+        boolean finishUsed;
+        boolean secondWindUsed;
+        boolean berserkUsed;
+        int engagementUntil;
+        int berserkUntil;
+        int untouchableUntil;
+        int nextShieldBash = Combat.SHIELD_BASH_FIRST;
+        int nextDrain;
+        int nextPoison;
+        int poisonUntil;
+        int nextPoisonTick;
+
+        Hero(int index, Fighter fighter) {
+            this.index = index;
+            this.fighter = fighter;
+            this.hp = fighter.maxHp();
+            this.lastStandLeft = fighter.has(Skill.LAST_STAND);
+        }
+
+        boolean alive() {
+            return hp > 0;
+        }
+
+        void start() {
+            nextAttack = fighter.interval();
+            if (fighter.has(Skill.ENGAGEMENT)) {
+                engagementUntil = Combat.ENGAGEMENT_DURATION;
+                skill(Skill.ENGAGEMENT);
+            }
+            if (fighter.has(Skill.WAR_CRY)) {
+                warCryUntil = Math.max(warCryUntil, Combat.WAR_CRY_DURATION);
+                skill(Skill.WAR_CRY);
+            }
+            if (fighter.has(Skill.AMBUSH)) {
+                hit(Combat.AMBUSH_PERCENT, Skill.AMBUSH, false);
+            }
+        }
+
+        void attack() {
+            attacks++;
+            nextAttack = time + (time < berserkUntil ? fighter.interval() * 100 / Combat.BERSERK_SPEED_PERCENT
+                    : fighter.interval());
+            if (fighter.has(Skill.FINISH_HIM) && !finishUsed
+                    && bossHp * 100L < (long) boss.hp() * Combat.FINISH_HIM_LIFE_PERCENT) {
+                finishUsed = true;
+                hit(Combat.FINISH_HIM_PERCENT, Skill.FINISH_HIM, true);
+            } else if (fighter.has(Skill.DRAIN) && time >= nextDrain && hp < fighter.maxHp()) {
+                nextDrain = time + Combat.DRAIN_EVERY;
+                heal(hit(100, Skill.DRAIN, false), Skill.DRAIN);
+            } else {
+                hit(100, null, false);
+            }
+            if (bossHp > 0 && fighter.has(Skill.DOUBLE_STRIKE) && attacks % Combat.DOUBLE_STRIKE_EVERY == 0) {
+                hit(100, Skill.DOUBLE_STRIKE, false);
+            }
+            if (bossHp > 0 && fighter.has(Skill.POISON) && time >= nextPoison) {
+                nextPoison = time + Combat.POISON_EVERY;
+                poisonUntil = time + Combat.POISON_DURATION;
+                nextPoisonTick = time + Combat.POISON_TICK;
+                skill(Skill.POISON);
+            }
+        }
+
+        /** A hit of this character on the boss; returns the damage done. */
+        int hit(int percent, Skill skill, boolean critical) {
+            boolean crit = critical || (fighter.critChance() > 0 && random.nextInt(100) < fighter.critChance());
+            double attack = fighter.attack() * percent / 100.0 * (crit && !critical ? Combat.CRIT_PERCENT / 100.0 : 1);
+            int damage = Math.min(bossHp, Combat.damage(attack, boss.defense()));
+            bossHp -= damage;
+            events.add(new Event(time, Event.HIT, CHARACTER, index, skill, damage, crit, hp, bossHp));
+            return damage;
+        }
+
+        /** A blow of the boss on this character, of this attack. */
+        void receive(double attack) {
+            if (time < untouchableUntil) {
+                events.add(new Event(time, Event.DODGE, CHARACTER, index, Skill.LAST_STAND, 0, false, hp, bossHp));
+                return;
+            }
+            if (fighter.dodgeChance() > 0 && random.nextInt(100) < fighter.dodgeChance()) {
+                events.add(new Event(time, Event.DODGE, CHARACTER, index, Skill.DODGE, 0, false, hp, bossHp));
+                return;
+            }
+            double defense = fighter.defense()
+                    * (time < engagementUntil ? Combat.ENGAGEMENT_DEFENSE_PERCENT / 100.0 : 1);
+            int damage = Math.min(hp, Combat.damage(attack, defense));
+            hp -= damage;
+            boolean saved = hp <= 0 && lastStandLeft;
+            if (saved) {
+                hp = 1;
+            }
+            events.add(new Event(time, Event.HIT, BOSS, index, null, damage, false, hp, bossHp));
+            if (saved) {
+                lastStandLeft = false;
+                untouchableUntil = time + Combat.LAST_STAND_DURATION;
+                skill(Skill.LAST_STAND);
+            }
+            if (hp <= 0) {
+                events.add(new Event(time, Event.DOWN, CHARACTER, index, null, 0, false, 0, bossHp));
+                return;
+            }
+            if (fighter.has(Skill.THORNS)) {
+                int back = Math.min(bossHp, Math.max(1, Math.round(damage * Combat.THORNS_PERCENT / 100f)));
+                bossHp -= back;
+                events.add(new Event(time, Event.HIT, CHARACTER, index, Skill.THORNS, back, false, hp, bossHp));
+            }
+            if (bossHp > 0 && fighter.has(Skill.RIPOSTE) && random.nextInt(100) < Combat.RIPOSTE_CHANCE) {
+                hit(100, Skill.RIPOSTE, false);
+            }
+        }
+
+        void poison() {
+            if (time <= poisonUntil && nextPoisonTick > 0 && time >= nextPoisonTick) {
+                nextPoisonTick += Combat.POISON_TICK;
+                int damage = Math.min(bossHp,
+                        Math.max(1, Math.round(fighter.attack() * Combat.POISON_PERCENT / 100f)));
+                bossHp -= damage;
+                events.add(new Event(time, Event.HIT, CHARACTER, index, Skill.POISON, damage, false, hp, bossHp));
+            }
+        }
+
+        void wounded() {
+            if (fighter.has(Skill.BERSERK) && !berserkUsed
+                    && hp * 100 <= fighter.maxHp() * Combat.BERSERK_LIFE_PERCENT) {
+                berserkUsed = true;
+                berserkUntil = time + Combat.BERSERK_DURATION;
+                skill(Skill.BERSERK);
+            }
+            if (fighter.has(Skill.SECOND_WIND) && !secondWindUsed
+                    && hp * 100 <= fighter.maxHp() * Combat.SECOND_WIND_LIFE_PERCENT) {
+                secondWindUsed = true;
+                heal(Math.round(fighter.maxHp() * Combat.SECOND_WIND_HEAL_PERCENT / 100f), Skill.SECOND_WIND);
+            }
+        }
+
+        void heal(int amount, Skill skill) {
+            int healed = Math.min(fighter.maxHp() - hp, Math.max(0, amount));
+            hp += healed;
+            events.add(new Event(time, Event.HEAL, CHARACTER, index, skill, healed, false, hp, bossHp));
+        }
+
+        void skill(Skill skill) {
+            events.add(new Event(time, Event.SKILL, CHARACTER, index, skill, 0, false, hp, bossHp));
+        }
+    }
+
+    /**
+     * Something that happened in the fight of a raid.
+     *
+     * @param time   milliseconds since the fight started
+     * @param type   {@link #HIT}, {@link #HEAL}, {@link #DODGE}, {@link #SKILL} (a skill used, with no hit),
+     *               {@link #DOWN} (a character fell), {@link #CHARGE} (the boss starts charging its blow),
+     *               {@link #SMASH} (the blow falls: the hits on each character follow) or {@link #RAGE}
+     * @param by     who did it: {@link RaidCombat#CHARACTER} or {@link RaidCombat#BOSS}
+     * @param hero   the index of the character concerned in the party: the one who acts, or the one the boss hits;
+     *               -1 for what concerns the boss alone
+     * @param skill  the skill of the character it comes from; null for a plain hit
+     * @param amount the damage of a hit, the life of a heal
+     * @param hp     the life of that character afterwards; -1 when no character is concerned
+     * @param bossHp the life of the boss afterwards
+     */
+    public record Event(int time, String type, String by, int hero, Skill skill, int amount, boolean critical,
+                        int hp, int bossHp) {
+
+        public static final String HIT = Combat.Event.HIT;
+        public static final String HEAL = Combat.Event.HEAL;
+        public static final String DODGE = Combat.Event.DODGE;
+        public static final String SKILL = Combat.Event.SKILL;
+        public static final String DOWN = "down";
+        public static final String CHARGE = "charge";
+        public static final String SMASH = "smash";
+        public static final String RAGE = "rage";
+
+        public Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("t", time);
+            m.put("type", type);
+            m.put("by", by);
+            if (hero >= 0) {
+                m.put("hero", hero);
+            }
+            if (skill != null) {
+                m.put("skill", skill.id());
+            }
+            if (amount != 0) {
+                m.put("amount", amount);
+            }
+            if (critical) {
+                m.put("crit", true);
+            }
+            if (hp >= 0) {
+                m.put("hp", hp);
+            }
+            m.put("bossHp", bossHp);
+            return m;
+        }
+    }
+
+    /** A character at the end of the fight: the life it started with (all of it) and the life left to it. */
+    public record HeroResult(int maxHp, int hpEnd) {
+
+        public Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("maxHp", maxHp);
+            m.put("hpEnd", hpEnd);
+            return m;
+        }
+    }
+
+    /**
+     * @param win      true when the boss died while a character still stood
+     * @param duration milliseconds
+     * @param bossHp   the life left to the boss: 0 when it died
+     * @param party    each character, in the order of the party
+     */
+    public record Result(boolean win, int duration, int bossHp, List<HeroResult> party, List<Event> events) {
+
+        /** How many characters of the party are still standing at the end. */
+        public int standing() {
+            return (int) party.stream().filter(h -> h.hpEnd() > 0).count();
+        }
+
+        public Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("win", win);
+            m.put("duration", duration);
+            m.put("bossHp", bossHp);
+            m.put("party", party.stream().map(HeroResult::toMap).toList());
+            m.put("events", events.stream().map(Event::toMap).toList());
+            return m;
+        }
+    }
+}

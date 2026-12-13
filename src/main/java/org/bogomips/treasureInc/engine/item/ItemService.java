@@ -142,6 +142,14 @@ public class ItemService {
         return rolled.stream().map(catalog::withKeys).toList();
     }
 
+    /**
+     * An item drawn now like those of {@link #roll}, but of at least this rarity ("common"... "legendary"): the reward
+     * of an event that promises one (see ItemCatalog#generateAtLeast).
+     */
+    public ItemInfo rollAtLeast(List<Integer> rarityWeights, String minRarity) {
+        return catalog.generateAtLeast(0, rarityWeights, ItemCatalog.Rarity.fromValue(minRarity));
+    }
+
     /** Gives the user items drawn by {@link #roll}, each with a new id, like {@link #generateLocked}. */
     public Uni<List<ItemInfo>> storeLocked(String publicKey, String privateKey, List<ItemInfo> rolled) {
         return generateLocked(publicKey, privateKey, rolled.size(), (index, id) -> rolled.get(index).withId(id));
