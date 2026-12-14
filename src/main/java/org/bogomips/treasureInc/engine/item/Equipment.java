@@ -89,9 +89,9 @@ public final class Equipment {
         /** Every fourth attack hits twice. */
         DOUBLE_STRIKE("double_strike", Type.ACTIVE, "GLOVES", "SWORD"),
         /** When the fight starts: an attack doing 150 % of the damage. */
-        AMBUSH("ambush", Type.ACTIVE, "BOOTS"),
+        AMBUSH("ambush", Type.ACTIVE, "SWORD"),
         /** Every 10 seconds, an attack poisons the enemy: 30 % of the attack each second for 5 seconds. */
-        POISON("poison", Type.ACTIVE, "SWORD", "RING"),
+        POISON("poison", Type.ACTIVE, "SWORD"),
         /** The first deadly hit of the expedition leaves 1 point of life, and nothing hurts for 2 seconds. */
         LAST_STAND("last_stand", Type.ACTIVE, "TALISMAN", "HELMET"),
         /** When the fight starts: the attack of the enemy -25 % for 6 seconds. */

@@ -121,6 +121,7 @@ public class CharacterService {
         Map<String, Object> own = Leveling.stats(info, level, duplicates);
         Set<Skill> skills = EnumSet.noneOf(Skill.class);
         skills.addAll(info.skills(duplicates));
+        List<Set<Skill>> wornSkills = new ArrayList<>();
         int[] total = new int[STATS.size()];
         for (int i = 0; i < total.length; i++) {
             total[i] = Equipment.stat(own, STATS.get(i));
@@ -129,9 +130,9 @@ public class CharacterService {
             for (int i = 0; i < total.length; i++) {
                 total[i] += Equipment.stat(item.stats(), STATS.get(i));
             }
-            skills.addAll(Equipment.skills(item.stats()));
+            wornSkills.add(Equipment.skills(item.stats()));
         }
-        return Fighter.of(total[0], total[1], total[2], total[3], skills);
+        return Fighter.of(total[0], total[1], total[2], total[3], skills, wornSkills);
     }
 
     private static final List<String> STATS =

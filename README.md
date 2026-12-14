@@ -335,35 +335,38 @@ plus de 2 minutes est perdu). Le personnage **garde ses blessures** d'un combat 
 à zéro, l'**expédition s'arrête** : il ne rapporte que la part des étages terminés
 (`objets × étages terminés / étages`, de même pour l'expérience) — rien du tout s'il meurt au premier étage.
 
-**Compétences.** Un personnage a les siennes et celles de son équipement ; une même compétence ne compte qu'une fois.
+**Compétences.** Un personnage a les siennes et celles de son équipement. Les valeurs diffèrent selon la source : la
+première est celle du **personnage**, la seconde celle d'un **objet**. Une compétence active ne compte qu'une fois : le
+personnage qui l'a lui-même utilise ses valeurs, sinon celles de ses objets. Une compétence passive du personnage compte
+une fois, et chaque objet équipé qui la porte ajoute sa valeur.
 
-| Active (utilisée en combat selon les circonstances) | Effet |
+| Active (utilisée en combat selon les circonstances) | Perso / objet |
 |---|---|
-| `finish_him` | l'ennemi a moins de 10 % de ses points de vie : attaque critique à 2× dégâts (1 fois par combat) |
-| `engagement` | au début du combat : défense +50 % pendant 5 s |
-| `second_wind` | à 30 % de vie ou moins : récupère 25 % de sa vie (1 fois par combat) |
-| `berserk` | à 50 % de vie ou moins : attaque 50 % plus vite pendant 6 s (1 fois par combat) |
-| `riposte` | après un coup reçu : 25 % de chance de frapper aussitôt |
+| `finish_him` | l'ennemi a moins de 20 % / 10 % de ses points de vie : attaque critique à 2× / 1,5× dégâts (1 fois par combat) |
+| `engagement` | au début du combat : défense +10 % / +50 % pendant 5 s |
+| `second_wind` | à 30 % de vie ou moins : récupère 25 % / 10 % de sa vie (1 fois par combat) |
+| `berserk` | à 50 % de vie ou moins : attaque 30 % / 10 % plus vite pendant 6 s (1 fois par combat) |
+| `riposte` | après un coup reçu : 10 % de chance de frapper aussitôt, à 50 % / 20 % des dégâts |
 | `shield_bash` | après 3 s puis toutes les 8 s : étourdit l'ennemi 1,5 s |
-| `double_strike` | une attaque sur quatre frappe deux fois |
-| `ambush` | au début du combat : une attaque à 150 % de dégâts |
-| `poison` | toutes les 10 s, une attaque empoisonne : 30 % de l'attaque par seconde pendant 5 s |
-| `last_stand` | le premier coup fatal de l'expédition laisse 1 point de vie, puis rien ne blesse pendant 2 s |
-| `war_cry` | au début du combat : attaque de l'ennemi −25 % pendant 6 s |
+| `double_strike` | une attaque sur 4 / 10 frappe deux fois |
+| `ambush` | au début du combat : une attaque à 150 % de dégâts (sur les épées seulement) |
+| `poison` | toutes les 10 s, une attaque empoisonne : 30 % de l'attaque par seconde pendant 5 s (pas sur les anneaux) |
+| `last_stand` | le premier coup fatal de l'expédition laisse 1 point de vie, puis rien ne blesse pendant 6 s / 2 s |
+| `war_cry` | au début du combat : attaque de l'ennemi −10 % / −25 % pendant 6 s |
 | `drain` | toutes les 6 s, s'il est blessé : une attaque qui rend en vie les dégâts infligés |
 
-| Passive (toute la durée de l'expédition) | Effet |
+| Passive (toute la durée de l'expédition) | Perso / objet (par objet) |
 |---|---|
-| `tough` | points de vie +20 % |
-| `sharp` | attaque +15 % |
-| `swift` | vitesse d'attaque +20 % |
-| `thick_skin` | défense +25 % |
-| `keen_eye` | chance de critique +15 points |
+| `tough` | points de vie +2 % / +1 % |
+| `sharp` | attaque +2 % / +1 % |
+| `swift` | vitesse d'attaque +2 % / +1 % |
+| `thick_skin` | défense +2 % / +1 % |
+| `keen_eye` | chance de critique +5 points / +1 point |
 | `demolisher` | barricades détruites 2× plus vite |
-| `regeneration` | récupère 10 % de sa vie à la fin de chaque étage |
-| `thorns` | renvoie 20 % des dégâts reçus |
-| `looter` | chaque monstre vaincu a 20 % de chance d'ajouter un objet au coffre |
-| `dodge` | 15 % de chance d'esquiver une attaque |
+| `regeneration` | récupère 10 % / 2 % de sa vie à la fin de chaque étage |
+| `thorns` | renvoie 5 % / 2 % des dégâts reçus |
+| `looter` | chaque monstre vaincu a 20 % / 5 % de chance d'ajouter un objet au coffre |
+| `dodge` | 10 % / 2 % de chance d'esquiver une attaque |
 
 **Format de `run`.** Les étages s'arrêtent à celui où le personnage est mort.
 

@@ -38,8 +38,6 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
     static final int BARRICADE_HP = 25;
     static final int BARRICADE_MIN_DURATION = 1000;
     static final int BARRICADE_MAX_DURATION = 20_000;
-    static final int REGENERATION_PERCENT = 10;
-    static final int LOOTER_CHANCE = 20;
 
     /**
      * @param level  the level of the location
@@ -72,7 +70,7 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
                     dead = true;
                     break;
                 }
-                if (fighter.has(Skill.LOOTER) && random.nextInt(100) < LOOTER_CHANCE) {
+                if (fighter.has(Skill.LOOTER) && random.nextInt(100) < fighter.lootChance()) {
                     bonusItems++;
                     looted++;
                 }
@@ -81,7 +79,7 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
             if (!dead) {
                 completed++;
                 if (fighter.has(Skill.REGENERATION)) {
-                    healed = Math.min(fighter.maxHp() - hp, Math.round(fighter.maxHp() * REGENERATION_PERCENT / 100f));
+                    healed = Math.min(fighter.maxHp() - hp, Math.round(fighter.maxHp() * fighter.regenerationPercent() / 100f));
                     hp += healed;
                 }
             }

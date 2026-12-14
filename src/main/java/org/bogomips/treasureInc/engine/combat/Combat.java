@@ -25,30 +25,43 @@ public final class Combat {
     /** Each point of defense makes a hit this much weaker, in percent of the defense-less damage it leaves. */
     static final int DEFENSE_WEIGHT = 3;
 
-    static final int FINISH_HIM_LIFE_PERCENT = 10;
+    /*
+     * The active skills do not add up: a character that has the skill itself uses its values, else those of its
+     * items (the first number is the one of the character, the second the one of the items).
+     */
+    static final int FINISH_HIM_LIFE_PERCENT = 20;
+    static final int FINISH_HIM_LIFE_PERCENT_ITEM = 10;
     static final int FINISH_HIM_PERCENT = 200;
-    static final int ENGAGEMENT_DEFENSE_PERCENT = 150;
+    static final int FINISH_HIM_PERCENT_ITEM = 150;
+    static final int ENGAGEMENT_DEFENSE_PERCENT = 110;
+    static final int ENGAGEMENT_DEFENSE_PERCENT_ITEM = 150;
     static final int ENGAGEMENT_DURATION = 5000;
     static final int SECOND_WIND_LIFE_PERCENT = 30;
     static final int SECOND_WIND_HEAL_PERCENT = 25;
+    static final int SECOND_WIND_HEAL_PERCENT_ITEM = 10;
     static final int BERSERK_LIFE_PERCENT = 50;
-    static final int BERSERK_SPEED_PERCENT = 150;
+    static final int BERSERK_SPEED_PERCENT = 130;
+    static final int BERSERK_SPEED_PERCENT_ITEM = 110;
     static final int BERSERK_DURATION = 6000;
-    static final int RIPOSTE_CHANCE = 25;
+    static final int RIPOSTE_CHANCE = 10;
+    static final int RIPOSTE_PERCENT = 50;
+    static final int RIPOSTE_PERCENT_ITEM = 20;
     static final int SHIELD_BASH_FIRST = 3000;
     static final int SHIELD_BASH_EVERY = 8000;
     static final int SHIELD_BASH_STUN = 1500;
     static final int DOUBLE_STRIKE_EVERY = 4;
+    static final int DOUBLE_STRIKE_EVERY_ITEM = 10;
     static final int AMBUSH_PERCENT = 150;
     static final int POISON_EVERY = 10_000;
     static final int POISON_DURATION = 5000;
     static final int POISON_TICK = 1000;
     static final int POISON_PERCENT = 30;
-    static final int LAST_STAND_DURATION = 2000;
-    static final int WAR_CRY_ATTACK_PERCENT = 75;
+    static final int LAST_STAND_DURATION = 6000;
+    static final int LAST_STAND_DURATION_ITEM = 2000;
+    static final int WAR_CRY_ATTACK_PERCENT = 90;
+    static final int WAR_CRY_ATTACK_PERCENT_ITEM = 75;
     static final int WAR_CRY_DURATION = 6000;
     static final int DRAIN_EVERY = 6000;
-    static final int THORNS_PERCENT = 20;
 
     /** The two sides of a fight, as written in the events. */
     public static final String CHARACTER = "c";
@@ -146,17 +159,19 @@ public final class Combat {
     /** The attack of the character, with the skills that change it. */
     private void attack() {
         attacks++;
-        nextAttack = time + (time < berserkUntil ? fighter.interval() * 100 / BERSERK_SPEED_PERCENT : fighter.interval());
-        if (fighter.has(Skill.FINISH_HIM) && !finishUsed && monsterHp * 100 < monster.hp() * FINISH_HIM_LIFE_PERCENT) {
+        nextAttack = time + (time < berserkUntil
+                ? fighter.interval() * 100 / fighter.active(Skill.BERSERK, BERSERK_SPEED_PERCENT, BERSERK_SPEED_PERCENT_ITEM) : fighter.interval());
+        if (fighter.has(Skill.FINISH_HIM) && !finishUsed && monsterHp * 100 < monster.hp() * fighter.active(Skill.FINISH_HIM, FINISH_HIM_LIFE_PERCENT,
+                FINISH_HIM_LIFE_PERCENT_ITEM)) {
             finishUsed = true;
-            hit(FINISH_HIM_PERCENT, Skill.FINISH_HIM, true);
+            hit(fighter.active(Skill.FINISH_HIM, FINISH_HIM_PERCENT, FINISH_HIM_PERCENT_ITEM), Skill.FINISH_HIM, true);
         } else if (fighter.has(Skill.DRAIN) && time >= nextDrain && hp < fighter.maxHp()) {
             nextDrain = time + DRAIN_EVERY;
             heal(hit(100, Skill.DRAIN, false), Skill.DRAIN);
         } else {
             hit(100, null, false);
         }
-        if (monsterHp > 0 && fighter.has(Skill.DOUBLE_STRIKE) && attacks % DOUBLE_STRIKE_EVERY == 0) {
+        if (monsterHp > 0 && fighter.has(Skill.DOUBLE_STRIKE) && attacks % fighter.active(Skill.DOUBLE_STRIKE, DOUBLE_STRIKE_EVERY, DOUBLE_STRIKE_EVERY_ITEM) == 0) {
             hit(100, Skill.DOUBLE_STRIKE, false);
         }
         if (monsterHp > 0 && fighter.has(Skill.POISON) && time >= nextPoison) {
@@ -193,8 +208,8 @@ public final class Combat {
             events.add(new Event(time, Event.DODGE, CHARACTER, Skill.DODGE, 0, false, hp, monsterHp));
             return;
         }
-        double attack = monster.attack() * (time < warCryUntil ? WAR_CRY_ATTACK_PERCENT / 100.0 : 1);
-        double defense = fighter.defense() * (time < engagementUntil ? ENGAGEMENT_DEFENSE_PERCENT / 100.0 : 1);
+        double attack = monster.attack() * (time < warCryUntil ? fighter.active(Skill.WAR_CRY, WAR_CRY_ATTACK_PERCENT, WAR_CRY_ATTACK_PERCENT_ITEM) / 100.0 : 1);
+        double defense = fighter.defense() * (time < engagementUntil ? fighter.active(Skill.ENGAGEMENT, ENGAGEMENT_DEFENSE_PERCENT, ENGAGEMENT_DEFENSE_PERCENT_ITEM) / 100.0 : 1);
         int damage = Math.min(hp, damage(attack, defense));
         hp -= damage;
         boolean saved = hp <= 0 && lastStandLeft;
@@ -205,19 +220,19 @@ public final class Combat {
         if (saved) {
             lastStandLeft = false;
             lastStandUsed = true;
-            untouchableUntil = time + LAST_STAND_DURATION;
+            untouchableUntil = time + fighter.active(Skill.LAST_STAND, LAST_STAND_DURATION, LAST_STAND_DURATION_ITEM);
             skill(Skill.LAST_STAND);
         }
         if (hp <= 0) {
             return;
         }
-        if (fighter.has(Skill.THORNS)) {
-            int back = Math.min(monsterHp, Math.max(1, Math.round(damage * THORNS_PERCENT / 100f)));
+        if (fighter.thornsPercent() > 0) {
+            int back = Math.min(monsterHp, Math.max(1, Math.round(damage * fighter.thornsPercent() / 100f)));
             monsterHp -= back;
             events.add(new Event(time, Event.HIT, CHARACTER, Skill.THORNS, back, false, hp, monsterHp));
         }
         if (monsterHp > 0 && fighter.has(Skill.RIPOSTE) && random.nextInt(100) < RIPOSTE_CHANCE) {
-            hit(100, Skill.RIPOSTE, false);
+            hit(fighter.active(Skill.RIPOSTE, RIPOSTE_PERCENT, RIPOSTE_PERCENT_ITEM), Skill.RIPOSTE, false);
         }
     }
 
@@ -241,7 +256,8 @@ public final class Combat {
         if (fighter.has(Skill.SECOND_WIND) && !secondWindUsed
                 && hp * 100 <= fighter.maxHp() * SECOND_WIND_LIFE_PERCENT) {
             secondWindUsed = true;
-            heal(Math.round(fighter.maxHp() * SECOND_WIND_HEAL_PERCENT / 100f), Skill.SECOND_WIND);
+            heal(Math.round(fighter.maxHp()
+                    * fighter.active(Skill.SECOND_WIND, SECOND_WIND_HEAL_PERCENT, SECOND_WIND_HEAL_PERCENT_ITEM) / 100f), Skill.SECOND_WIND);
         }
     }
 
