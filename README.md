@@ -181,20 +181,29 @@ n = min(15, max(1, round(étages × (0,5 + 0,25 × niveau) × (1 + 0,25 × raret
 Ses caractéristiques tiennent dans un seul champ JSON, la colonne `items.stats` (`jsonb`, `NULL` pour un objet ordinaire) :
 
 ```json
-{ "slot": 3, "for": 5, "luk": 2, "spe1": "finish_him", "spe2": "sharp" }
+{ "slot": 3, "for": 5, "luk": 2, "spe1": "finish_him_1", "spe2": "sharp_1" }
 ```
 
 | Clé | Sens |
 |---|---|
 | `slot` | numéro de l'emplacement où l'objet s'équipe (tableau ci-dessous) |
 | `for`, `con`, `agi`, `luk` | force, constitution, agilité et chance ajoutées au personnage |
-| `spe1`, `spe2`… | identifiants de compétences définies dans le moteur (`Equipment.Skill`) |
+| `spe1`, `spe2`… | identifiants de compétences définies dans le moteur (`Equipment.Skill`), avec leur niveau : `sharp_1` |
 
 Le client ne reçoit que l'identifiant d'une compétence : il affiche sa propre description.
 
+**Niveaux.** Une compétence est une *famille* (`riposte`) et un *niveau* (`1`) : l'identifiant d'un niveau est `riposte_1`.
+Il n'existe pour l'instant qu'un niveau par famille. Les chiffres d'une compétence (25 % de chance de riposte, 20 % de
+renvoi des épines, les durées, les intervalles…) sont ceux de son niveau, dans `Equipment.Skill` : une version plus
+forte, par exemple une riposte à 30 %, est une ligne de plus (`RIPOSTE_2(Family.RIPOSTE, 2, 30)`) que l'on donne à un
+nouvel objet ou à un nouveau personnage, sans toucher aux règles de combat, qui demandent la famille et lisent les
+chiffres du niveau que le personnage a (le plus haut, s'il en a plusieurs). Les évènements des combats envoyés au client
+portent l'identifiant de la **famille** (`riposte`), pas celui du niveau. Un identifiant sans niveau (`riposte`), lu en
+base ou envoyé par un ancien client, vaut le niveau 1 ; un identifiant inconnu est ignoré (c'est ainsi que `breakable`,
+retirée, ne gêne plus : `update_022_remove_breakable.sql` l'enlève des objets).
+
 | Compétence | Effet |
 |---|---|
-| `breakable` | l'objet peut casser — définie et affichée, mais rien ne casse encore un objet |
 | `luck_charm` | à l'ouverture du coffre, chaque objet porté par le personnage de l'expédition a 25 % de chance d'ajouter un objet |
 
 Les autres compétences servent en combat : voir « Obstacles et combats ». Un équipement porte une compétence d'autant
@@ -338,7 +347,9 @@ plus de 2 minutes est perdu). Le personnage **garde ses blessures** d'un combat 
 à zéro, l'**expédition s'arrête** : il ne rapporte que la part des étages terminés
 (`objets × étages terminés / étages`, de même pour l'expérience) — rien du tout s'il meurt au premier étage.
 
-**Compétences.** Un personnage a les siennes et celles de son équipement ; une même compétence ne compte qu'une fois.
+**Compétences.** Un personnage a les siennes et celles de son équipement ; une même compétence ne compte qu'une fois
+(au niveau le plus haut qu'il en a, voir « Niveaux » plus haut). Les identifiants ci-dessous sont ceux des familles ; ceux
+des niveaux ajoutent `_1`.
 
 | Active (utilisée en combat selon les circonstances) | Effet |
 |---|---|

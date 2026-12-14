@@ -38,8 +38,6 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
     static final int BARRICADE_HP = 25;
     static final int BARRICADE_MIN_DURATION = 1000;
     static final int BARRICADE_MAX_DURATION = 20_000;
-    static final int REGENERATION_PERCENT = 10;
-    static final int LOOTER_CHANCE = 20;
 
     /**
      * @param level  the level of the location
@@ -72,7 +70,7 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
                     dead = true;
                     break;
                 }
-                if (fighter.has(Skill.LOOTER) && random.nextInt(100) < LOOTER_CHANCE) {
+                if (fighter.has(Skill.Family.LOOTER) && random.nextInt(100) < fighter.value(Skill.Family.LOOTER, "chance")) {
                     bonusItems++;
                     looted++;
                 }
@@ -80,8 +78,8 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
             int healed = 0;
             if (!dead) {
                 completed++;
-                if (fighter.has(Skill.REGENERATION)) {
-                    healed = Math.min(fighter.maxHp() - hp, Math.round(fighter.maxHp() * REGENERATION_PERCENT / 100f));
+                if (fighter.has(Skill.Family.REGENERATION)) {
+                    healed = Math.min(fighter.maxHp() - hp, Math.round(fighter.maxHp() * fighter.value(Skill.Family.REGENERATION, "percent") / 100f));
                     hp += healed;
                 }
             }
@@ -158,8 +156,8 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
     /** The time the character takes to destroy a barricade, hitting it as it hits a monster without defense. */
     static int barricadeDuration(Fighter fighter, int solidity) {
         long duration = (long) solidity * fighter.interval() / Math.max(1, fighter.attack());
-        if (fighter.has(Skill.DEMOLISHER)) {
-            duration /= 2;
+        if (fighter.has(Skill.Family.DEMOLISHER)) {
+            duration /= fighter.value(Skill.Family.DEMOLISHER, "factor");
         }
         return (int) Math.max(BARRICADE_MIN_DURATION, Math.min(BARRICADE_MAX_DURATION, duration));
     }

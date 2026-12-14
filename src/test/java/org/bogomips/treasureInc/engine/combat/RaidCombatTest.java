@@ -3,6 +3,7 @@ package org.bogomips.treasureInc.engine.combat;
 import org.bogomips.treasureInc.engine.combat.RaidCombat.Event;
 import org.bogomips.treasureInc.engine.combat.RaidCombat.Result;
 import org.bogomips.treasureInc.engine.item.Equipment.Skill;
+import org.bogomips.treasureInc.engine.item.Equipment.Skill.Family;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -153,7 +154,7 @@ class RaidCombatTest {
 
     @Test
     void aWarCryWeakensTheBossForTheWholeParty() {
-        Fighter crier = Fighter.of(0, 0, 0, 0, Set.of(Skill.WAR_CRY));
+        Fighter crier = Fighter.of(0, 0, 0, 0, Set.of(Skill.WAR_CRY_1));
         Fighter other = Fighter.of(0, 0, 0, 0, Set.of());
         Result r = RaidCombat.fight(List.of(crier, other), boss(100_000, 40), UNLUCKY);
         Event first = r.events().stream().filter(e -> e.by().equals(RaidCombat.BOSS) && e.type().equals(Event.HIT))

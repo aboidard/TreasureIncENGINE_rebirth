@@ -89,11 +89,11 @@ class CharacterTemplateTest {
     @Test
     void theDefaultTiersFollowTheRank() {
         Info malphas = CharacterCatalog.get(20);
-        assertEquals(List.of(Tier.stats(1, 2), Tier.skill(2, Skill.THORNS), Tier.stats(3, 3),
-                Tier.skill(4, Skill.BERSERK)), malphas.tiers());
+        assertEquals(List.of(Tier.stats(1, 2), Tier.skill(2, Skill.THORNS_1), Tier.stats(3, 3),
+                Tier.skill(4, Skill.BERSERK_1)), malphas.tiers());
         Info brok = CharacterCatalog.get(2);
         assertEquals(10, brok.tiers().size());
-        assertEquals(Tier.skill(100, Skill.TOUGH), brok.tiers().get(9));
+        assertEquals(Tier.skill(100, Skill.TOUGH_1), brok.tiers().get(9));
         assertEquals(4.5, brok.statsPercent(99), 1e-9);
         assertEquals(0.5, brok.statsPercent(19), 1e-9);
         for (Rank rank : Rank.values()) {
@@ -119,9 +119,9 @@ class CharacterTemplateTest {
         level50.forEach((k, v) -> assertEquals((int) Math.round((Integer) v * 1.05), level50With4.get(k), k));
         assertEquals(5, malphas.skills(0).size());
         assertEquals(6, malphas.skills(2).size());
-        assertEquals(Skill.THORNS, malphas.skills(2).get(5));
+        assertEquals(Skill.THORNS_1, malphas.skills(2).get(5));
         assertEquals(7, malphas.skills(1000).size());
-        assertEquals(List.of(Tier.skill(2, Skill.THORNS)), malphas.reachedAt(2));
+        assertEquals(List.of(Tier.skill(2, Skill.THORNS_1)), malphas.reachedAt(2));
     }
 
     // ---- reading a character
@@ -131,7 +131,7 @@ class CharacterTemplateTest {
         Info info = CharacterCatalog.parse(mapper.readTree(malphas(
                 "[{\"duplicates\":2,\"skill\":\"thorns\"},{\"duplicates\":1,\"statsPercent\":2.5}]")));
         assertEquals(Rank.SSS, info.rank());
-        assertEquals(List.of(Tier.stats(1, 2.5), Tier.skill(2, Skill.THORNS)), info.tiers(), "sorted");
+        assertEquals(List.of(Tier.stats(1, 2.5), Tier.skill(2, Skill.THORNS_1)), info.tiers(), "sorted");
         assertEquals(info, CharacterCatalog.fromJson(mapper.valueToTree(info.toMap())));
 
         for (String wrong : List.of(
@@ -236,7 +236,7 @@ class CharacterTemplateTest {
         assertEquals(200, r.get("status").asInt());
         assertEquals(20, r.at("/payload/characters").size());
         assertEquals("crew_horned_adventurer", r.at("/payload/characters/19/sprite").asText());
-        assertEquals("thorns", r.at("/payload/characters/19/tiers/1/skill").asText());
+        assertEquals("thorns_1", r.at("/payload/characters/19/tiers/1/skill").asText());
         assertEquals("SSS", r.at("/payload/ranks/0/rank").asText());
         assertEquals(7, r.at("/payload/ranks/0/pointsPerLevel").asInt());
         assertTrue(r.at("/payload/ranks/0/tiers/1/skill").isNull());

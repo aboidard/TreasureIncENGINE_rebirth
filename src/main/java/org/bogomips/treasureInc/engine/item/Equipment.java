@@ -13,7 +13,7 @@ import java.util.stream.IntStream;
 
 /**
  * What makes an item equipable: its stats, kept as one JSON object (the "stats" column of the items table).
- * <pre>{"slot": 3, "for": 5, "luk": 2, "spe1": "breakable"}</pre>
+ * <pre>{"slot": 3, "for": 5, "luk": 2, "spe1": "thorns_1"}</pre>
  * "slot" is the number of the character slot the item fits in; "for", "con", "agi" and "luk" are added to the
  * character's strength, constitution, agility and luck; "spe1", "spe2"... are {@link Skill} ids. An item without
  * stats is not equipable.
@@ -64,96 +64,209 @@ public final class Equipment {
     /**
      * The skills of the game: a character has those of its own (see CharacterCatalog) and those of the items it
      * wears. The client only receives the id and shows its own description of it. A skill counts once, however
-     * many times a character has it, except the luck charm, which works for each item carrying it.
+     * many times a character has it (at the highest level it has), except the luck charm, which works for each item
+     * carrying it. A skill is a {@link Skill.Family} and a level: the id "riposte_1" is the first level of the riposte.
      * What the fight skills do is in the combat package (Fighter for the passive ones, Combat for the active ones).
      */
     public enum Skill {
-        /** The item may break. Not applied yet: nothing breaks an item for now. */
-        BREAKABLE("breakable", Type.OTHER),
-        /** Each equipped item with this skill has {@link #LUCK_CHARM_CHANCE}% of chance to add one item to the chest. */
-        LUCK_CHARM("luck_charm", Type.OTHER, "RING", "AMULET", "TALISMAN"),
+        // ---- other: nothing to do with the fights
+        /** Each equipped item with this skill has 25 % of chance to add one item to the chest. */
+        LUCK_CHARM_1(Family.LUCK_CHARM, 1, 25),
 
         // ---- active: used by the character during a fight, when the circumstances call for them
         /** The enemy has less than 10 % of its life: a critical hit doing twice the damage. Once a fight. */
-        FINISH_HIM("finish_him", Type.ACTIVE, "SWORD"),
+        FINISH_HIM_1(Family.FINISH_HIM, 1, 10, 200),
         /** When the fight starts: defense +50 % for 5 seconds. */
-        ENGAGEMENT("engagement", Type.ACTIVE, "SHIELD", "ARMOR"),
+        ENGAGEMENT_1(Family.ENGAGEMENT, 1, 150, 5000),
         /** Life at 30 % or less: recovers 25 % of the highest life. Once a fight. */
-        SECOND_WIND("second_wind", Type.ACTIVE, "AMULET", "ARMOR"),
+        SECOND_WIND_1(Family.SECOND_WIND, 1, 30, 25),
         /** Life at 50 % or less: attacks 50 % faster for 6 seconds. Once a fight. */
-        BERSERK("berserk", Type.ACTIVE, "GLOVES", "SWORD"),
+        BERSERK_1(Family.BERSERK, 1, 50, 150, 6000),
         /** After a hit received: 25 % of chance to strike back at once. */
-        RIPOSTE("riposte", Type.ACTIVE, "SHIELD", "SWORD"),
+        RIPOSTE_1(Family.RIPOSTE, 1, 25),
         /** After 3 seconds then every 8 seconds: stuns the enemy for 1.5 second. */
-        SHIELD_BASH("shield_bash", Type.ACTIVE, "SHIELD"),
+        SHIELD_BASH_1(Family.SHIELD_BASH, 1, 3000, 8000, 1500),
         /** Every fourth attack hits twice. */
-        DOUBLE_STRIKE("double_strike", Type.ACTIVE, "GLOVES", "SWORD"),
+        DOUBLE_STRIKE_1(Family.DOUBLE_STRIKE, 1, 4),
         /** When the fight starts: an attack doing 150 % of the damage. */
-        AMBUSH("ambush", Type.ACTIVE, "BOOTS"),
+        AMBUSH_1(Family.AMBUSH, 1, 150),
         /** Every 10 seconds, an attack poisons the enemy: 30 % of the attack each second for 5 seconds. */
-        POISON("poison", Type.ACTIVE, "SWORD", "RING"),
+        POISON_1(Family.POISON, 1, 10_000, 5000, 1000, 30),
         /** The first deadly hit of the expedition leaves 1 point of life, and nothing hurts for 2 seconds. */
-        LAST_STAND("last_stand", Type.ACTIVE, "TALISMAN", "HELMET"),
+        LAST_STAND_1(Family.LAST_STAND, 1, 2000),
         /** When the fight starts: the attack of the enemy -25 % for 6 seconds. */
-        WAR_CRY("war_cry", Type.ACTIVE, "HELMET"),
-        /** Every 6 seconds, when wounded: an attack that gives back the damage it does as life. */
-        DRAIN("drain", Type.ACTIVE, "AMULET", "SWORD"),
+        WAR_CRY_1(Family.WAR_CRY, 1, 75, 6000),
+        /** Every 6 seconds, when wounded: an attack that gives back 2 % of the damage it does as life (1 at least). */
+        DRAIN_1(Family.DRAIN, 1, 6000, 2),
 
         // ---- passive: they last for the whole expedition
         /** Life +20 %. */
-        TOUGH("tough", Type.PASSIVE, "ARMOR", "HELMET"),
+        TOUGH_1(Family.TOUGH, 1, 20),
         /** Attack +15 %. */
-        SHARP("sharp", Type.PASSIVE, "SWORD", "GLOVES"),
+        SHARP_1(Family.SHARP, 1, 15),
         /** Attacks 20 % faster. */
-        SWIFT("swift", Type.PASSIVE, "BOOTS"),
+        SWIFT_1(Family.SWIFT, 1, 20),
         /** Defense +25 %. */
-        THICK_SKIN("thick_skin", Type.PASSIVE, "ARMOR", "SHIELD"),
+        THICK_SKIN_1(Family.THICK_SKIN, 1, 25),
         /** Chance of a critical hit +15 points. */
-        KEEN_EYE("keen_eye", Type.PASSIVE, "HELMET", "RING"),
+        KEEN_EYE_1(Family.KEEN_EYE, 1, 15),
         /** Barricades are destroyed twice as fast. */
-        DEMOLISHER("demolisher", Type.PASSIVE, "GLOVES"),
+        DEMOLISHER_1(Family.DEMOLISHER, 1, 2),
         /** Recovers 10 % of the highest life at the end of each floor. */
-        REGENERATION("regeneration", Type.PASSIVE, "AMULET", "RING"),
+        REGENERATION_1(Family.REGENERATION, 1, 10),
         /** Gives 20 % of the damage received back to the attacker. */
-        THORNS("thorns", Type.PASSIVE, "ARMOR", "SHIELD"),
+        THORNS_1(Family.THORNS, 1, 20),
         /** Each monster beaten has 20 % of chance to add one item to the chest. */
-        LOOTER("looter", Type.PASSIVE, "TALISMAN", "GLOVES"),
+        LOOTER_1(Family.LOOTER, 1, 20),
         /** 15 % of chance to dodge an attack. */
-        DODGE("dodge", Type.PASSIVE, "BOOTS");
+        DODGE_1(Family.DODGE, 1, 15);
 
         /** ACTIVE and PASSIVE are the fight skills; OTHER has nothing to do with the fights. */
         public enum Type { OTHER, ACTIVE, PASSIVE }
 
-        public static final int LUCK_CHARM_CHANCE = 25;
+        /**
+         * What a skill is, whatever its level: its id (sent to the client in the events of the fights), its type, the
+         * kinds of items that can carry it and the names of the numbers that a level sets (see {@link Skill#value}).
+         * A stronger version of a skill is a new level of its family: a line more in {@link Skill}, with its own numbers
+         * (RIPOSTE_2 with 30 % of chance, say). The rules of the fights ask for the family and read the numbers of the
+         * level a character has, so they never change.
+         */
+        public enum Family {
+            LUCK_CHARM("luck_charm", Type.OTHER, keys("chance"), "RING", "AMULET", "TALISMAN"),
+            FINISH_HIM("finish_him", Type.ACTIVE, keys("lifePercent", "damagePercent"), "SWORD"),
+            ENGAGEMENT("engagement", Type.ACTIVE, keys("defensePercent", "durationMs"), "SHIELD", "ARMOR"),
+            SECOND_WIND("second_wind", Type.ACTIVE, keys("lifePercent", "healPercent"), "AMULET", "ARMOR"),
+            BERSERK("berserk", Type.ACTIVE, keys("lifePercent", "speedPercent", "durationMs"), "GLOVES", "SWORD"),
+            RIPOSTE("riposte", Type.ACTIVE, keys("chance"), "SHIELD", "SWORD"),
+            SHIELD_BASH("shield_bash", Type.ACTIVE, keys("firstMs", "everyMs", "stunMs"), "SHIELD"),
+            DOUBLE_STRIKE("double_strike", Type.ACTIVE, keys("every"), "GLOVES", "SWORD"),
+            AMBUSH("ambush", Type.ACTIVE, keys("damagePercent"), "BOOTS"),
+            POISON("poison", Type.ACTIVE, keys("everyMs", "durationMs", "tickMs", "percent"), "SWORD", "RING"),
+            LAST_STAND("last_stand", Type.ACTIVE, keys("durationMs"), "TALISMAN", "HELMET"),
+            WAR_CRY("war_cry", Type.ACTIVE, keys("attackPercent", "durationMs"), "HELMET"),
+            DRAIN("drain", Type.ACTIVE, keys("everyMs", "percent"), "AMULET", "SWORD"),
+            TOUGH("tough", Type.PASSIVE, keys("percent"), "ARMOR", "HELMET"),
+            SHARP("sharp", Type.PASSIVE, keys("percent"), "SWORD", "GLOVES"),
+            SWIFT("swift", Type.PASSIVE, keys("percent"), "BOOTS"),
+            THICK_SKIN("thick_skin", Type.PASSIVE, keys("percent"), "ARMOR", "SHIELD"),
+            KEEN_EYE("keen_eye", Type.PASSIVE, keys("points"), "HELMET", "RING"),
+            DEMOLISHER("demolisher", Type.PASSIVE, keys("factor"), "GLOVES"),
+            REGENERATION("regeneration", Type.PASSIVE, keys("percent"), "AMULET", "RING"),
+            THORNS("thorns", Type.PASSIVE, keys("percent"), "ARMOR", "SHIELD"),
+            LOOTER("looter", Type.PASSIVE, keys("chance"), "TALISMAN", "GLOVES"),
+            DODGE("dodge", Type.PASSIVE, keys("chance"), "BOOTS");
 
-        private final String id;
-        private final Type type;
-        /** Names of the kinds of items that can carry the skill; empty: every kind. */
-        private final Set<String> kinds;
+            private final String id;
+            private final Type type;
+            private final List<String> keys;
+            /** Names of the kinds of items that can carry the skill; empty: every kind. */
+            private final Set<String> kinds;
 
-        Skill(String id, Type type, String... kinds) {
-            this.id = id;
-            this.type = type;
-            this.kinds = Set.of(kinds);
+            Family(String id, Type type, List<String> keys, String... kinds) {
+                this.id = id;
+                this.type = type;
+                this.keys = keys;
+                this.kinds = Set.of(kinds);
+            }
+
+            private static List<String> keys(String... keys) {
+                return List.of(keys);
+            }
+
+            /** The id of the family ("riposte"): the one the events of the fights carry. */
+            public String id() {
+                return id;
+            }
+
+            public Type type() {
+                return type;
+            }
+
+            /** Whether an item of this kind can carry the skill. */
+            boolean fits(Kind kind) {
+                return kinds.isEmpty() || kinds.contains(kind.name());
+            }
+
+            /** The first level of the skill: the one that items are given. */
+            public Skill first() {
+                return Skill.of(this, 1);
+            }
+
+            /** The levels of the skill, from the first one. */
+            public List<Skill> levels() {
+                return Arrays.stream(Skill.values()).filter(s -> s.family == this).toList();
+            }
         }
 
+        private final Family family;
+        private final int level;
+        private final int[] values;
+
+        Skill(Family family, int level, int... values) {
+            if (values.length != family.keys.size()) {
+                throw new IllegalStateException(name() + " must set " + family.keys);
+            }
+            this.family = family;
+            this.level = level;
+            this.values = values;
+        }
+
+        public Family family() {
+            return family;
+        }
+
+        /** 1 for the first version of the skill, 2 for the stronger one, if there is one... */
+        public int level() {
+            return level;
+        }
+
+        /**
+         * The id of this level ("riposte_1"): what the items, the characters and their templates store and the client
+         * is given. The events of the fights carry the id of the family instead.
+         */
         public String id() {
-            return id;
+            return family.id + "_" + level;
         }
 
         public Type type() {
-            return type;
+            return family.type;
         }
 
         /** Whether an item of this kind can carry the skill. */
         boolean fits(Kind kind) {
-            return kinds.isEmpty() || kinds.contains(kind.name());
+            return family.fits(kind);
         }
 
-        /** Null when no skill has this id. */
-        public static Skill fromId(Object id) {
+        /** A number of this level (the keys are those of its {@link Family}): "chance" of the riposte, say. */
+        public int value(String key) {
+            int index = family.keys.indexOf(key);
+            if (index < 0) {
+                throw new IllegalArgumentException(family.id + " has no " + key);
+            }
+            return values[index];
+        }
+
+        /** The level of a family; null when there is none. */
+        public static Skill of(Family family, int level) {
             for (Skill skill : values()) {
-                if (skill.id.equals(id)) {
+                if (skill.family == family && skill.level == level) {
+                    return skill;
+                }
+            }
+            return null;
+        }
+
+        /**
+         * The skill of an id: "riposte_1", or "riposte", which is the first level (the ids were not numbered at the
+         * beginning, and an old client or database may still say so). Null when no skill has this id, so a skill that
+         * the game dropped ("breakable") or one of a newer version is ignored instead of failing.
+         */
+        public static Skill fromId(Object id) {
+            if (!(id instanceof String text)) {
+                return null;
+            }
+            for (Skill skill : values()) {
+                if (skill.id().equals(text) || (skill.level == 1 && skill.family.id.equals(text))) {
                     return skill;
                 }
             }
@@ -232,9 +345,9 @@ public final class Equipment {
             return kind != null ? kind : ofLookalike(sprite);
         }
 
-        /** The skills an item of this kind can carry. */
-        List<Skill> skills() {
-            return Arrays.stream(Skill.values()).filter(skill -> skill.fits(this)).toList();
+        /** The skills (their families) an item of this kind can carry. */
+        List<Skill.Family> skills() {
+            return Arrays.stream(Skill.Family.values()).filter(family -> family.fits(this)).toList();
         }
 
         private static IntStream range(int first, int last) {
@@ -352,12 +465,13 @@ public final class Equipment {
             stats.put(LUCK, 1 + random.nextInt(Math.max(1, value / 3)));
         }
         if (random.nextInt(100) < skillChance(rarity)) {
-            List<Skill> skills = kind.skills();
+            // an item is given the first level of its skills
+            List<Skill.Family> skills = kind.skills();
             int first = random.nextInt(skills.size());
-            stats.put(SKILL_PREFIX + 1, skills.get(first).id());
+            stats.put(SKILL_PREFIX + 1, skills.get(first).first().id());
             if (skills.size() > 1 && random.nextInt(100) < SECOND_SKILL_CHANCE) {
                 stats.put(SKILL_PREFIX + 2,
-                        skills.get((first + 1 + random.nextInt(skills.size() - 1)) % skills.size()).id());
+                        skills.get((first + 1 + random.nextInt(skills.size() - 1)) % skills.size()).first().id());
             }
         }
         return stats;
@@ -382,10 +496,24 @@ public final class Equipment {
         return stats != null && stats.get(SLOT) instanceof Number n ? n.intValue() : null;
     }
 
-    /** True when one of the "spe" keys of the stats is this skill. */
-    public static boolean hasSkill(Map<String, Object> stats, Skill skill) {
-        return stats != null && stats.entrySet().stream()
-                .anyMatch(e -> e.getKey().startsWith(SKILL_PREFIX) && skill.id().equals(e.getValue()));
+    /** The highest level of this skill that the "spe" keys of the stats name; null when none does. */
+    public static Skill skill(Map<String, Object> stats, Skill.Family family) {
+        Skill found = null;
+        if (stats != null) {
+            for (Map.Entry<String, Object> e : stats.entrySet()) {
+                Skill skill = e.getKey().startsWith(SKILL_PREFIX) ? Skill.fromId(e.getValue()) : null;
+                if (skill != null && skill.family() == family && (found == null || skill.level() > found.level())) {
+                    found = skill;
+                }
+            }
+        }
+        return found;
+    }
+
+    /** True when one of the "spe" keys of the stats is a level of this skill. */
+    public static boolean hasSkill(Map<String, Object> stats, Skill.Family family) {
+        return stats != null && stats.entrySet().stream().anyMatch(e -> e.getKey().startsWith(SKILL_PREFIX)
+                && Skill.fromId(e.getValue()) != null && Skill.fromId(e.getValue()).family() == family);
     }
 
     /** The value of a stat ("for", "con", "agi", "luk") in the stats of an item or of a character; 0 when absent. */
@@ -393,7 +521,7 @@ public final class Equipment {
         return stats != null && stats.get(key) instanceof Number n ? n.intValue() : 0;
     }
 
-    /** The skills named by the "spe" keys of the stats of an item. */
+    /** The skills named by the "spe" keys of the stats of an item; one that the game does not know is left out. */
     public static Set<Skill> skills(Map<String, Object> stats) {
         Set<Skill> skills = EnumSet.noneOf(Skill.class);
         if (stats != null) {

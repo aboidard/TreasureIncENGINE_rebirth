@@ -1,6 +1,6 @@
 package org.bogomips.treasureInc.engine.combat;
 
-import org.bogomips.treasureInc.engine.item.Equipment.Skill;
+import org.bogomips.treasureInc.engine.item.Equipment.Skill.Family;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -43,6 +43,8 @@ public final class RaidCombat {
     private int smashAt;
     private boolean rage;
     private int warCryUntil;
+    /** What the boss attack is worth while a war cry lasts: that of the strongest cry of the party, in percent. */
+    private int warCryPercent = 100;
     /** When the boss fetters a character next; 0 when it never does. */
     private int nextFetter;
 
@@ -75,10 +77,10 @@ public final class RaidCombat {
                 }
             }
             for (Hero hero : heroes) {
-                if (bossHp > 0 && hero.alive() && hero.fighter.has(Skill.SHIELD_BASH) && time >= hero.nextShieldBash) {
-                    hero.nextShieldBash = time + Combat.SHIELD_BASH_EVERY;
-                    stun(Combat.SHIELD_BASH_STUN);
-                    hero.skill(Skill.SHIELD_BASH);
+                if (bossHp > 0 && hero.alive() && hero.fighter.has(Family.SHIELD_BASH) && time >= hero.nextShieldBash) {
+                    hero.nextShieldBash = time + hero.fighter.value(Family.SHIELD_BASH, "everyMs");
+                    stun(hero.fighter.value(Family.SHIELD_BASH, "stunMs"));
+                    hero.skill(Family.SHIELD_BASH);
                 }
             }
             for (Hero hero : heroes) {
@@ -135,7 +137,7 @@ public final class RaidCombat {
 
     private double bossAttack(int percent) {
         double attack = boss.attack() * percent / 100.0 * (rage ? boss.rageAttackPercent() / 100.0 : 1);
-        return attack * (time < warCryUntil ? Combat.WAR_CRY_ATTACK_PERCENT / 100.0 : 1);
+        return attack * (time < warCryUntil ? warCryPercent / 100.0 : 1);
     }
 
     /** Once, when its life falls low enough: the boss attacks faster and harder until the end. */
@@ -201,7 +203,7 @@ public final class RaidCombat {
         int engagementUntil;
         int berserkUntil;
         int untouchableUntil;
-        int nextShieldBash = Combat.SHIELD_BASH_FIRST;
+        int nextShieldBash;
         int nextDrain;
         int nextPoison;
         int poisonUntil;
@@ -213,7 +215,8 @@ public final class RaidCombat {
             this.index = index;
             this.fighter = fighter;
             this.hp = fighter.maxHp();
-            this.lastStandLeft = fighter.has(Skill.LAST_STAND);
+            this.lastStandLeft = fighter.has(Family.LAST_STAND);
+            this.nextShieldBash = fighter.has(Family.SHIELD_BASH) ? fighter.value(Family.SHIELD_BASH, "firstMs") : 0;
         }
 
         boolean alive() {
@@ -222,47 +225,48 @@ public final class RaidCombat {
 
         void start() {
             nextAttack = fighter.interval();
-            if (fighter.has(Skill.ENGAGEMENT)) {
-                engagementUntil = Combat.ENGAGEMENT_DURATION;
-                skill(Skill.ENGAGEMENT);
+            if (fighter.has(Family.ENGAGEMENT)) {
+                engagementUntil = fighter.value(Family.ENGAGEMENT, "durationMs");
+                skill(Family.ENGAGEMENT);
             }
-            if (fighter.has(Skill.WAR_CRY)) {
-                warCryUntil = Math.max(warCryUntil, Combat.WAR_CRY_DURATION);
-                skill(Skill.WAR_CRY);
+            if (fighter.has(Family.WAR_CRY)) {
+                warCryUntil = Math.max(warCryUntil, fighter.value(Family.WAR_CRY, "durationMs"));
+                warCryPercent = Math.min(warCryPercent, fighter.value(Family.WAR_CRY, "attackPercent"));
+                skill(Family.WAR_CRY);
             }
-            if (fighter.has(Skill.AMBUSH)) {
-                hit(Combat.AMBUSH_PERCENT, Skill.AMBUSH, false);
+            if (fighter.has(Family.AMBUSH)) {
+                hit(fighter.value(Family.AMBUSH, "damagePercent"), Family.AMBUSH, false);
             }
         }
 
         void attack() {
             attacks++;
-            nextAttack = time + (time < berserkUntil ? fighter.interval() * 100 / Combat.BERSERK_SPEED_PERCENT
+            nextAttack = time + (time < berserkUntil ? fighter.interval() * 100 / fighter.value(Family.BERSERK, "speedPercent")
                     : fighter.interval());
-            if (fighter.has(Skill.FINISH_HIM) && !finishUsed
-                    && bossHp * 100L < (long) boss.hp() * Combat.FINISH_HIM_LIFE_PERCENT) {
+            if (fighter.has(Family.FINISH_HIM) && !finishUsed
+                    && bossHp * 100L < (long) boss.hp() * fighter.value(Family.FINISH_HIM, "lifePercent")) {
                 finishUsed = true;
-                hit(Combat.FINISH_HIM_PERCENT, Skill.FINISH_HIM, true);
-            } else if (fighter.has(Skill.DRAIN) && time >= nextDrain && hp < fighter.maxHp()) {
-                nextDrain = time + Combat.DRAIN_EVERY;
-                int damage = hit(100, Skill.DRAIN, false);
-                heal(damage > 0 ? Math.max(1, Math.round(damage * Combat.DRAIN_PERCENT / 100f)) : 0, Skill.DRAIN);
+                hit(fighter.value(Family.FINISH_HIM, "damagePercent"), Family.FINISH_HIM, true);
+            } else if (fighter.has(Family.DRAIN) && time >= nextDrain && hp < fighter.maxHp()) {
+                nextDrain = time + fighter.value(Family.DRAIN, "everyMs");
+                int damage = hit(100, Family.DRAIN, false);
+                heal(damage > 0 ? Math.max(1, Math.round(damage * fighter.value(Family.DRAIN, "percent") / 100f)) : 0, Family.DRAIN);
             } else {
                 hit(100, null, false);
             }
-            if (bossHp > 0 && fighter.has(Skill.DOUBLE_STRIKE) && attacks % Combat.DOUBLE_STRIKE_EVERY == 0) {
-                hit(100, Skill.DOUBLE_STRIKE, false);
+            if (bossHp > 0 && fighter.has(Family.DOUBLE_STRIKE) && attacks % fighter.value(Family.DOUBLE_STRIKE, "every") == 0) {
+                hit(100, Family.DOUBLE_STRIKE, false);
             }
-            if (bossHp > 0 && fighter.has(Skill.POISON) && time >= nextPoison) {
-                nextPoison = time + Combat.POISON_EVERY;
-                poisonUntil = time + Combat.POISON_DURATION;
-                nextPoisonTick = time + Combat.POISON_TICK;
-                skill(Skill.POISON);
+            if (bossHp > 0 && fighter.has(Family.POISON) && time >= nextPoison) {
+                nextPoison = time + fighter.value(Family.POISON, "everyMs");
+                poisonUntil = time + fighter.value(Family.POISON, "durationMs");
+                nextPoisonTick = time + fighter.value(Family.POISON, "tickMs");
+                skill(Family.POISON);
             }
         }
 
         /** A hit of this character on the boss; returns the damage done. */
-        int hit(int percent, Skill skill, boolean critical) {
+        int hit(int percent, Family skill, boolean critical) {
             boolean crit = critical || (fighter.critChance() > 0 && random.nextInt(100) < fighter.critChance());
             double attack = fighter.attack() * percent / 100.0 * (crit && !critical ? Combat.CRIT_PERCENT / 100.0 : 1);
             int damage = Math.min(bossHp, Combat.damage(attack, boss.defense()));
@@ -274,15 +278,15 @@ public final class RaidCombat {
         /** A blow of the boss on this character, of this attack. */
         void receive(double attack) {
             if (time < untouchableUntil) {
-                events.add(new Event(time, Event.DODGE, CHARACTER, index, Skill.LAST_STAND, 0, false, hp, bossHp));
+                events.add(new Event(time, Event.DODGE, CHARACTER, index, Family.LAST_STAND, 0, false, hp, bossHp));
                 return;
             }
             if (fighter.dodgeChance() > 0 && random.nextInt(100) < fighter.dodgeChance()) {
-                events.add(new Event(time, Event.DODGE, CHARACTER, index, Skill.DODGE, 0, false, hp, bossHp));
+                events.add(new Event(time, Event.DODGE, CHARACTER, index, Family.DODGE, 0, false, hp, bossHp));
                 return;
             }
             double defense = fighter.defense()
-                    * (time < engagementUntil ? Combat.ENGAGEMENT_DEFENSE_PERCENT / 100.0 : 1);
+                    * (time < engagementUntil ? fighter.value(Family.ENGAGEMENT, "defensePercent") / 100.0 : 1);
             int damage = Math.min(hp, Combat.damage(attack, defense));
             hp -= damage;
             boolean saved = hp <= 0 && lastStandLeft;
@@ -292,54 +296,54 @@ public final class RaidCombat {
             events.add(new Event(time, Event.HIT, BOSS, index, null, damage, false, hp, bossHp));
             if (saved) {
                 lastStandLeft = false;
-                untouchableUntil = time + Combat.LAST_STAND_DURATION;
-                skill(Skill.LAST_STAND);
+                untouchableUntil = time + fighter.value(Family.LAST_STAND, "durationMs");
+                skill(Family.LAST_STAND);
             }
             if (hp <= 0) {
                 events.add(new Event(time, Event.DOWN, CHARACTER, index, null, 0, false, 0, bossHp));
                 return;
             }
-            if (fighter.has(Skill.THORNS)) {
-                int back = Math.min(bossHp, Math.max(1, Math.round(damage * Combat.THORNS_PERCENT / 100f)));
+            if (fighter.has(Family.THORNS)) {
+                int back = Math.min(bossHp, Math.max(1, Math.round(damage * fighter.value(Family.THORNS, "percent") / 100f)));
                 bossHp -= back;
-                events.add(new Event(time, Event.HIT, CHARACTER, index, Skill.THORNS, back, false, hp, bossHp));
+                events.add(new Event(time, Event.HIT, CHARACTER, index, Family.THORNS, back, false, hp, bossHp));
             }
-            if (bossHp > 0 && fighter.has(Skill.RIPOSTE) && random.nextInt(100) < Combat.RIPOSTE_CHANCE) {
-                hit(100, Skill.RIPOSTE, false);
+            if (bossHp > 0 && fighter.has(Family.RIPOSTE) && random.nextInt(100) < fighter.value(Family.RIPOSTE, "chance")) {
+                hit(100, Family.RIPOSTE, false);
             }
         }
 
         void poison() {
             if (time <= poisonUntil && nextPoisonTick > 0 && time >= nextPoisonTick) {
-                nextPoisonTick += Combat.POISON_TICK;
+                nextPoisonTick += fighter.value(Family.POISON, "tickMs");
                 int damage = Math.min(bossHp,
-                        Math.max(1, Math.round(fighter.attack() * Combat.POISON_PERCENT / 100f)));
+                        Math.max(1, Math.round(fighter.attack() * fighter.value(Family.POISON, "percent") / 100f)));
                 bossHp -= damage;
-                events.add(new Event(time, Event.HIT, CHARACTER, index, Skill.POISON, damage, false, hp, bossHp));
+                events.add(new Event(time, Event.HIT, CHARACTER, index, Family.POISON, damage, false, hp, bossHp));
             }
         }
 
         void wounded() {
-            if (fighter.has(Skill.BERSERK) && !berserkUsed
-                    && hp * 100 <= fighter.maxHp() * Combat.BERSERK_LIFE_PERCENT) {
+            if (fighter.has(Family.BERSERK) && !berserkUsed
+                    && hp * 100 <= fighter.maxHp() * fighter.value(Family.BERSERK, "lifePercent")) {
                 berserkUsed = true;
-                berserkUntil = time + Combat.BERSERK_DURATION;
-                skill(Skill.BERSERK);
+                berserkUntil = time + fighter.value(Family.BERSERK, "durationMs");
+                skill(Family.BERSERK);
             }
-            if (fighter.has(Skill.SECOND_WIND) && !secondWindUsed
-                    && hp * 100 <= fighter.maxHp() * Combat.SECOND_WIND_LIFE_PERCENT) {
+            if (fighter.has(Family.SECOND_WIND) && !secondWindUsed
+                    && hp * 100 <= fighter.maxHp() * fighter.value(Family.SECOND_WIND, "lifePercent")) {
                 secondWindUsed = true;
-                heal(Math.round(fighter.maxHp() * Combat.SECOND_WIND_HEAL_PERCENT / 100f), Skill.SECOND_WIND);
+                heal(Math.round(fighter.maxHp() * fighter.value(Family.SECOND_WIND, "healPercent") / 100f), Family.SECOND_WIND);
             }
         }
 
-        void heal(int amount, Skill skill) {
+        void heal(int amount, Family skill) {
             int healed = Math.min(fighter.maxHp() - hp, Math.max(0, amount));
             hp += healed;
             events.add(new Event(time, Event.HEAL, CHARACTER, index, skill, healed, false, hp, bossHp));
         }
 
-        void skill(Skill skill) {
+        void skill(Family skill) {
             events.add(new Event(time, Event.SKILL, CHARACTER, index, skill, 0, false, hp, bossHp));
         }
     }
@@ -360,7 +364,7 @@ public final class RaidCombat {
      * @param hp     the life of that character afterwards; -1 when no character is concerned
      * @param bossHp the life of the boss afterwards
      */
-    public record Event(int time, String type, String by, int hero, Skill skill, int amount, boolean critical,
+    public record Event(int time, String type, String by, int hero, Family skill, int amount, boolean critical,
                         int hp, int bossHp) {
 
         public static final String HIT = Combat.Event.HIT;

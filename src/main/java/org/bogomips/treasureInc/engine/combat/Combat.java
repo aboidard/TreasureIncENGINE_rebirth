@@ -1,6 +1,7 @@
 package org.bogomips.treasureInc.engine.combat;
 
 import org.bogomips.treasureInc.engine.item.Equipment.Skill;
+import org.bogomips.treasureInc.engine.item.Equipment.Skill.Family;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -25,32 +26,6 @@ public final class Combat {
     /** Each point of defense makes a hit this much weaker, in percent of the defense-less damage it leaves. */
     static final int DEFENSE_WEIGHT = 3;
 
-    static final int FINISH_HIM_LIFE_PERCENT = 10;
-    static final int FINISH_HIM_PERCENT = 200;
-    static final int ENGAGEMENT_DEFENSE_PERCENT = 150;
-    static final int ENGAGEMENT_DURATION = 5000;
-    static final int SECOND_WIND_LIFE_PERCENT = 30;
-    static final int SECOND_WIND_HEAL_PERCENT = 25;
-    static final int BERSERK_LIFE_PERCENT = 50;
-    static final int BERSERK_SPEED_PERCENT = 150;
-    static final int BERSERK_DURATION = 6000;
-    static final int RIPOSTE_CHANCE = 25;
-    static final int SHIELD_BASH_FIRST = 3000;
-    static final int SHIELD_BASH_EVERY = 8000;
-    static final int SHIELD_BASH_STUN = 1500;
-    static final int DOUBLE_STRIKE_EVERY = 4;
-    static final int AMBUSH_PERCENT = 150;
-    static final int POISON_EVERY = 10_000;
-    static final int POISON_DURATION = 5000;
-    static final int POISON_TICK = 1000;
-    static final int POISON_PERCENT = 30;
-    static final int LAST_STAND_DURATION = 2000;
-    static final int WAR_CRY_ATTACK_PERCENT = 75;
-    static final int WAR_CRY_DURATION = 6000;
-    static final int DRAIN_EVERY = 6000;
-    /** The share of the damage of its hit that the drain gives back, in percent. */
-    static final int DRAIN_PERCENT = 2;
-    static final int THORNS_PERCENT = 20;
 
     /** The two sides of a fight, as written in the events. */
     public static final String CHARACTER = "c";
@@ -76,7 +51,7 @@ public final class Combat {
     private int warCryUntil;
     private int berserkUntil;
     private int untouchableUntil;
-    private int nextShieldBash = SHIELD_BASH_FIRST;
+    private int nextShieldBash;
     private int nextDrain;
     private int nextPoison;
     private int poisonUntil;
@@ -88,7 +63,8 @@ public final class Combat {
         this.random = random;
         this.hp = Math.max(1, Math.min(fighter.maxHp(), hp));
         this.monsterHp = monster.hp();
-        this.lastStandLeft = lastStandLeft && fighter.has(Skill.LAST_STAND);
+        this.lastStandLeft = lastStandLeft && fighter.has(Skill.Family.LAST_STAND);
+        this.nextShieldBash = fighter.has(Skill.Family.SHIELD_BASH) ? fighter.value(Skill.Family.SHIELD_BASH, "firstMs") : 0;
     }
 
     /**
@@ -110,10 +86,10 @@ public final class Combat {
         while (hp > 0 && monsterHp > 0 && time < MAX_DURATION) {
             time += TICK;
             poison();
-            if (monsterHp > 0 && fighter.has(Skill.SHIELD_BASH) && time >= nextShieldBash) {
-                nextShieldBash = time + SHIELD_BASH_EVERY;
-                nextMonsterAttack = Math.max(nextMonsterAttack, time) + SHIELD_BASH_STUN;
-                skill(Skill.SHIELD_BASH);
+            if (monsterHp > 0 && fighter.has(Family.SHIELD_BASH) && time >= nextShieldBash) {
+                nextShieldBash = time + fighter.value(Family.SHIELD_BASH, "everyMs");
+                nextMonsterAttack = Math.max(nextMonsterAttack, time) + fighter.value(Family.SHIELD_BASH, "stunMs");
+                skill(Family.SHIELD_BASH);
             }
             if (monsterHp > 0 && time >= nextAttack) {
                 attack();
@@ -132,41 +108,41 @@ public final class Combat {
     private void start() {
         nextAttack = fighter.interval();
         nextMonsterAttack = monster.interval();
-        if (fighter.has(Skill.ENGAGEMENT)) {
-            engagementUntil = ENGAGEMENT_DURATION;
-            skill(Skill.ENGAGEMENT);
+        if (fighter.has(Family.ENGAGEMENT)) {
+            engagementUntil = fighter.value(Family.ENGAGEMENT, "durationMs");
+            skill(Family.ENGAGEMENT);
         }
-        if (fighter.has(Skill.WAR_CRY)) {
-            warCryUntil = WAR_CRY_DURATION;
-            skill(Skill.WAR_CRY);
+        if (fighter.has(Family.WAR_CRY)) {
+            warCryUntil = fighter.value(Family.WAR_CRY, "durationMs");
+            skill(Family.WAR_CRY);
         }
-        if (fighter.has(Skill.AMBUSH)) {
-            hit(AMBUSH_PERCENT, Skill.AMBUSH, false);
+        if (fighter.has(Family.AMBUSH)) {
+            hit(fighter.value(Family.AMBUSH, "damagePercent"), Family.AMBUSH, false);
         }
     }
 
     /** The attack of the character, with the skills that change it. */
     private void attack() {
         attacks++;
-        nextAttack = time + (time < berserkUntil ? fighter.interval() * 100 / BERSERK_SPEED_PERCENT : fighter.interval());
-        if (fighter.has(Skill.FINISH_HIM) && !finishUsed && monsterHp * 100 < monster.hp() * FINISH_HIM_LIFE_PERCENT) {
+        nextAttack = time + (time < berserkUntil ? fighter.interval() * 100 / fighter.value(Family.BERSERK, "speedPercent") : fighter.interval());
+        if (fighter.has(Family.FINISH_HIM) && !finishUsed && monsterHp * 100 < monster.hp() * fighter.value(Family.FINISH_HIM, "lifePercent")) {
             finishUsed = true;
-            hit(FINISH_HIM_PERCENT, Skill.FINISH_HIM, true);
-        } else if (fighter.has(Skill.DRAIN) && time >= nextDrain && hp < fighter.maxHp()) {
-            nextDrain = time + DRAIN_EVERY;
-            int damage = hit(100, Skill.DRAIN, false);
-            heal(damage > 0 ? Math.max(1, Math.round(damage * DRAIN_PERCENT / 100f)) : 0, Skill.DRAIN);
+            hit(fighter.value(Family.FINISH_HIM, "damagePercent"), Family.FINISH_HIM, true);
+        } else if (fighter.has(Family.DRAIN) && time >= nextDrain && hp < fighter.maxHp()) {
+            nextDrain = time + fighter.value(Family.DRAIN, "everyMs");
+            int damage = hit(100, Family.DRAIN, false);
+            heal(damage > 0 ? Math.max(1, Math.round(damage * fighter.value(Family.DRAIN, "percent") / 100f)) : 0, Family.DRAIN);
         } else {
             hit(100, null, false);
         }
-        if (monsterHp > 0 && fighter.has(Skill.DOUBLE_STRIKE) && attacks % DOUBLE_STRIKE_EVERY == 0) {
-            hit(100, Skill.DOUBLE_STRIKE, false);
+        if (monsterHp > 0 && fighter.has(Family.DOUBLE_STRIKE) && attacks % fighter.value(Family.DOUBLE_STRIKE, "every") == 0) {
+            hit(100, Family.DOUBLE_STRIKE, false);
         }
-        if (monsterHp > 0 && fighter.has(Skill.POISON) && time >= nextPoison) {
-            nextPoison = time + POISON_EVERY;
-            poisonUntil = time + POISON_DURATION;
-            nextPoisonTick = time + POISON_TICK;
-            skill(Skill.POISON);
+        if (monsterHp > 0 && fighter.has(Family.POISON) && time >= nextPoison) {
+            nextPoison = time + fighter.value(Family.POISON, "everyMs");
+            poisonUntil = time + fighter.value(Family.POISON, "durationMs");
+            nextPoisonTick = time + fighter.value(Family.POISON, "tickMs");
+            skill(Family.POISON);
         }
     }
 
@@ -177,7 +153,7 @@ public final class Combat {
      * @param critical true for a hit that is always critical
      * @return the damage done
      */
-    private int hit(int percent, Skill skill, boolean critical) {
+    private int hit(int percent, Family skill, boolean critical) {
         boolean crit = critical || (fighter.critChance() > 0 && random.nextInt(100) < fighter.critChance());
         double attack = fighter.attack() * percent / 100.0 * (crit && !critical ? CRIT_PERCENT / 100.0 : 1);
         int damage = Math.min(monsterHp, damage(attack, monster.defense()));
@@ -189,15 +165,15 @@ public final class Combat {
     private void monsterAttack() {
         nextMonsterAttack = time + monster.interval();
         if (time < untouchableUntil) {
-            events.add(new Event(time, Event.DODGE, CHARACTER, Skill.LAST_STAND, 0, false, hp, monsterHp));
+            events.add(new Event(time, Event.DODGE, CHARACTER, Family.LAST_STAND, 0, false, hp, monsterHp));
             return;
         }
         if (fighter.dodgeChance() > 0 && random.nextInt(100) < fighter.dodgeChance()) {
-            events.add(new Event(time, Event.DODGE, CHARACTER, Skill.DODGE, 0, false, hp, monsterHp));
+            events.add(new Event(time, Event.DODGE, CHARACTER, Family.DODGE, 0, false, hp, monsterHp));
             return;
         }
-        double attack = monster.attack() * (time < warCryUntil ? WAR_CRY_ATTACK_PERCENT / 100.0 : 1);
-        double defense = fighter.defense() * (time < engagementUntil ? ENGAGEMENT_DEFENSE_PERCENT / 100.0 : 1);
+        double attack = monster.attack() * (time < warCryUntil ? fighter.value(Family.WAR_CRY, "attackPercent") / 100.0 : 1);
+        double defense = fighter.defense() * (time < engagementUntil ? fighter.value(Family.ENGAGEMENT, "defensePercent") / 100.0 : 1);
         int damage = Math.min(hp, damage(attack, defense));
         hp -= damage;
         boolean saved = hp <= 0 && lastStandLeft;
@@ -208,53 +184,53 @@ public final class Combat {
         if (saved) {
             lastStandLeft = false;
             lastStandUsed = true;
-            untouchableUntil = time + LAST_STAND_DURATION;
-            skill(Skill.LAST_STAND);
+            untouchableUntil = time + fighter.value(Family.LAST_STAND, "durationMs");
+            skill(Family.LAST_STAND);
         }
         if (hp <= 0) {
             return;
         }
-        if (fighter.has(Skill.THORNS)) {
-            int back = Math.min(monsterHp, Math.max(1, Math.round(damage * THORNS_PERCENT / 100f)));
+        if (fighter.has(Family.THORNS)) {
+            int back = Math.min(monsterHp, Math.max(1, Math.round(damage * fighter.value(Family.THORNS, "percent") / 100f)));
             monsterHp -= back;
-            events.add(new Event(time, Event.HIT, CHARACTER, Skill.THORNS, back, false, hp, monsterHp));
+            events.add(new Event(time, Event.HIT, CHARACTER, Family.THORNS, back, false, hp, monsterHp));
         }
-        if (monsterHp > 0 && fighter.has(Skill.RIPOSTE) && random.nextInt(100) < RIPOSTE_CHANCE) {
-            hit(100, Skill.RIPOSTE, false);
+        if (monsterHp > 0 && fighter.has(Family.RIPOSTE) && random.nextInt(100) < fighter.value(Family.RIPOSTE, "chance")) {
+            hit(100, Family.RIPOSTE, false);
         }
     }
 
     /** The damage of the poison, each second while it lasts. */
     private void poison() {
         if (time <= poisonUntil && nextPoisonTick > 0 && time >= nextPoisonTick) {
-            nextPoisonTick += POISON_TICK;
-            int damage = Math.min(monsterHp, Math.max(1, Math.round(fighter.attack() * POISON_PERCENT / 100f)));
+            nextPoisonTick += fighter.value(Family.POISON, "tickMs");
+            int damage = Math.min(monsterHp, Math.max(1, Math.round(fighter.attack() * fighter.value(Family.POISON, "percent") / 100f)));
             monsterHp -= damage;
-            events.add(new Event(time, Event.HIT, CHARACTER, Skill.POISON, damage, false, hp, monsterHp));
+            events.add(new Event(time, Event.HIT, CHARACTER, Family.POISON, damage, false, hp, monsterHp));
         }
     }
 
     /** The skills of a wounded character. */
     private void wounded() {
-        if (fighter.has(Skill.BERSERK) && !berserkUsed && hp * 100 <= fighter.maxHp() * BERSERK_LIFE_PERCENT) {
+        if (fighter.has(Family.BERSERK) && !berserkUsed && hp * 100 <= fighter.maxHp() * fighter.value(Family.BERSERK, "lifePercent")) {
             berserkUsed = true;
-            berserkUntil = time + BERSERK_DURATION;
-            skill(Skill.BERSERK);
+            berserkUntil = time + fighter.value(Family.BERSERK, "durationMs");
+            skill(Family.BERSERK);
         }
-        if (fighter.has(Skill.SECOND_WIND) && !secondWindUsed
-                && hp * 100 <= fighter.maxHp() * SECOND_WIND_LIFE_PERCENT) {
+        if (fighter.has(Family.SECOND_WIND) && !secondWindUsed
+                && hp * 100 <= fighter.maxHp() * fighter.value(Family.SECOND_WIND, "lifePercent")) {
             secondWindUsed = true;
-            heal(Math.round(fighter.maxHp() * SECOND_WIND_HEAL_PERCENT / 100f), Skill.SECOND_WIND);
+            heal(Math.round(fighter.maxHp() * fighter.value(Family.SECOND_WIND, "healPercent") / 100f), Family.SECOND_WIND);
         }
     }
 
-    private void heal(int amount, Skill skill) {
+    private void heal(int amount, Family skill) {
         int healed = Math.min(fighter.maxHp() - hp, Math.max(0, amount));
         hp += healed;
         events.add(new Event(time, Event.HEAL, CHARACTER, skill, healed, false, hp, monsterHp));
     }
 
-    private void skill(Skill skill) {
+    private void skill(Family skill) {
         events.add(new Event(time, Event.SKILL, CHARACTER, skill, 0, false, hp, monsterHp));
     }
 
@@ -269,7 +245,7 @@ public final class Combat {
      * @param hp        the life of the character afterwards
      * @param monsterHp the life of the monster afterwards
      */
-    public record Event(int time, String type, String by, Skill skill, int amount, boolean critical, int hp,
+    public record Event(int time, String type, String by, Family skill, int amount, boolean critical, int hp,
                         int monsterHp) {
 
         public static final String HIT = "hit";

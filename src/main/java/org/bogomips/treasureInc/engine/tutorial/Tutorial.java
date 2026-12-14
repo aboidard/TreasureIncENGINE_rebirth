@@ -111,7 +111,7 @@ public final class Tutorial {
         stats.put(Equipment.SLOT, Equipment.Slot.WEAPON.number());
         stats.put(Equipment.STRENGTH, 4);
         stats.put(Equipment.LUCK, 1);
-        stats.put(Equipment.SKILL_PREFIX + "1", Equipment.Skill.FINISH_HIM.id());
+        stats.put(Equipment.SKILL_PREFIX + "1", Equipment.Skill.FINISH_HIM_1.id());
         return stats;
     }
 }

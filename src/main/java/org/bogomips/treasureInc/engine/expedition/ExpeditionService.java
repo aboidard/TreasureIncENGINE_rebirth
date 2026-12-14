@@ -522,8 +522,8 @@ class ExpeditionService {
         for (int num : party) {
             found = found.flatMap(before -> characters.equippedLocked(publicKey, num).map(worn -> before + (int) worn
                     .stream()
-                    .filter(item -> Equipment.hasSkill(item.stats(), Skill.LUCK_CHARM))
-                    .filter(item -> random.nextInt(100) < Skill.LUCK_CHARM_CHANCE)
+                    .map(item -> Equipment.skill(item.stats(), Skill.Family.LUCK_CHARM))
+                    .filter(charm -> charm != null && random.nextInt(100) < charm.value("chance"))
                     .count()));
         }
         return found;
