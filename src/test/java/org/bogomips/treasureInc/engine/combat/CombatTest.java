@@ -275,7 +275,7 @@ class CombatTest {
     @Test
     void theOtherSkillsAreUsedByThemselves() {
         Fighter fighter = fighter(Skill.DOUBLE_STRIKE, Skill.SHIELD_BASH, Skill.POISON, Skill.DRAIN, Skill.THORNS);
-        Result result = Combat.fight(fighter, fighter.maxHp(), monster(2000, 10), true, UNLUCKY);
+        Result result = Combat.fight(fighter, fighter.maxHp(), monster(2000, 2), true, UNLUCKY);
         assertTrue(result.win());
         // the fourth attack hits twice
         List<Event> attacks = result.events().stream()
@@ -297,7 +297,7 @@ class CombatTest {
         }
         assertEquals(Event.SKILL, poison.get(6).type());
         assertEquals(poison.get(0).time() + 10_000, poison.get(6).time(), 1600);
-        // the drain gives back the damage of its hit
+        // the drain gives back 5 % of the damage of its hit, at least 1
         List<Event> drain = of(result, Skill.DRAIN);
         assertEquals(Event.HIT, drain.get(0).type());
         assertEquals(Event.HEAL, drain.get(1).type());
@@ -305,6 +305,19 @@ class CombatTest {
         // the thorns give back 5 % of each hit received, at least 1
         assertFalse(of(result, Skill.THORNS).isEmpty());
         of(result, Skill.THORNS).forEach(e -> assertEquals(1, e.amount()));
+    }
+
+    @Test
+    void theSkillsOfTheCharacterAlsoSetOffByChance() {
+        // lucky rolls: the character's own bash and poison come with its first attack, before their timer
+        Fighter own = fighter(Skill.SHIELD_BASH, Skill.POISON);
+        Result lucky = Combat.fight(own, 100, monster(2000, 1), true, rolling(0));
+        assertTrue(of(lucky, Skill.SHIELD_BASH).get(0).time() < Combat.SHIELD_BASH_FIRST);
+        assertTrue(of(lucky, Skill.POISON).stream().anyMatch(e -> Event.HIT.equals(e.type())));
+        // a worn item only has the timer
+        Fighter worn = Fighter.of(7, 5, 5, 0, Set.of(), List.of(Set.of(Skill.SHIELD_BASH)));
+        Result item = Combat.fight(worn, 100, monster(2000, 1), true, rolling(0));
+        assertEquals(Combat.SHIELD_BASH_FIRST, of(item, Skill.SHIELD_BASH).get(0).time());
     }
 
     @Test

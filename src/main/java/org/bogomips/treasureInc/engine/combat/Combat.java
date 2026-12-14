@@ -46,6 +46,10 @@ public final class Combat {
     static final int RIPOSTE_CHANCE = 10;
     static final int RIPOSTE_PERCENT = 50;
     static final int RIPOSTE_PERCENT_ITEM = 20;
+    /** Chance, in percent, that an attack of the character itself also sets off its shield bash or its poison. */
+    static final int PROC_CHANCE = 25;
+    /** Percent of the damage of the drain that comes back as life. */
+    static final int DRAIN_PERCENT = 5;
     static final int SHIELD_BASH_FIRST = 3000;
     static final int SHIELD_BASH_EVERY = 8000;
     static final int SHIELD_BASH_STUN = 1500;
@@ -123,8 +127,7 @@ public final class Combat {
             poison();
             if (monsterHp > 0 && fighter.has(Skill.SHIELD_BASH) && time >= nextShieldBash) {
                 nextShieldBash = time + SHIELD_BASH_EVERY;
-                nextMonsterAttack = Math.max(nextMonsterAttack, time) + SHIELD_BASH_STUN;
-                skill(Skill.SHIELD_BASH);
+                bash();
             }
             if (monsterHp > 0 && time >= nextAttack) {
                 attack();
@@ -138,6 +141,17 @@ public final class Combat {
         }
         boolean win = monsterHp <= 0 && hp > 0;
         return new Result(win, startHp, win ? hp : 0, time, lastStandUsed, List.copyOf(events));
+    }
+
+    private void bash() {
+        nextMonsterAttack = Math.max(nextMonsterAttack, time) + SHIELD_BASH_STUN;
+        skill(Skill.SHIELD_BASH);
+    }
+
+    private void poisonEnemy() {
+        poisonUntil = time + POISON_DURATION;
+        nextPoisonTick = time + POISON_TICK;
+        skill(Skill.POISON);
     }
 
     private void start() {
@@ -167,7 +181,7 @@ public final class Combat {
             hit(fighter.active(Skill.FINISH_HIM, FINISH_HIM_PERCENT, FINISH_HIM_PERCENT_ITEM), Skill.FINISH_HIM, true);
         } else if (fighter.has(Skill.DRAIN) && time >= nextDrain && hp < fighter.maxHp()) {
             nextDrain = time + DRAIN_EVERY;
-            heal(hit(100, Skill.DRAIN, false), Skill.DRAIN);
+            heal(Math.max(1, Math.round(hit(100, Skill.DRAIN, false) * DRAIN_PERCENT / 100f)), Skill.DRAIN);
         } else {
             hit(100, null, false);
         }
@@ -176,9 +190,12 @@ public final class Combat {
         }
         if (monsterHp > 0 && fighter.has(Skill.POISON) && time >= nextPoison) {
             nextPoison = time + POISON_EVERY;
-            poisonUntil = time + POISON_DURATION;
-            nextPoisonTick = time + POISON_TICK;
-            skill(Skill.POISON);
+            poisonEnemy();
+        } else if (monsterHp > 0 && fighter.own().contains(Skill.POISON) && random.nextInt(100) < PROC_CHANCE) {
+            poisonEnemy();
+        }
+        if (monsterHp > 0 && fighter.own().contains(Skill.SHIELD_BASH) && random.nextInt(100) < PROC_CHANCE) {
+            bash();
         }
     }
 

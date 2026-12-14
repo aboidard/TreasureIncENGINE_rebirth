@@ -347,13 +347,13 @@ une fois, et chaque objet équipé qui la porte ajoute sa valeur.
 | `second_wind` | à 30 % de vie ou moins : récupère 25 % / 10 % de sa vie (1 fois par combat) |
 | `berserk` | à 50 % de vie ou moins : attaque 30 % / 10 % plus vite pendant 6 s (1 fois par combat) |
 | `riposte` | après un coup reçu : 10 % de chance de frapper aussitôt, à 50 % / 20 % des dégâts |
-| `shield_bash` | après 3 s puis toutes les 8 s : étourdit l'ennemi 1,5 s |
+| `shield_bash` | après 3 s puis toutes les 8 s : étourdit l'ennemi 1,5 s ; le personnage seul le déclenche aussi sur 25 % de ses attaques |
 | `double_strike` | une attaque sur 4 / 10 frappe deux fois |
 | `ambush` | au début du combat : une attaque à 150 % de dégâts (sur les épées seulement) |
-| `poison` | toutes les 10 s, une attaque empoisonne : 30 % de l'attaque par seconde pendant 5 s (pas sur les anneaux) |
+| `poison` | toutes les 10 s, une attaque empoisonne : 30 % de l'attaque par seconde pendant 5 s (pas sur les anneaux) ; le personnage seul l'applique aussi sur 25 % de ses attaques |
 | `last_stand` | le premier coup fatal de l'expédition laisse 1 point de vie, puis rien ne blesse pendant 6 s / 2 s |
 | `war_cry` | au début du combat : attaque de l'ennemi −10 % / −25 % pendant 6 s |
-| `drain` | toutes les 6 s, s'il est blessé : une attaque qui rend en vie les dégâts infligés |
+| `drain` | toutes les 6 s, s'il est blessé : une attaque qui rend en vie 5 % des dégâts infligés |
 
 | Passive (toute la durée de l'expédition) | Perso / objet (par objet) |
 |---|---|
