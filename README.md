@@ -353,7 +353,7 @@ plus de 2 minutes est perdu). Le personnage **garde ses blessures** d'un combat 
 | `poison` | toutes les 10 s, une attaque empoisonne : 30 % de l'attaque par seconde pendant 5 s |
 | `last_stand` | le premier coup fatal de l'expédition laisse 1 point de vie, puis rien ne blesse pendant 2 s |
 | `war_cry` | au début du combat : attaque de l'ennemi −25 % pendant 6 s |
-| `drain` | toutes les 6 s, s'il est blessé : une attaque qui rend en vie les dégâts infligés |
+| `drain` | toutes les 6 s, s'il est blessé : une attaque qui rend en vie 2 % des dégâts infligés (1 au moins) |
 
 | Passive (toute la durée de l'expédition) | Effet |
 |---|---|

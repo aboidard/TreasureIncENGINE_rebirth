@@ -245,7 +245,8 @@ public final class RaidCombat {
                 hit(Combat.FINISH_HIM_PERCENT, Skill.FINISH_HIM, true);
             } else if (fighter.has(Skill.DRAIN) && time >= nextDrain && hp < fighter.maxHp()) {
                 nextDrain = time + Combat.DRAIN_EVERY;
-                heal(hit(100, Skill.DRAIN, false), Skill.DRAIN);
+                int damage = hit(100, Skill.DRAIN, false);
+                heal(damage > 0 ? Math.max(1, Math.round(damage * Combat.DRAIN_PERCENT / 100f)) : 0, Skill.DRAIN);
             } else {
                 hit(100, null, false);
             }

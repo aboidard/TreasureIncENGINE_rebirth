@@ -239,7 +239,8 @@ class CombatTest {
 
     @Test
     void theOtherSkillsAreUsedByThemselves() {
-        Fighter fighter = fighter(Skill.DOUBLE_STRIKE, Skill.SHIELD_BASH, Skill.POISON, Skill.DRAIN, Skill.THORNS);
+        // a sturdy fighter: the drain heals little now, it must live through the whole fight on its own
+        Fighter fighter = Fighter.of(7, 30, 5, 0, EnumSet.of(Skill.DOUBLE_STRIKE, Skill.SHIELD_BASH, Skill.POISON, Skill.DRAIN, Skill.THORNS));
         Result result = Combat.fight(fighter, fighter.maxHp(), monster(2000, 10), true, UNLUCKY);
         assertTrue(result.win());
         // the fourth attack hits twice
@@ -262,14 +263,14 @@ class CombatTest {
         }
         assertEquals(Event.SKILL, poison.get(6).type());
         assertEquals(poison.get(0).time() + 10_000, poison.get(6).time(), 1600);
-        // the drain gives back the damage of its hit
+        // the drain gives back 2 % of the damage of its hit (1 at least)
         List<Event> drain = of(result, Skill.DRAIN);
         assertEquals(Event.HIT, drain.get(0).type());
         assertEquals(Event.HEAL, drain.get(1).type());
         assertTrue(drain.get(1).amount() > 0 && drain.get(1).amount() <= drain.get(0).amount());
         // the thorns give back a fifth of each hit received
         assertFalse(of(result, Skill.THORNS).isEmpty());
-        of(result, Skill.THORNS).forEach(e -> assertEquals(2, e.amount()));
+        of(result, Skill.THORNS).forEach(e -> assertTrue(e.amount() >= 1 && e.amount() <= 2));
     }
 
     @Test

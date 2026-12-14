@@ -48,6 +48,8 @@ public final class Combat {
     static final int WAR_CRY_ATTACK_PERCENT = 75;
     static final int WAR_CRY_DURATION = 6000;
     static final int DRAIN_EVERY = 6000;
+    /** The share of the damage of its hit that the drain gives back, in percent. */
+    static final int DRAIN_PERCENT = 2;
     static final int THORNS_PERCENT = 20;
 
     /** The two sides of a fight, as written in the events. */
@@ -152,7 +154,8 @@ public final class Combat {
             hit(FINISH_HIM_PERCENT, Skill.FINISH_HIM, true);
         } else if (fighter.has(Skill.DRAIN) && time >= nextDrain && hp < fighter.maxHp()) {
             nextDrain = time + DRAIN_EVERY;
-            heal(hit(100, Skill.DRAIN, false), Skill.DRAIN);
+            int damage = hit(100, Skill.DRAIN, false);
+            heal(damage > 0 ? Math.max(1, Math.round(damage * DRAIN_PERCENT / 100f)) : 0, Skill.DRAIN);
         } else {
             hit(100, null, false);
         }
