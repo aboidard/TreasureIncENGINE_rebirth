@@ -210,10 +210,10 @@ class CombatTest {
         assertEquals(60, received.get(1).amount());
         assertEquals(63, received.get(2).amount(), "5 seconds later the defense is back to normal");
 
-        // an item gives +50 % of defense: 100 / 1.9
+        // an item gives +5 % of defense: 100 / 1.63
         Fighter worn = Fighter.of(0, 20, 0, 0, Set.of(), List.of(Set.of(Skill.ENGAGEMENT)));
         Result item = Combat.fight(worn, worn.maxHp(), monster(10_000, 100), true, UNLUCKY);
-        assertEquals(53, item.events().stream().filter(e -> Combat.MONSTER.equals(e.by())).toList().get(0).amount());
+        assertEquals(61, item.events().stream().filter(e -> Combat.MONSTER.equals(e.by())).toList().get(0).amount());
     }
 
     @Test
@@ -314,10 +314,10 @@ class CombatTest {
         Result lucky = Combat.fight(own, 100, monster(2000, 1), true, rolling(0));
         assertTrue(of(lucky, Skill.SHIELD_BASH).get(0).time() < Combat.SHIELD_BASH_FIRST);
         assertTrue(of(lucky, Skill.POISON).stream().anyMatch(e -> Event.HIT.equals(e.type())));
-        // a worn item only has the timer
+        // a worn item sets off the bash by chance too,
         Fighter worn = Fighter.of(7, 5, 5, 0, Set.of(), List.of(Set.of(Skill.SHIELD_BASH)));
         Result item = Combat.fight(worn, 100, monster(2000, 1), true, rolling(0));
-        assertEquals(Combat.SHIELD_BASH_FIRST, of(item, Skill.SHIELD_BASH).get(0).time());
+        assertTrue(of(item, Skill.SHIELD_BASH).get(0).time() < Combat.SHIELD_BASH_FIRST);
     }
 
     @Test

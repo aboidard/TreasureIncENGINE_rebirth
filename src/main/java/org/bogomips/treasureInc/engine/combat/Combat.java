@@ -34,7 +34,7 @@ public final class Combat {
     static final int FINISH_HIM_PERCENT = 200;
     static final int FINISH_HIM_PERCENT_ITEM = 150;
     static final int ENGAGEMENT_DEFENSE_PERCENT = 110;
-    static final int ENGAGEMENT_DEFENSE_PERCENT_ITEM = 150;
+    static final int ENGAGEMENT_DEFENSE_PERCENT_ITEM = 105;
     static final int ENGAGEMENT_DURATION = 5000;
     static final int SECOND_WIND_LIFE_PERCENT = 30;
     static final int SECOND_WIND_HEAL_PERCENT = 25;
@@ -46,7 +46,7 @@ public final class Combat {
     static final int RIPOSTE_CHANCE = 10;
     static final int RIPOSTE_PERCENT = 50;
     static final int RIPOSTE_PERCENT_ITEM = 20;
-    /** Chance, in percent, that an attack of the character itself also sets off its shield bash or its poison. */
+    /** Chance, in percent, that an attack also sets off the shield bash (of the character or of an item) or the poison (of the character). */
     static final int PROC_CHANCE = 25;
     /** Percent of the damage of the drain that comes back as life. */
     static final int DRAIN_PERCENT = 5;
@@ -61,9 +61,9 @@ public final class Combat {
     static final int POISON_TICK = 1000;
     static final int POISON_PERCENT = 30;
     static final int LAST_STAND_DURATION = 6000;
-    static final int LAST_STAND_DURATION_ITEM = 2000;
+    static final int LAST_STAND_DURATION_ITEM = 6000;
     static final int WAR_CRY_ATTACK_PERCENT = 90;
-    static final int WAR_CRY_ATTACK_PERCENT_ITEM = 75;
+    static final int WAR_CRY_ATTACK_PERCENT_ITEM = 90;
     static final int WAR_CRY_DURATION = 6000;
     static final int DRAIN_EVERY = 6000;
 
@@ -194,7 +194,7 @@ public final class Combat {
         } else if (monsterHp > 0 && fighter.own().contains(Skill.POISON) && random.nextInt(100) < PROC_CHANCE) {
             poisonEnemy();
         }
-        if (monsterHp > 0 && fighter.own().contains(Skill.SHIELD_BASH) && random.nextInt(100) < PROC_CHANCE) {
+        if (monsterHp > 0 && fighter.has(Skill.SHIELD_BASH) && random.nextInt(100) < PROC_CHANCE) {
             bash();
         }
     }
