@@ -84,7 +84,7 @@ public final class Equipment {
         BERSERK("berserk", Type.ACTIVE, "GLOVES", "SWORD"),
         /** After a hit received: 25 % of chance to strike back at once. */
         RIPOSTE("riposte", Type.ACTIVE, "SHIELD", "SWORD"),
-        /** After 3 seconds then every 8 seconds: stuns the enemy for 1.5 second. */
+        /** Each attack has 25 % of chance to stun the enemy for 1.5 second; not again before 8 seconds. */
         SHIELD_BASH("shield_bash", Type.ACTIVE, "SHIELD"),
         /** Every fourth attack hits twice. */
         DOUBLE_STRIKE("double_strike", Type.ACTIVE, "GLOVES", "SWORD"),

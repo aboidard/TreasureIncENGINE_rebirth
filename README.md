@@ -347,7 +347,7 @@ une fois, et chaque objet équipé qui la porte ajoute sa valeur.
 | `second_wind` | à 30 % de vie ou moins : récupère 25 % / 10 % de sa vie (1 fois par combat) |
 | `berserk` | à 50 % de vie ou moins : attaque 30 % / 10 % plus vite pendant 6 s (1 fois par combat) |
 | `riposte` | après un coup reçu : 10 % de chance de frapper aussitôt, à 50 % / 20 % des dégâts |
-| `shield_bash` | après 3 s puis toutes les 8 s : étourdit l'ennemi 1,5 s ; chaque attaque a aussi 25 % de chance de le déclencher |
+| `shield_bash` | chaque attaque a 25 % de chance d'étourdir l'ennemi 1,5 s ; pas deux fois en moins de 8 s |
 | `double_strike` | une attaque sur 4 / 10 frappe deux fois |
 | `ambush` | au début du combat : une attaque à 150 % de dégâts (sur les épées seulement) |
 | `poison` | toutes les 10 s, une attaque empoisonne : 30 % de l'attaque par seconde pendant 5 s (pas sur les anneaux) ; le personnage seul l'applique aussi sur 25 % de ses attaques |

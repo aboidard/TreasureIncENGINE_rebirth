@@ -283,10 +283,8 @@ class CombatTest {
                         && e.skill() != Skill.THORNS && e.skill() != Skill.POISON).toList();
         assertEquals(Skill.DOUBLE_STRIKE, attacks.get(4).skill());
         assertEquals(attacks.get(3).time(), attacks.get(4).time());
-        // the bash comes after 3 seconds, then every 8 seconds
-        List<Event> bashes = of(result, Skill.SHIELD_BASH);
-        assertEquals(3000, bashes.get(0).time());
-        assertEquals(11000, bashes.get(1).time());
+        // the bash only comes with a lucky roll
+        assertTrue(of(result, Skill.SHIELD_BASH).isEmpty());
         // the poison hurts 5 times, a third of the attack each time
         List<Event> poison = of(result, Skill.POISON);
         assertEquals(Event.SKILL, poison.get(0).type());
@@ -309,15 +307,17 @@ class CombatTest {
 
     @Test
     void theSkillsOfTheCharacterAlsoSetOffByChance() {
-        // lucky rolls: the character's own bash and poison come with its first attack, before their timer
+        // lucky rolls: the bash comes with the first attack, then not again before 8 seconds
         Fighter own = fighter(Skill.SHIELD_BASH, Skill.POISON);
         Result lucky = Combat.fight(own, 100, monster(2000, 1), true, rolling(0));
-        assertTrue(of(lucky, Skill.SHIELD_BASH).get(0).time() < Combat.SHIELD_BASH_FIRST);
+        List<Event> bashes = of(lucky, Skill.SHIELD_BASH);
+        assertEquals(own.interval(), bashes.get(0).time());
+        assertTrue(bashes.get(1).time() - bashes.get(0).time() >= Combat.SHIELD_BASH_COOLDOWN);
         assertTrue(of(lucky, Skill.POISON).stream().anyMatch(e -> Event.HIT.equals(e.type())));
-        // a worn item sets off the bash by chance too,
+        // a worn item sets off the bash in the same way
         Fighter worn = Fighter.of(7, 5, 5, 0, Set.of(), List.of(Set.of(Skill.SHIELD_BASH)));
         Result item = Combat.fight(worn, 100, monster(2000, 1), true, rolling(0));
-        assertTrue(of(item, Skill.SHIELD_BASH).get(0).time() < Combat.SHIELD_BASH_FIRST);
+        assertEquals(worn.interval(), of(item, Skill.SHIELD_BASH).get(0).time());
     }
 
     @Test

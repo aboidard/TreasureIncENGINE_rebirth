@@ -46,12 +46,12 @@ public final class Combat {
     static final int RIPOSTE_CHANCE = 10;
     static final int RIPOSTE_PERCENT = 50;
     static final int RIPOSTE_PERCENT_ITEM = 20;
-    /** Chance, in percent, that an attack also sets off the shield bash (of the character or of an item) or the poison (of the character). */
+    /** Chance, in percent, that an attack sets off the shield bash, and that an attack of the character itself also sets off its poison. */
     static final int PROC_CHANCE = 25;
     /** Percent of the damage of the drain that comes back as life. */
     static final int DRAIN_PERCENT = 5;
-    static final int SHIELD_BASH_FIRST = 3000;
-    static final int SHIELD_BASH_EVERY = 8000;
+    /** The shield bash is set off by an attack (see {@link #PROC_CHANCE}), then cannot be again before this. */
+    static final int SHIELD_BASH_COOLDOWN = 8000;
     static final int SHIELD_BASH_STUN = 1500;
     static final int DOUBLE_STRIKE_EVERY = 4;
     static final int DOUBLE_STRIKE_EVERY_ITEM = 10;
@@ -91,7 +91,7 @@ public final class Combat {
     private int warCryUntil;
     private int berserkUntil;
     private int untouchableUntil;
-    private int nextShieldBash = SHIELD_BASH_FIRST;
+    private int nextShieldBash;
     private int nextDrain;
     private int nextPoison;
     private int poisonUntil;
@@ -125,10 +125,6 @@ public final class Combat {
         while (hp > 0 && monsterHp > 0 && time < MAX_DURATION) {
             time += TICK;
             poison();
-            if (monsterHp > 0 && fighter.has(Skill.SHIELD_BASH) && time >= nextShieldBash) {
-                nextShieldBash = time + SHIELD_BASH_EVERY;
-                bash();
-            }
             if (monsterHp > 0 && time >= nextAttack) {
                 attack();
             }
@@ -194,7 +190,9 @@ public final class Combat {
         } else if (monsterHp > 0 && fighter.own().contains(Skill.POISON) && random.nextInt(100) < PROC_CHANCE) {
             poisonEnemy();
         }
-        if (monsterHp > 0 && fighter.has(Skill.SHIELD_BASH) && random.nextInt(100) < PROC_CHANCE) {
+        if (monsterHp > 0 && fighter.has(Skill.SHIELD_BASH) && time >= nextShieldBash
+                && random.nextInt(100) < PROC_CHANCE) {
+            nextShieldBash = time + SHIELD_BASH_COOLDOWN;
             bash();
         }
     }
