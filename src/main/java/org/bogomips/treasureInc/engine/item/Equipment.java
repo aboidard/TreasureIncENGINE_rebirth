@@ -84,14 +84,14 @@ public final class Equipment {
         BERSERK("berserk", Type.ACTIVE, "GLOVES", "SWORD"),
         /** After a hit received: 25 % of chance to strike back at once. */
         RIPOSTE("riposte", Type.ACTIVE, "SHIELD", "SWORD"),
-        /** After 3 seconds then every 8 seconds: stuns the enemy for 1.5 second. */
+        /** Each attack has 25 % of chance to stun the enemy for 1.5 second; not again before 8 seconds. */
         SHIELD_BASH("shield_bash", Type.ACTIVE, "SHIELD"),
         /** Every fourth attack hits twice. */
         DOUBLE_STRIKE("double_strike", Type.ACTIVE, "GLOVES", "SWORD"),
         /** When the fight starts: an attack doing 150 % of the damage. */
-        AMBUSH("ambush", Type.ACTIVE, "BOOTS"),
+        AMBUSH("ambush", Type.ACTIVE, "SWORD"),
         /** Every 10 seconds, an attack poisons the enemy: 30 % of the attack each second for 5 seconds. */
-        POISON("poison", Type.ACTIVE, "SWORD", "RING"),
+        POISON("poison", Type.ACTIVE, "SWORD"),
         /** The first deadly hit of the expedition leaves 1 point of life, and nothing hurts for 2 seconds. */
         LAST_STAND("last_stand", Type.ACTIVE, "TALISMAN", "HELMET"),
         /** When the fight starts: the attack of the enemy -25 % for 6 seconds. */

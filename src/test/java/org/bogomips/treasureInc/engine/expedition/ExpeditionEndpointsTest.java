@@ -909,8 +909,8 @@ class ExpeditionEndpointsTest {
         assertEquals(CharacterService.Status.OK, characters.equip(PUB, PRIV, 1, 2, 2).await().indefinitely().status());
 
         JsonNode r = startGuarded("\"location\":\"mordak\",\"difficulty\":1,\"character\":1");
-        // (60 + 8 * 33) * 1.2
-        assertEquals(389, r.at("/payload/run/maxHp").asInt());
+        // (60 + 8 * 33) * 1.01: +1 % of life for an item that carries the skill
+        assertEquals(327, r.at("/payload/run/maxHp").asInt());
         JsonNode first = r.at("/payload/run/floors/0/encounters/0/fight/events/0");
         assertEquals("ambush", first.get("skill").asText());
         assertEquals(0, first.get("t").asInt());

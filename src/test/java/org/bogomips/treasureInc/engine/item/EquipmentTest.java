@@ -227,12 +227,13 @@ class EquipmentTest {
     @Test
     void aSkillOnlyComesOnTheItemsThatSuitIt() {
         assertEquals(List.of(Skill.BREAKABLE, Skill.FINISH_HIM, Skill.BERSERK, Skill.RIPOSTE, Skill.DOUBLE_STRIKE,
-                Skill.POISON, Skill.DRAIN, Skill.SHARP), Kind.SWORD.skills());
-        assertEquals(List.of(Skill.BREAKABLE, Skill.AMBUSH, Skill.SWIFT, Skill.DODGE), Kind.BOOTS.skills());
+                Skill.AMBUSH, Skill.POISON, Skill.DRAIN, Skill.SHARP), Kind.SWORD.skills());
+        assertEquals(List.of(Skill.BREAKABLE, Skill.SWIFT, Skill.DODGE), Kind.BOOTS.skills());
+        assertFalse(Kind.RING.skills().contains(Skill.POISON));
         assertTrue(Kind.SHIELD.skills().contains(Skill.ENGAGEMENT));
         assertFalse(Kind.SWORD.skills().contains(Skill.LUCK_CHARM));
         for (Kind kind : Kind.values()) {
-            assertTrue(kind.skills().size() >= 4, kind + " has few skills");
+            assertTrue(kind.skills().size() >= 3, kind + " has few skills");
         }
     }
 
