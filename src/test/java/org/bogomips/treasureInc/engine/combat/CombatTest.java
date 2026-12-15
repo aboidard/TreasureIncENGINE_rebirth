@@ -103,16 +103,17 @@ class CombatTest {
     }
 
     @Test
-    void thereAreTwelveActiveAndTenPassiveSkillsWhoseIdsNeverChange() {
+    void thereAreThirteenActiveAndTenPassiveSkillsWhoseIdsNeverChange() {
         // the id of a level is its family and its number; the events of the fights carry the id of the family
         assertEquals(List.of("finish_him_1", "engagement_1", "second_wind_1", "berserk_1", "riposte_1", "shield_bash_1",
-                        "double_strike_1", "ambush_1", "poison_1", "last_stand_1", "war_cry_1", "drain_1"),
+                        "double_strike_1", "ambush_1", "poison_1", "last_stand_1", "war_cry_1", "drain_1",
+                        "healing_aura_1"),
                 Arrays.stream(Skill.values()).filter(s -> s.type() == Skill.Type.ACTIVE).map(Skill::id).toList());
         assertEquals(List.of("tough_1", "sharp_1", "swift_1", "thick_skin_1", "keen_eye_1", "demolisher_1",
                         "regeneration_1", "thorns_1", "looter_1", "dodge_1"),
                 Arrays.stream(Skill.values()).filter(s -> s.type() == Skill.Type.PASSIVE).map(Skill::id).toList());
         assertEquals(List.of("finish_him", "engagement", "second_wind", "berserk", "riposte", "shield_bash",
-                        "double_strike", "ambush", "poison", "last_stand", "war_cry", "drain"),
+                        "double_strike", "ambush", "poison", "last_stand", "war_cry", "drain", "healing_aura"),
                 Arrays.stream(Family.values()).filter(f -> f.type() == Skill.Type.ACTIVE).map(Family::id).toList());
         assertSame(Skill.FINISH_HIM_1, Skill.fromId("finish_him_1"));
         // an id without a level is the first one: the items and the characters stored before the levels say so
@@ -280,6 +281,20 @@ class CombatTest {
         List<Event> hits = result.events().stream()
                 .filter(e -> Combat.CHARACTER.equals(e.by()) && e.time() > berserk.time()).toList();
         assertEquals(1200, hits.get(1).time() - hits.get(0).time(), 100);
+    }
+
+    @Test
+    void theHealingAuraHealsThreePercentOfTheLifeEveryFifteenSeconds() {
+        Fighter fighter = fighter(Skill.HEALING_AURA_1);
+        Result result = Combat.fight(fighter, fighter.maxHp(), monster(100_000, 5), true, UNLUCKY);
+        List<Event> heals = of(result, Family.HEALING_AURA);
+        assertFalse(heals.isEmpty());
+        assertEquals(15_000, heals.get(0).time());
+        assertEquals(Event.HEAL, heals.get(0).type());
+        assertEquals(Math.round(fighter.maxHp() * 3 / 100f), heals.get(0).amount());
+        if (heals.size() > 1) {
+            assertEquals(15_000, heals.get(1).time() - heals.get(0).time());
+        }
     }
 
     @Test

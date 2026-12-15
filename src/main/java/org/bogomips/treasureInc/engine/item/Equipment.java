@@ -98,6 +98,8 @@ public final class Equipment {
         WAR_CRY_1(Family.WAR_CRY, 1, 90, 6000),
         /** Every 6 seconds, when wounded: an attack that gives back 2 % of the damage it does as life (1 at least). */
         DRAIN_1(Family.DRAIN, 1, 6000, 2),
+        /** Every 15 seconds: heals the whole party (the character alone when it fights alone) by 3 % of its highest life. */
+        HEALING_AURA_1(Family.HEALING_AURA, 1, 15_000, 3),
 
         // ---- passive: they last for the whole expedition
         /** Life +2 % (+1 % for each item). */
@@ -145,6 +147,8 @@ public final class Equipment {
             LAST_STAND("last_stand", Type.ACTIVE, keys("durationMs"), "TALISMAN", "HELMET"),
             WAR_CRY("war_cry", Type.ACTIVE, keys("attackPercent", "durationMs"), "HELMET"),
             DRAIN("drain", Type.ACTIVE, keys("everyMs", "percent"), "AMULET", "SWORD"),
+            /** Of the characters only: no kind of item carries it ("CHARACTER" is not a kind). */
+            HEALING_AURA("healing_aura", Type.ACTIVE, keys("everyMs", "percent"), "CHARACTER"),
             TOUGH("tough", Type.PASSIVE, keys("percent", "percentItem"), "ARMOR", "HELMET"),
             SHARP("sharp", Type.PASSIVE, keys("percent", "percentItem"), "SWORD", "GLOVES"),
             SWIFT("swift", Type.PASSIVE, keys("percent", "percentItem"), "BOOTS"),

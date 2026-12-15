@@ -73,7 +73,9 @@ class EquipmentTest {
             assertSame(stats, item.toMap().get("stats"));
         }
         assertEquals(EnumSet.allOf(Slot.class), seen, "every slot has its equipment");
-        assertEquals(SKILL_IDS, skills, "every skill can be found on an item");
+        Set<String> onItems = new java.util.HashSet<>(SKILL_IDS);
+        onItems.remove(Skill.HEALING_AURA_1.id()); // the skill of some characters only
+        assertEquals(onItems, skills, "every skill but those of the characters can be found on an item");
     }
 
     /** Icons of the sprite sheet that show no equipment: ores, potions, ingots, keys, tools, herbs, books... */

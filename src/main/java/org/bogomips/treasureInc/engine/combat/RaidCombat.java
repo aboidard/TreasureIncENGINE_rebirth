@@ -77,6 +77,11 @@ public final class RaidCombat {
                 }
             }
             for (Hero hero : heroes) {
+                if (bossHp > 0 && hero.alive() && hero.nextAura > 0 && time >= hero.nextAura) {
+                    hero.aura();
+                }
+            }
+            for (Hero hero : heroes) {
                 if (bossHp > 0 && hero.alive() && time >= hero.nextAttack) {
                     hero.attack();
                 }
@@ -198,6 +203,7 @@ public final class RaidCombat {
         int untouchableUntil;
         int nextShieldBash;
         int nextDrain;
+        int nextAura;
         int nextPoison;
         int poisonUntil;
         int nextPoisonTick;
@@ -209,6 +215,7 @@ public final class RaidCombat {
             this.fighter = fighter;
             this.hp = fighter.maxHp();
             this.lastStandLeft = fighter.has(Family.LAST_STAND);
+            this.nextAura = fighter.has(Family.HEALING_AURA) ? fighter.value(Family.HEALING_AURA, "everyMs") : 0;
         }
 
         boolean alive() {
@@ -340,6 +347,17 @@ public final class RaidCombat {
                     && hp * 100 <= fighter.maxHp() * fighter.value(Family.SECOND_WIND, "lifePercent")) {
                 secondWindUsed = true;
                 heal(Math.round(fighter.maxHp() * fighter.value(Family.SECOND_WIND, "healPercent") / 100f), Family.SECOND_WIND);
+            }
+        }
+
+        /** The healing aura: each character standing of the party recovers a part of its own highest life. */
+        void aura() {
+            nextAura = time + fighter.value(Family.HEALING_AURA, "everyMs");
+            int percent = fighter.value(Family.HEALING_AURA, "percent");
+            for (Hero ally : heroes) {
+                if (ally.alive() && ally.hp < ally.fighter.maxHp()) {
+                    ally.heal(Math.max(1, Math.round(ally.fighter.maxHp() * percent / 100f)), Family.HEALING_AURA);
+                }
             }
         }
 
