@@ -53,6 +53,7 @@ public final class Combat {
     private int untouchableUntil;
     private int nextShieldBash;
     private int nextDrain;
+    private int nextAura;
     private int nextPoison;
     private int poisonUntil;
     private int nextPoisonTick;
@@ -64,6 +65,7 @@ public final class Combat {
         this.hp = Math.max(1, Math.min(fighter.maxHp(), hp));
         this.monsterHp = monster.hp();
         this.lastStandLeft = lastStandLeft && fighter.has(Skill.Family.LAST_STAND);
+        this.nextAura = fighter.has(Skill.Family.HEALING_AURA) ? fighter.value(Skill.Family.HEALING_AURA, "everyMs") : 0;
     }
 
     /**
@@ -85,6 +87,7 @@ public final class Combat {
         while (hp > 0 && monsterHp > 0 && time < MAX_DURATION) {
             time += TICK;
             poison();
+            aura();
             if (monsterHp > 0 && time >= nextAttack) {
                 attack();
             }
@@ -219,6 +222,16 @@ public final class Combat {
             int damage = Math.min(monsterHp, Math.max(1, Math.round(fighter.attack() * fighter.value(Family.POISON, "percent") / 100f)));
             monsterHp -= damage;
             events.add(new Event(time, Event.HIT, CHARACTER, Family.POISON, damage, false, hp, monsterHp));
+        }
+    }
+
+    /** The healing aura: every few seconds, a part of the highest life comes back (the character fights alone). */
+    private void aura() {
+        if (nextAura > 0 && time >= nextAura && hp > 0 && monsterHp > 0) {
+            nextAura = time + fighter.value(Family.HEALING_AURA, "everyMs");
+            if (hp < fighter.maxHp()) {
+                heal(Math.max(1, Math.round(fighter.maxHp() * fighter.value(Family.HEALING_AURA, "percent") / 100f)), Family.HEALING_AURA);
+            }
         }
     }
 

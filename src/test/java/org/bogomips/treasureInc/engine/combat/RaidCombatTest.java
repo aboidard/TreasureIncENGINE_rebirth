@@ -75,6 +75,21 @@ class RaidCombatTest {
     }
 
     @Test
+    void theHealingAuraHealsTheWholePartyEveryFifteenSeconds() {
+        Boss boss = new Boss("test", "Test", 1_000_000, 40, 0, 2000, 0, 150, 1500, 0, 140, 125, 0, 0);
+        Fighter healer = Fighter.of(10, 50, 0, 0, Set.of(Skill.HEALING_AURA_1));
+        Fighter ally = Fighter.of(10, 20, 0, 0, Set.of());
+        Result result = RaidCombat.fight(List.of(healer, ally), boss, UNLUCKY);
+        List<Event> heals = result.events().stream().filter(e -> e.skill() == Family.HEALING_AURA).toList();
+        assertFalse(heals.isEmpty());
+        assertEquals(15_000, heals.get(0).time());
+        assertTrue(heals.stream().anyMatch(e -> e.hero() == 0), "the healer heals itself");
+        assertTrue(heals.stream().anyMatch(e -> e.hero() == 1), "and its ally");
+        Event onAlly = heals.stream().filter(e -> e.hero() == 1).findFirst().orElseThrow();
+        assertEquals(Math.round(ally.maxHp() * 3 / 100f), onAlly.amount(), "3 % of the highest life of the one healed");
+    }
+
+    @Test
     void theBossFettersACharacterWhoCannotAttackMeanwhile() {
         Boss fetterer = new Boss("test", "Test", 100_000, 1, 0, 2000, 0, 150, 1500, 0, 140, 125, 10_000, 5_000);
         Fighter hero = Fighter.of(10, 50, 0, 0, Set.of());
