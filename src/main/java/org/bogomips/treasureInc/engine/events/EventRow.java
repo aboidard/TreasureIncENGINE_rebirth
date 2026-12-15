@@ -62,6 +62,16 @@ public class EventRow extends PanacheEntityBase {
     @Column(name = "updatedat")
     public LocalDateTime updatedAt;
 
+    public String kind;
+
+    @Column(name = "partysize")
+    public Integer partySize;
+
+    public String boss;
+
+    @Column(name = "rewardminrarity")
+    public String rewardMinRarity;
+
     void copy(GameEvent e) {
         code = e.code();
         name = e.name();
@@ -81,6 +91,10 @@ public class EventRow extends PanacheEntityBase {
         enabled = e.enabled();
         sortOrder = e.sortOrder();
         updatedAt = utc(e.updatedAt());
+        kind = e.kind();
+        partySize = e.partySize();
+        boss = e.boss();
+        rewardMinRarity = e.rewardMinRarity();
     }
 
     GameEvent toEvent() {
@@ -88,7 +102,8 @@ public class EventRow extends PanacheEntityBase {
                 GameEvent.biomeOrDefault(biome), or(floors, GameEvent.MAX_FLOORS),
                 or(rewardGems, 0), or(rewardMoney, 0), or(rewardItems, 0), or(maxPerDay, 0), instant(startAt),
                 instant(endAt), Boolean.TRUE.equals(enabled), or(sortOrder, 0), instant(updatedAt),
-                nameEn, descriptionEn);
+                nameEn, descriptionEn, GameEvent.kindOrDefault(kind), or(partySize, 1), boss,
+                GameEvent.rarityOrNull(rewardMinRarity));
     }
 
     private static int or(Integer value, int fallback) {

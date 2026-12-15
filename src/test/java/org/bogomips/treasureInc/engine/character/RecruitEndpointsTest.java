@@ -252,7 +252,7 @@ class RecruitEndpointsTest {
             assertEquals(c.skillIds(), c.toMap().get("skills"));
             assertTrue(c.agility() >= 1, c.name() + " has some agility");
         }
-        assertEquals(List.of("war_cry"), CharacterCatalog.get(11).skillIds());
+        assertEquals(List.of("war_cry_1"), CharacterCatalog.get(11).skillIds());
     }
 
     @Test
@@ -461,7 +461,7 @@ class RecruitEndpointsTest {
         assertEquals(0, draws.at("/0/tiersReached").size(), "the first copy is no duplicate");
         assertEquals(1, draws.at("/1/duplicates").asInt());
         assertEquals(2.0, draws.at("/1/tiersReached/0/statsPercent").asDouble());
-        assertEquals("thorns", draws.at("/2/tiersReached/0/skill").asText());
+        assertEquals("thorns_1", draws.at("/2/tiersReached/0/skill").asText());
         assertEquals(3.0, draws.at("/3/tiersReached/0/statsPercent").asDouble());
         assertEquals(5.0, draws.at("/3/statsPercent").asDouble(), 1e-9);
 

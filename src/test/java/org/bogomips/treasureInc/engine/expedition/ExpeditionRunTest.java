@@ -55,7 +55,7 @@ class ExpeditionRunTest {
         }
         // 25 of solidity, 14 of attack every 1739 ms
         assertEquals(3105, ExpeditionRun.barricadeDuration(BEGINNER, 25));
-        assertEquals(1552, ExpeditionRun.barricadeDuration(Fighter.of(4, 3, 3, 3, Set.of(Skill.DEMOLISHER)), 25));
+        assertEquals(1552, ExpeditionRun.barricadeDuration(Fighter.of(4, 3, 3, 3, Set.of(Skill.DEMOLISHER_1)), 25));
         assertEquals(1000, ExpeditionRun.barricadeDuration(HERO, 25));
         assertEquals(20_000, ExpeditionRun.barricadeDuration(BEGINNER, 100_000));
     }
@@ -106,7 +106,7 @@ class ExpeditionRunTest {
 
     @Test
     void regenerationHealsAtTheEndOfEachFloor() {
-        Fighter fighter = Fighter.of(50, 20, 10, 0, Set.of(Skill.REGENERATION));
+        Fighter fighter = Fighter.of(50, 20, 10, 0, Set.of(Skill.REGENERATION_1));
         ExpeditionRun run = ExpeditionRun.plan(fighter, 1, 3, obstacles(1, 0, 100, 0), new Random(2));
         assertFalse(run.dead());
         int hp = fighter.maxHp();
@@ -127,7 +127,7 @@ class ExpeditionRunTest {
                 return bound == 100 ? 0 : super.nextInt(bound);
             }
         };
-        Fighter looter = Fighter.of(200, 200, 50, 0, Set.of(Skill.LOOTER));
+        Fighter looter = Fighter.of(200, 200, 50, 0, Set.of(Skill.LOOTER_1));
         assertEquals(4, ExpeditionRun.plan(looter, 1, 2, obstacles(1, 0, 100, 100), lucky).bonusItems());
         assertEquals(0, ExpeditionRun.plan(HERO, 1, 2, obstacles(1, 0, 100, 100), lucky).bonusItems());
     }

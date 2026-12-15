@@ -35,7 +35,7 @@ class RequestDispatcherTest {
         assertEquals(Set.of("healthcheck", "getItems", "getPrivateItems", "generateItemsForUser", "sellItems",
                 "createUser", "login", "digCase", "startExpedition", "getCharacters", "equipItem", "unequipItem",
                 "getPortals", "recruit", "getQuests", "claimQuest", "forceSync", "getGifts", "claimGift", "sendGift",
-                "getSettings", "setMaintenance", "setMinClientVersion", "getEvents", "startEventExpedition",
+                "getSettings", "setMaintenance", "setMinClientVersion", "getEvents", "startEventExpedition", "startRaid",
                 "listEvents", "saveEvent", "deleteEvent", "getForgeCosts", "forgeItem", "listPortals", "savePortal",
                 "deletePortal", "listGameCharacters", "saveGameCharacter", "getTutorial", "setTutorialStep",
                 "startTutorialExpedition", "tutorialRecruit"),

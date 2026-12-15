@@ -31,10 +31,24 @@ import java.util.regex.Pattern;
  * @param updatedAt   the last change; null when never changed
  * @param nameEn      the English name; null when none
  * @param descriptionEn the English description; null when none
+ * @param kind        {@link #EXPEDITION}: a character goes down its floors; {@link #RAID}: a party fights its boss
+ * @param partySize   how many characters go: 1 for an expedition; for a raid, exactly so many different ones
+ * @param boss        the boss of a raid (see Boss); null for an expedition
+ * @param rewardMinRarity the chest also holds one item of at least this rarity ("common"... "legendary"), when the
+ *                    end is reached; null: none
  */
 public record GameEvent(String code, String name, String description, String image, int level, String biome, int floors,
                         int rewardGems, int rewardMoney, int rewardItems, int maxPerDay, Instant start, Instant end,
-                        boolean enabled, int sortOrder, Instant updatedAt, String nameEn, String descriptionEn) {
+                        boolean enabled, int sortOrder, Instant updatedAt, String nameEn, String descriptionEn,
+                        String kind, int partySize, String boss, String rewardMinRarity) {
+
+    /** An expedition event, with English texts. */
+    public GameEvent(String code, String name, String description, String image, int level, String biome, int floors,
+                     int rewardGems, int rewardMoney, int rewardItems, int maxPerDay, Instant start, Instant end,
+                     boolean enabled, int sortOrder, Instant updatedAt, String nameEn, String descriptionEn) {
+        this(code, name, description, image, level, biome, floors, rewardGems, rewardMoney, rewardItems, maxPerDay,
+                start, end, enabled, sortOrder, updatedAt, nameEn, descriptionEn, EXPEDITION, 1, null, null);
+    }
 
     /** An event without English texts. */
     public GameEvent(String code, String name, String description, String image, int level, String biome, int floors,
@@ -54,6 +68,17 @@ public record GameEvent(String code, String name, String description, String ima
     public static final int MAX_NAME = 100;
     public static final int MAX_DESCRIPTION = 500;
     public static final int MAX_IMAGE = 500;
+    /** The kinds of events: a character goes down floors, or a party fights a boss. */
+    public static final String EXPEDITION = "expedition";
+    public static final String RAID = "raid";
+    public static final List<String> KINDS = List.of(EXPEDITION, RAID);
+    /** The most characters a raid may ask for; the client places up to so many. */
+    public static final int MAX_PARTY = 6;
+    /** The party of a raid when Maestro does not tell. */
+    public static final int DEFAULT_PARTY = 3;
+    public static final String DEFAULT_BOSS = "fulbubulg";
+    /** The rarities of the items, from common to legendary (see ItemCatalog.Rarity). */
+    public static final List<String> RARITIES = List.of("common", "uncommon", "rare", "epic", "legendary");
     /** The location of the expeditions sent to an event: no location of the story has a colon in its name. */
     public static final String LOCATION_PREFIX = "event:";
 
@@ -65,6 +90,11 @@ public record GameEvent(String code, String name, String description, String ima
     /** Ended for good: closed now and for ever (Maestro still lists it). */
     public boolean over(Instant now) {
         return end != null && !now.isBefore(end);
+    }
+
+    /** Whether a party fights a boss there. */
+    public boolean raid() {
+        return RAID.equals(kind);
     }
 
     public String location() {
@@ -79,7 +109,8 @@ public record GameEvent(String code, String name, String description, String ima
 
     public GameEvent withUpdatedAt(Instant at) {
         return new GameEvent(code, name, description, image, level, biome, floors, rewardGems, rewardMoney, rewardItems,
-                maxPerDay, start, end, enabled, sortOrder, at, nameEn, descriptionEn);
+                maxPerDay, start, end, enabled, sortOrder, at, nameEn, descriptionEn, kind, partySize, boss,
+                rewardMinRarity);
     }
 
     /** Everything about the event: the JSON mirrored in Redis and what Maestro reads. */
@@ -94,6 +125,9 @@ public record GameEvent(String code, String name, String description, String ima
         m.put("level", level);
         m.put("biome", biome);
         m.put("floors", floors);
+        m.put("kind", kind);
+        m.put("partySize", partySize);
+        m.put("boss", boss);
         m.put("rewards", rewards());
         m.put("maxPerDay", maxPerDay);
         m.put("start", iso(start));
@@ -115,6 +149,9 @@ public record GameEvent(String code, String name, String description, String ima
         m.put("level", level);
         m.put("biome", biome);
         m.put("floors", floors);
+        m.put("kind", kind);
+        m.put("partySize", partySize);
+        m.put("boss", boss);
         m.put("rewards", rewards());
         m.put("maxPerDay", maxPerDay);
         m.put("runsToday", runsToday);
@@ -131,6 +168,7 @@ public record GameEvent(String code, String name, String description, String ima
         r.put("gems", rewardGems);
         r.put("money", rewardMoney);
         r.put("items", rewardItems);
+        r.put("minRarity", rewardMinRarity);
         return r;
     }
 
@@ -147,12 +185,16 @@ public record GameEvent(String code, String name, String description, String ima
                 rewards.path("gems").asInt(0), rewards.path("money").asInt(0), rewards.path("items").asInt(0),
                 node.path("maxPerDay").asInt(0), instantOrNull(node, "start"), instantOrNull(node, "end"),
                 node.path("enabled").asBoolean(false), node.path("sortOrder").asInt(0),
-                instantOrNull(node, "updatedAt"), textOrNull(node, "nameEn"), textOrNull(node, "descriptionEn"));
+                instantOrNull(node, "updatedAt"), textOrNull(node, "nameEn"), textOrNull(node, "descriptionEn"),
+                kindOrDefault(textOrNull(node, "kind")), node.path("partySize").asInt(1), textOrNull(node, "boss"),
+                rarityOrNull(textOrNull(rewards, "minRarity")));
     }
 
     /**
-     * Reads an event sent by Maestro: {code, name, description, image, level, biome, floors, rewards: {gems, money, items},
-     * maxPerDay, start, end, enabled, sortOrder}. code, name, level and floors are required.
+     * Reads an event sent by Maestro: {code, name, description, image, level, biome, floors, kind, partySize, boss,
+     * rewards: {gems, money, items, minRarity}, maxPerDay, start, end, enabled, sortOrder}. code, name and level are
+     * required, and floors for an expedition. A raid has one floor (its fight), a party of {@value #DEFAULT_PARTY}
+     * characters and the boss {@value #DEFAULT_BOSS} unless told otherwise; an expedition sends one character.
      *
      * @throws IllegalArgumentException with what is wrong
      */
@@ -170,7 +212,24 @@ public record GameEvent(String code, String name, String description, String ima
         String nameEn = text(node, "nameEn", MAX_NAME, false);
         String descriptionEn = text(node, "descriptionEn", MAX_DESCRIPTION, false);
         int level = integer(node, "level", 1, MAX_LEVEL, null);
-        int floors = integer(node, "floors", 1, MAX_FLOORS, null);
+        String kind = text(node, "kind", 20, false);
+        kind = kind == null ? EXPEDITION : kind.toLowerCase(Locale.ROOT);
+        if (!KINDS.contains(kind)) {
+            throw new IllegalArgumentException("kind is one of " + String.join(", ", KINDS));
+        }
+        boolean raid = RAID.equals(kind);
+        // the floor of a raid is its fight
+        int floors = raid ? 1 : integer(node, "floors", 1, MAX_FLOORS, null);
+        int partySize = raid ? integer(node, "partySize", 1, MAX_PARTY, DEFAULT_PARTY) : 1;
+        String boss = null;
+        if (raid) {
+            boss = text(node, "boss", 40, false);
+            boss = boss == null ? DEFAULT_BOSS : boss.toLowerCase(Locale.ROOT);
+            if (!org.bogomips.treasureInc.engine.combat.Boss.exists(boss)) {
+                throw new IllegalArgumentException("boss is one of "
+                        + String.join(", ", org.bogomips.treasureInc.engine.combat.Boss.kinds()));
+            }
+        }
         String biome = text(node, "biome", 20, false);
         if (biome != null && !BIOMES.contains(biome.toLowerCase(Locale.ROOT))) {
             throw new IllegalArgumentException("biome is one of " + String.join(", ", BIOMES));
@@ -182,6 +241,10 @@ public record GameEvent(String code, String name, String description, String ima
         int gems = integer(rewards, "gems", 0, Integer.MAX_VALUE, 0);
         int money = integer(rewards, "money", 0, Integer.MAX_VALUE, 0);
         int items = integer(rewards, "items", 0, MAX_ITEMS, 0);
+        String minRarity = rewards.isObject() ? text(rewards, "minRarity", 20, false) : null;
+        if (minRarity != null && !RARITIES.contains(minRarity.toLowerCase(Locale.ROOT))) {
+            throw new IllegalArgumentException("rewards.minRarity is one of " + String.join(", ", RARITIES));
+        }
         int maxPerDay = integer(node, "maxPerDay", 0, 1000, 1);
         Instant start = instant(node, "start");
         Instant end = instant(node, "end");
@@ -194,7 +257,8 @@ public record GameEvent(String code, String name, String description, String ima
         }
         int sortOrder = integer(node, "sortOrder", Integer.MIN_VALUE, Integer.MAX_VALUE, 0);
         return new GameEvent(code, name, description, image, level, biomeOrDefault(biome), floors, gems, money, items, maxPerDay, start, end,
-                enabled == null || enabled.isNull() || enabled.asBoolean(), sortOrder, null, nameEn, descriptionEn);
+                enabled == null || enabled.isNull() || enabled.asBoolean(), sortOrder, null, nameEn, descriptionEn,
+                kind, partySize, boss, minRarity == null ? null : minRarity.toLowerCase(Locale.ROOT));
     }
 
     private static String text(JsonNode node, String field, int max, boolean required) {
@@ -250,6 +314,18 @@ public record GameEvent(String code, String name, String description, String ima
     static String biomeOrDefault(String biome) {
         String b = biome == null ? null : biome.strip().toLowerCase(Locale.ROOT);
         return b != null && BIOMES.contains(b) ? b : DEFAULT_BIOME;
+    }
+
+    /** The kind in lowercase; {@link #EXPEDITION} when there is none or it is unknown. */
+    static String kindOrDefault(String kind) {
+        String k = kind == null ? null : kind.strip().toLowerCase(Locale.ROOT);
+        return k != null && KINDS.contains(k) ? k : EXPEDITION;
+    }
+
+    /** The rarity in lowercase; null when there is none or it is unknown. */
+    static String rarityOrNull(String rarity) {
+        String r = rarity == null ? null : rarity.strip().toLowerCase(Locale.ROOT);
+        return r != null && RARITIES.contains(r) ? r : null;
     }
 
     private static String textOrNull(JsonNode node, String field) {

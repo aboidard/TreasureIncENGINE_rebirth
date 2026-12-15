@@ -17,6 +17,7 @@ import org.bogomips.treasureInc.engine.events.EventService;
 import org.bogomips.treasureInc.engine.events.GameEvent;
 import org.bogomips.treasureInc.engine.user.UserService;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,8 +46,9 @@ class ExpeditionEndpoints {
     }
 
     /**
-     * The events open now, for a player: {"events": [{code, name, description, image, level, floors,
-     * rewards: {gems, money, items}, maxPerDay, runsToday, remainingToday, end}]}.
+     * The events open now, for a player: {"events": [{code, name, description, image, level, floors, kind, partySize,
+     * boss, rewards: {gems, money, items, minRarity}, maxPerDay, runsToday, remainingToday, end}]}. The raids are only
+     * listed when the params say {"raids": true}: an older client would send a single character there.
      */
     @Produces
     RequestHandler getEvents() {
@@ -61,6 +63,19 @@ class ExpeditionEndpoints {
     @Produces
     RequestHandler startEventExpedition() {
         return RequestHandler.of("startEventExpedition", this::startEvent);
+    }
+
+    /**
+     * params: {user, private_key, event, characters: [numbers]}: sends a party to an open raid, for free. Its
+     * characters, all different and as many as the event asks for, fight its boss at once; the reply tells how
+     * ("raid": {boss, party: [{character, maxHp, hpEnd}], win, duration, bossHp, events}, see RaidCombat), and when
+     * the party is back ("readyAt", "fastestAt", "timing": {introMs, endMs}). 400 when the party is not right or the
+     * event is not a raid, 404 when it is not open, 404 too for a character the user does not have, 409 when one of
+     * them is on an expedition, 429 when the player already went there as many times today as the event allows.
+     */
+    @Produces
+    RequestHandler startRaid() {
+        return RequestHandler.of("startRaid", this::raid);
     }
 
     /**
@@ -174,7 +189,8 @@ class ExpeditionEndpoints {
         if (publicKey == null || privateKey == null) {
             return Uni.createFrom().item(Protocol.badRequest());
         }
-        List<GameEvent> open = events.open();
+        boolean raids = params.path("raids").asBoolean(false);
+        List<GameEvent> open = events.open().stream().filter(e -> raids || !e.raid()).toList();
         return users.openSession(publicKey, privateKey).flatMap(user -> user == null
                 ? Uni.createFrom().item(Protocol.unauthorized())
                 : events.runsToday(publicKey, open).map(runs -> Protocol.reply(200, "OK", Map.of("events",
@@ -194,7 +210,83 @@ class ExpeditionEndpoints {
         if (event == null) {
             return Uni.createFrom().item(Protocol.reply(404, "Event not found or closed"));
         }
+        if (event.raid()) {
+            return Uni.createFrom().item(Protocol.reply(400, "Bad Request: this event is a raid, send a party"));
+        }
         return expeditions.startEvent(publicKey, privateKey, event, character).map(this::startReply);
+    }
+
+    private Uni<Object> raid(JsonNode params) {
+        String publicKey = Protocol.publicKey(params);
+        String privateKey = Protocol.text(params, "private_key");
+        String code = Protocol.text(params, "event");
+        List<Integer> party = numbers(params == null ? null : params.get("characters"));
+        if (publicKey == null || privateKey == null || code == null || party == null
+                || party.stream().anyMatch(num -> !characters.isValid(num))) {
+            return Uni.createFrom().item(Protocol.badRequest());
+        }
+        GameEvent event = events.openEvent(code);
+        if (event == null) {
+            return Uni.createFrom().item(Protocol.reply(404, "Event not found or closed"));
+        }
+        if (!event.raid()) {
+            return Uni.createFrom().item(Protocol.reply(400, "Bad Request: this event is not a raid"));
+        }
+        if (!ExpeditionService.isParty(party, event.partySize())) {
+            return Uni.createFrom().item(Protocol.reply(400, "Bad Request: the raid asks for " + event.partySize()
+                    + " different characters", Map.of("partySize", event.partySize())));
+        }
+        return expeditions.startRaid(publicKey, privateKey, event, party).map(raid -> {
+            if (raid.result().expedition() == null) {
+                return startReply(raid.result());
+            }
+            ExpeditionService.Expedition expedition = raid.result().expedition();
+            Map<String, Object> fight = new LinkedHashMap<>();
+            fight.put("boss", raid.boss().toMap());
+            List<Map<String, Object>> heroes = new ArrayList<>();
+            for (int i = 0; i < party.size(); i++) {
+                Map<String, Object> hero = new LinkedHashMap<>();
+                hero.put("character", party.get(i));
+                hero.putAll(raid.fight().party().get(i).toMap());
+                heroes.add(hero);
+            }
+            fight.put("party", heroes);
+            Map<String, Object> played = raid.fight().toMap();
+            played.remove("party");
+            fight.putAll(played);
+            // the best rarity of the chest, null when it is empty: all the client knows of it before it is opened
+            fight.put("chest", raid.chest());
+
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("expeditionId", expedition.id());
+            payload.put("characters", expedition.party());
+            payload.put("money", raid.result().money());
+            payload.put("itemCount", expedition.loot() == null ? 0 : expedition.loot().size());
+            payload.put("xp", expedition.xp());
+            payload.put("raid", fight);
+            payload.put("floors", expedition.difficulty());
+            payload.put("readyAt", expedition.readyAt());
+            payload.put("fastestAt", expedition.fastestAt());
+            payload.put("location", expedition.location());
+            payload.put("timing", Map.of("introMs", ExpeditionTiming.RAID_INTRO_MS,
+                    "endMs", raid.fight().win() ? ExpeditionTiming.RAID_END_MS : rules.timing().deathMs()));
+            return Protocol.reply(200, "OK", payload);
+        });
+    }
+
+    /** A JSON array of whole numbers; null when it is not one. */
+    private static List<Integer> numbers(JsonNode array) {
+        if (array == null || !array.isArray()) {
+            return null;
+        }
+        List<Integer> numbers = new ArrayList<>();
+        for (JsonNode n : array) {
+            if (!n.isIntegralNumber() || !n.canConvertToInt()) {
+                return null;
+            }
+            numbers.add(n.asInt());
+        }
+        return numbers;
     }
 
     /**
@@ -253,6 +345,11 @@ class ExpeditionEndpoints {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("items", result.items().stream().map(ItemInfo::toMap).toList());
                 payload.put("xp", result.xp() == null ? null : result.xp().toMap());
+                // a raid: what each character of its party earned
+                if (result.expedition().raid()) {
+                    payload.put("xps", result.xps().stream().map(CharacterService.XpGain::toMap).toList());
+                    payload.put("characters", result.expedition().party());
+                }
                 payload.put("floors", result.expedition().difficulty());
                 payload.put("floorsCompleted", result.expedition().completed());
                 // what an event's chest gives besides the items, and the balances afterwards

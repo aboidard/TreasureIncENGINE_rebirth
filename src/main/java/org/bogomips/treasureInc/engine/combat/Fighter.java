@@ -1,11 +1,13 @@
 package org.bogomips.treasureInc.engine.combat;
 
 import org.bogomips.treasureInc.engine.item.Equipment.Skill;
+import org.bogomips.treasureInc.engine.item.Equipment.Skill.Family;
 
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -27,8 +29,8 @@ import java.util.Set;
  * @param dodgeChance chance, in percent, to dodge a hit
  * @param skills      every skill of the character and of its equipment
  * @param own         the skills of the character itself (a skill of both the character and an item works with the
- *                    values of the character)
- * @param items       for each skill, how many worn items carry it
+ *                    numbers of the character)
+ * @param items       for each skill (a level of a family), how many worn items carry it
  */
 public record Fighter(int maxHp, int attack, int defense, int interval, int critChance, int dodgeChance,
                       Set<Skill> skills, Set<Skill> own, Map<Skill, Integer> items) {
@@ -42,35 +44,16 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
     static final int BASE_CRIT = 5;
     static final int MAX_CRIT = 50;
 
-    /*
-     * The passive skills, by source. A skill of the character counts once, and each worn item that carries it adds
-     * its own, smaller, value.
-     */
-    static final int TOUGH_HP_PERCENT = 2;
-    static final int TOUGH_HP_PERCENT_ITEM = 1;
-    static final int SHARP_ATTACK_PERCENT = 2;
-    static final int SHARP_ATTACK_PERCENT_ITEM = 1;
-    static final int SWIFT_SPEED_PERCENT = 2;
-    static final int SWIFT_SPEED_PERCENT_ITEM = 1;
-    static final int THICK_SKIN_DEFENSE_PERCENT = 2;
-    static final int THICK_SKIN_DEFENSE_PERCENT_ITEM = 1;
-    static final int KEEN_EYE_CRIT = 5;
-    static final int KEEN_EYE_CRIT_ITEM = 1;
-    static final int DODGE_CHANCE = 10;
-    static final int DODGE_CHANCE_ITEM = 2;
-    static final int THORNS_PERCENT = 5;
-    static final int THORNS_PERCENT_ITEM = 2;
-    static final int REGENERATION_PERCENT = 10;
-    static final int REGENERATION_PERCENT_ITEM = 2;
-    static final int LOOTER_CHANCE = 20;
-    static final int LOOTER_CHANCE_ITEM = 5;
-
     /** A character with skills of its own and no equipment. */
     public static Fighter of(int strength, int constitution, int agility, int luck, Set<Skill> skills) {
-        return of(strength, constitution, agility, luck, skills, java.util.List.of());
+        return of(strength, constitution, agility, luck, skills, List.of());
     }
 
     /**
+     * The numbers of a skill depend on where it comes from: those of the character (the "percent" of a level) or
+     * those of an item (its "percentItem", else the same number), see {@link Skill#itemValue}. A character or an
+     * item may hold several levels of a family: the highest one counts, for each source.
+     *
      * @param skills the skills of the character itself
      * @param worn   the skills of each worn item
      */
@@ -79,7 +62,7 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
         Set<Skill> own = skills.isEmpty() ? EnumSet.noneOf(Skill.class) : EnumSet.copyOf(skills);
         Map<Skill, Integer> items = new EnumMap<>(Skill.class);
         for (Collection<Skill> item : worn) {
-            for (Skill skill : EnumSet.copyOf(item.isEmpty() ? EnumSet.noneOf(Skill.class) : item)) {
+            for (Skill skill : item.isEmpty() ? EnumSet.noneOf(Skill.class) : EnumSet.copyOf(item)) {
                 items.merge(skill, 1, Integer::sum);
             }
         }
@@ -92,50 +75,87 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
         // speed is 100 + 5 a point of agility, in percent of the base speed
         int speed = 100 + 5 * Math.max(0, agility);
         int crit = Math.min(MAX_CRIT, BASE_CRIT + Math.max(0, luck) / 2);
-        hp = percent(hp, 100 + bonus.stacked(Skill.TOUGH, TOUGH_HP_PERCENT, TOUGH_HP_PERCENT_ITEM));
-        attack = percent(attack, 100 + bonus.stacked(Skill.SHARP, SHARP_ATTACK_PERCENT, SHARP_ATTACK_PERCENT_ITEM));
-        defense = percent(defense,
-                100 + bonus.stacked(Skill.THICK_SKIN, THICK_SKIN_DEFENSE_PERCENT, THICK_SKIN_DEFENSE_PERCENT_ITEM));
-        speed = percent(speed, 100 + bonus.stacked(Skill.SWIFT, SWIFT_SPEED_PERCENT, SWIFT_SPEED_PERCENT_ITEM));
-        crit = Math.min(MAX_CRIT, crit + bonus.stacked(Skill.KEEN_EYE, KEEN_EYE_CRIT, KEEN_EYE_CRIT_ITEM));
-        int dodge = Math.min(100, bonus.stacked(Skill.DODGE, DODGE_CHANCE, DODGE_CHANCE_ITEM));
+        hp = percent(hp, 100 + bonus.stacked(Family.TOUGH, "percent"));
+        attack = percent(attack, 100 + bonus.stacked(Family.SHARP, "percent"));
+        defense = percent(defense, 100 + bonus.stacked(Family.THICK_SKIN, "percent"));
+        speed = percent(speed, 100 + bonus.stacked(Family.SWIFT, "percent"));
+        crit = Math.min(MAX_CRIT, crit + bonus.stacked(Family.KEEN_EYE, "points"));
+        int dodge = Math.min(100, bonus.stacked(Family.DODGE, "chance"));
         int interval = Math.max(MIN_INTERVAL, Math.round(BASE_INTERVAL * 100f / speed));
         return new Fighter(hp, attack, defense, interval, crit, dodge, bonus.skills, bonus.own, bonus.items);
     }
 
-    public boolean has(Skill skill) {
-        return skills.contains(skill);
+    /** Whether the character or one of its items has a skill of this family, at whatever level. */
+    public boolean has(Family family) {
+        return skill(family) != null;
+    }
+
+    /** The skill of this family that the character or its items have (the highest level); null when none. */
+    public Skill skill(Family family) {
+        return highest(skills, family);
+    }
+
+    /** Whether the character has a skill of this family itself, whatever the items. */
+    public boolean owns(Family family) {
+        return highest(own, family) != null;
+    }
+
+    private static Skill highest(Set<Skill> from, Family family) {
+        Skill found = null;
+        for (Skill skill : from) {
+            if (skill.family() == family && (found == null || skill.level() > found.level())) {
+                found = skill;
+            }
+        }
+        return found;
     }
 
     /**
-     * The value of a passive skill: that of the character, once, plus that of each worn item that carries it.
+     * A number of an active skill: that of the character when it has the skill itself, else that of its items (which
+     * do not add up). 0 is never returned for a skill that is not there: ask {@link #has} first.
+     */
+    public int value(Family family, String key) {
+        Skill mine = highest(own, family);
+        if (mine != null) {
+            return mine.value(key);
+        }
+        Skill carried = null;
+        for (Skill skill : items.keySet()) {
+            if (skill.family() == family && (carried == null || skill.level() > carried.level())) {
+                carried = skill;
+            }
+        }
+        return carried.itemValue(key);
+    }
+
+    /**
+     * A number of a passive skill: that of the character, once, plus that of each worn item that carries it.
      * 0 when the fighter does not have the skill.
      */
-    public int stacked(Skill skill, int ofCharacter, int ofItem) {
-        return (own.contains(skill) ? ofCharacter : 0) + items.getOrDefault(skill, 0) * ofItem;
-    }
-
-    /**
-     * The value of an active skill: that of the character when it has the skill itself, else that of its items
-     * (which do not add up).
-     */
-    public int active(Skill skill, int ofCharacter, int ofItem) {
-        return own.contains(skill) ? ofCharacter : ofItem;
+    public int stacked(Family family, String key) {
+        Skill mine = highest(own, family);
+        int total = mine == null ? 0 : mine.value(key);
+        for (Map.Entry<Skill, Integer> item : items.entrySet()) {
+            if (item.getKey().family() == family) {
+                total += item.getValue() * item.getKey().itemValue(key);
+            }
+        }
+        return total;
     }
 
     /** Percent of the highest life recovered at the end of a floor. */
     public int regenerationPercent() {
-        return stacked(Skill.REGENERATION, REGENERATION_PERCENT, REGENERATION_PERCENT_ITEM);
+        return stacked(Family.REGENERATION, "percent");
     }
 
     /** Chance, in percent, that a monster beaten adds one item to the chest. */
     public int lootChance() {
-        return Math.min(100, stacked(Skill.LOOTER, LOOTER_CHANCE, LOOTER_CHANCE_ITEM));
+        return Math.min(100, stacked(Family.LOOTER, "chance"));
     }
 
     /** Percent of the damage received that goes back to the attacker. */
     public int thornsPercent() {
-        return stacked(Skill.THORNS, THORNS_PERCENT, THORNS_PERCENT_ITEM);
+        return stacked(Family.THORNS, "percent");
     }
 
     /** What the client shows of a character: "hp", "attack", "defense", "interval" (ms), "crit" and "dodge" (%). */

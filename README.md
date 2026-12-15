@@ -54,6 +54,9 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `digCase` | `user`, `private_key`, `location`, `case_id`, `cost` (≥ 0) | 200 `{rarity, money}` · 401 · 402 `{money}` · 409 (plus aucun personnage disponible) |
 | `startExpedition` | `user`, `private_key`, `location`, `difficulty`, `character`, `case_id` (optionnel) | 200 `{expeditionId, character, money, itemCount, xp, run}` (voir « Obstacles et combats ») · 401 · 402 `{money}` · 404 (personnage non recruté) · 409 (personnage déjà en expédition) |
 | `generateItemsForUser` | `user`, `private_key`, `expedition_id` | 200 `{items, xp, floors, floorsCompleted}` (voir « Niveaux et expérience ») · 401 · 404 |
+| `getEvents` | `user`, `private_key`, `raids` (booléen, faux par défaut) | 200 `{events}` (évènements ouverts ; les raids seulement si `raids`, voir « Raids ») · 401 |
+| `startEventExpedition` | `user`, `private_key`, `event`, `character` | 200 comme `startExpedition`, plus `floors` · 400 (l'évènement est un raid) · 401 · 404 · 409 · 429 (déjà fait aujourd'hui) |
+| `startRaid` | `user`, `private_key`, `event`, `characters: [numéros]` | 200 `{expeditionId, characters, money, itemCount, xp, raid, readyAt, fastestAt, timing: {introMs, endMs}}` (voir « Raids ») · 400 (groupe incorrect ou pas un raid) · 401 · 404 · 409 (un personnage en expédition) · 429 |
 | `getCharacters` | `user`, `private_key` | 200 `{characters}` · 401 |
 | `equipItem` | `user`, `private_key`, `character`, `slot`, `item` | 200 `{characters}` · 400 (mauvais slot) · 401 · 404 (objet absent ou personnage non recruté) · 409 (personnage en expédition) |
 | `unequipItem` | `user`, `private_key`, `character`, `slot` | 200 `{characters}` · 401 · 404 · 409 |
@@ -178,20 +181,29 @@ n = min(15, max(1, round(étages × (0,5 + 0,25 × niveau) × (1 + 0,25 × raret
 Ses caractéristiques tiennent dans un seul champ JSON, la colonne `items.stats` (`jsonb`, `NULL` pour un objet ordinaire) :
 
 ```json
-{ "slot": 3, "for": 5, "luk": 2, "spe1": "finish_him", "spe2": "sharp" }
+{ "slot": 3, "for": 5, "luk": 2, "spe1": "finish_him_1", "spe2": "sharp_1" }
 ```
 
 | Clé | Sens |
 |---|---|
 | `slot` | numéro de l'emplacement où l'objet s'équipe (tableau ci-dessous) |
 | `for`, `con`, `agi`, `luk` | force, constitution, agilité et chance ajoutées au personnage |
-| `spe1`, `spe2`… | identifiants de compétences définies dans le moteur (`Equipment.Skill`) |
+| `spe1`, `spe2`… | identifiants de compétences définies dans le moteur (`Equipment.Skill`), avec leur niveau : `sharp_1` |
 
 Le client ne reçoit que l'identifiant d'une compétence : il affiche sa propre description.
 
+**Niveaux.** Une compétence est une *famille* (`riposte`) et un *niveau* (`1`) : l'identifiant d'un niveau est `riposte_1`.
+Il n'existe pour l'instant qu'un niveau par famille. Les chiffres d'une compétence (25 % de chance de riposte, 20 % de
+renvoi des épines, les durées, les intervalles…) sont ceux de son niveau, dans `Equipment.Skill` : une version plus
+forte, par exemple une riposte à 30 %, est une ligne de plus (`RIPOSTE_2(Family.RIPOSTE, 2, 30)`) que l'on donne à un
+nouvel objet ou à un nouveau personnage, sans toucher aux règles de combat, qui demandent la famille et lisent les
+chiffres du niveau que le personnage a (le plus haut, s'il en a plusieurs). Les évènements des combats envoyés au client
+portent l'identifiant de la **famille** (`riposte`), pas celui du niveau. Un identifiant sans niveau (`riposte`), lu en
+base ou envoyé par un ancien client, vaut le niveau 1 ; un identifiant inconnu est ignoré (c'est ainsi que `breakable`,
+retirée, ne gêne plus : `update_022_remove_breakable.sql` l'enlève des objets).
+
 | Compétence | Effet |
 |---|---|
-| `breakable` | l'objet peut casser — définie et affichée, mais rien ne casse encore un objet |
 | `luck_charm` | à l'ouverture du coffre, chaque objet porté par le personnage de l'expédition a 25 % de chance d'ajouter un objet |
 
 Les autres compétences servent en combat : voir « Obstacles et combats ». Un équipement porte une compétence d'autant
@@ -336,7 +348,7 @@ plus de 2 minutes est perdu). Le personnage **garde ses blessures** d'un combat 
 (`objets × étages terminés / étages`, de même pour l'expérience) — rien du tout s'il meurt au premier étage.
 
 **Compétences.** Un personnage a les siennes et celles de son équipement. Les valeurs diffèrent selon la source : la
-première est celle du **personnage**, la seconde celle d'un **objet**. Quand la valeur d'un objet n'est pas précisée, c'est celle du personnage. Une compétence active ne compte qu'une fois : le
+première est celle du **personnage**, la seconde celle d'un **objet**. Quand la valeur d'un objet n'est pas précisée, c'est celle du personnage. Une compétence est une famille et un niveau (voir « Niveaux » plus haut) : un personnage qui en a plusieurs niveaux garde le plus haut. Les identifiants ci-dessous sont ceux des familles ; ceux des niveaux ajoutent `_1`. Une compétence active ne compte qu'une fois : le
 personnage qui l'a lui-même utilise ses valeurs, sinon celles de ses objets. Une compétence passive du personnage compte
 une fois, et chaque objet équipé qui la porte ajoute sa valeur.
 
@@ -353,7 +365,7 @@ une fois, et chaque objet équipé qui la porte ajoute sa valeur.
 | `poison` | toutes les 10 s, une attaque empoisonne : 30 % de l'attaque par seconde pendant 5 s (pas sur les anneaux) ; le personnage seul l'applique aussi sur 25 % de ses attaques |
 | `last_stand` | le premier coup fatal de l'expédition laisse 1 point de vie, puis rien ne blesse pendant 6 s |
 | `war_cry` | au début du combat : attaque de l'ennemi −10 % pendant 6 s |
-| `drain` | toutes les 6 s, s'il est blessé : une attaque qui rend en vie 5 % des dégâts infligés |
+| `drain` | toutes les 6 s, s'il est blessé : une attaque qui rend en vie 2 % des dégâts infligés (1 au moins) |
 
 | Passive (toute la durée de l'expédition) | Perso / objet (par objet) |
 |---|---|
@@ -387,6 +399,44 @@ ou `m` (monstre) ; `hp` et `monsterHp` sont les points de vie après l'événeme
 
 Seul le résultat est gardé dans Redis avec l'expédition (`floorsCompleted`, `bonusItems`) : le détail des combats n'est
 envoyé qu'une fois, dans la réponse de `startExpedition`.
+
+### Raids
+
+Un évènement de type `raid` (champ `kind` de `game_events`, `expedition` par défaut) n'a pas d'étages : un **groupe** de
+`partySize` personnages différents (3 pour l'instant, 6 au plus) affronte ensemble un **boss** (`boss`), en un seul
+combat (`RaidCombat`), décidé par le moteur à l'envoi comme une expédition. Les personnages du groupe sont tous occupés
+jusqu'à l'ouverture du coffre. Le premier raid est « Raid à Gardakan » (`update_021_raids.sql`).
+
+- **Le boss** (`Boss`) : Fulbubulg le terrible (`fulbubulg`), troll des cavernes. Sa vie, son attaque et sa défense sont
+  en pourcentage d'un monstre moyen du premier étage du niveau du raid (13 600 %, 480 %, 500 %) ; sa vie est donnée pour
+  3 personnages et suit la taille du groupe. Au niveau 2 : 28 288 points de vie, 163 d'attaque, 40 de défense, une
+  attaque toutes les 2,6 s. Réservé aux meilleures équipes de niveau 20 : trois rangs S en équipement épique gagnent
+  presque toujours, trois rangs A en épique presque jamais, trois rangs B en rare jamais.
+- **Cible** : chaque attaque frappe un personnage encore debout, au hasard.
+- **Gros coup** : toutes les 4 attaques, le boss charge 1,5 s (événement `charge`), puis frappe tous les personnages
+  debout à 150 % de son attaque (`smash`, suivi d'un `hit` par personnage).
+- **Rage** : une fois, sous 30 % de sa vie (`rage`) : il attaque 40 % plus vite et 25 % plus fort.
+- **Entrave** : toutes les 12 s (la première à 6 s), il immobilise un personnage debout au hasard (de préférence un qui
+  ne l'est pas déjà) : celui-ci n'attaque pas pendant 5 s (`fetter`, `amount` = durée en ms ; il peut encore être frappé).
+- Les personnages se battent comme en expédition (statistiques, critiques, compétences). Ce qu'une compétence fait au
+  boss vaut pour tout le groupe (`war_cry`, `shield_bash`, qui retarde aussi le gros coup). Un personnage à 0 point de
+  vie est hors combat (`down`). Le groupe perd quand tous sont tombés, ou au bout de 3 minutes.
+- **Récompenses** : si le boss meurt, le coffre contient l'or, les gemmes et les `rewardItems` objets de l'évènement
+  (tirés comme un coffre du même niveau), ce qu'ajoutent les porte-bonheur de tout le groupe, et un objet d'au moins la
+  rareté `rewardMinRarity` (les chances des raretés inférieures sont reportées sur les autres). Chaque personnage gagne
+  l'expérience de 10 étages du niveau du raid. Rien si le groupe perd.
+- **Durée** : 3 s d'arrivée du groupe, le combat, puis 2,5 s (ou la pause de la mort) : rien à accélérer.
+- `rewardMinRarity` vaut pour tout évènement : l'expédition d'un évènement qui va jusqu'au bout l'ajoute à son dernier
+  coffre.
+- Un client plus ancien ne voit pas les raids (`getEvents` sans `raids`) et `startEventExpedition` les refuse.
+
+Réponse de `startRaid` : `raid` vaut `{boss: {kind, name, hp, attack, defense, interval, smashEvery, chargeMs,
+ragePercent, fetterMs}, party: [{character, maxHp, hpEnd}], win, duration, bossHp, events, chest}` (`chest` : meilleure rareté du
+coffre, `null` s'il est vide). Un événement : `{t, type, by, hero, skill, amount, crit, hp, bossHp}` ; `type` vaut `hit`,
+`heal`, `dodge`, `skill`, `down`, `charge`, `smash`, `rage` ou `fetter` ; `by` vaut `c` (personnage) ou `m` (boss) ; `hero` est
+l'indice du personnage concerné dans `party` (celui qui agit, ou celui que le boss frappe ; absent pour `charge`,
+`smash`, `rage`) et `hp` sa vie après l'événement. À l'ouverture du coffre (`generateItemsForUser`), `xps` donne
+l'expérience de chaque personnage du groupe (`xp` : celle du premier) et `characters` le groupe.
 
 ### Recrutement
 

@@ -2,6 +2,7 @@ package org.bogomips.treasureInc.engine.item;
 
 import org.bogomips.treasureInc.engine.item.Equipment.Kind;
 import org.bogomips.treasureInc.engine.item.Equipment.Skill;
+import org.bogomips.treasureInc.engine.item.Equipment.Skill.Family;
 import org.bogomips.treasureInc.engine.item.Equipment.Slot;
 import org.bogomips.treasureInc.engine.item.ItemCatalog.Rarity;
 import org.junit.jupiter.api.Test;
@@ -72,7 +73,9 @@ class EquipmentTest {
             assertSame(stats, item.toMap().get("stats"));
         }
         assertEquals(EnumSet.allOf(Slot.class), seen, "every slot has its equipment");
-        assertEquals(SKILL_IDS, skills, "every skill can be found on an item");
+        Set<String> onItems = new java.util.HashSet<>(SKILL_IDS);
+        onItems.remove(Skill.HEALING_AURA_1.id()); // the skill of some characters only
+        assertEquals(onItems, skills, "every skill but those of the characters can be found on an item");
     }
 
     /** Icons of the sprite sheet that show no equipment: ores, potions, ingots, keys, tools, herbs, books... */
@@ -226,14 +229,14 @@ class EquipmentTest {
 
     @Test
     void aSkillOnlyComesOnTheItemsThatSuitIt() {
-        assertEquals(List.of(Skill.BREAKABLE, Skill.FINISH_HIM, Skill.BERSERK, Skill.RIPOSTE, Skill.DOUBLE_STRIKE,
-                Skill.AMBUSH, Skill.POISON, Skill.DRAIN, Skill.SHARP), Kind.SWORD.skills());
-        assertEquals(List.of(Skill.BREAKABLE, Skill.SWIFT, Skill.DODGE), Kind.BOOTS.skills());
-        assertFalse(Kind.RING.skills().contains(Skill.POISON));
-        assertTrue(Kind.SHIELD.skills().contains(Skill.ENGAGEMENT));
-        assertFalse(Kind.SWORD.skills().contains(Skill.LUCK_CHARM));
+        assertEquals(List.of(Family.FINISH_HIM, Family.BERSERK, Family.RIPOSTE, Family.DOUBLE_STRIKE, Family.AMBUSH,
+                Family.POISON, Family.DRAIN, Family.SHARP), Kind.SWORD.skills());
+        assertEquals(List.of(Family.SWIFT, Family.DODGE), Kind.BOOTS.skills());
+        assertTrue(Kind.SHIELD.skills().contains(Family.ENGAGEMENT));
+        assertFalse(Kind.SWORD.skills().contains(Family.LUCK_CHARM));
+        assertFalse(Kind.RING.skills().contains(Family.POISON));
         for (Kind kind : Kind.values()) {
-            assertTrue(kind.skills().size() >= 3, kind + " has few skills");
+            assertTrue(kind.skills().size() >= 2, kind + " has few skills");
         }
     }
 
@@ -291,8 +294,8 @@ class EquipmentTest {
         assertTrue(Slot.isValid(1));
         assertTrue(Slot.isValid(9));
         assertFalse(Slot.isValid(10));
-        assertEquals("breakable", Skill.BREAKABLE.id());
-        assertEquals("luck_charm", Skill.LUCK_CHARM.id());
+        assertEquals("luck_charm_1", Skill.LUCK_CHARM_1.id());
+        assertEquals("luck_charm", Family.LUCK_CHARM.id());
         assertEquals("for", Equipment.STRENGTH);
         assertEquals("con", Equipment.CONSTITUTION);
         assertEquals("agi", Equipment.AGILITY);
@@ -316,17 +319,23 @@ class EquipmentTest {
         assertNull(Equipment.slot(null));
         assertNull(Equipment.slot(Map.of("for", 3)));
         assertEquals(3, Equipment.slot(Map.of("slot", 3, "for", 3)));
-        assertFalse(Equipment.hasSkill(null, Skill.LUCK_CHARM));
-        assertFalse(Equipment.hasSkill(Map.of("slot", 7, "spe1", "breakable"), Skill.LUCK_CHARM));
-        assertTrue(Equipment.hasSkill(Map.of("slot", 7, "spe1", "breakable", "spe2", "luck_charm"), Skill.LUCK_CHARM));
+        assertFalse(Equipment.hasSkill(null, Family.LUCK_CHARM));
+        // "breakable" no longer exists: an item that still says so has no skill, and the engine does not fail
+        assertFalse(Equipment.hasSkill(Map.of("slot", 7, "spe1", "breakable"), Family.LUCK_CHARM));
+        assertTrue(Equipment.hasSkill(Map.of("slot", 7, "spe1", "breakable", "spe2", "luck_charm_1"), Family.LUCK_CHARM));
+        // the ids stored before the levels have none: the first level
+        assertTrue(Equipment.hasSkill(Map.of("slot", 7, "spe1", "luck_charm"), Family.LUCK_CHARM));
+        assertSame(Skill.LUCK_CHARM_1, Equipment.skill(Map.of("slot", 7, "spe2", "luck_charm"), Family.LUCK_CHARM));
+        assertNull(Equipment.skill(Map.of("slot", 7), Family.LUCK_CHARM));
+        assertEquals(Set.of(), Equipment.skills(Map.of("slot", 7, "spe1", "breakable")));
         // only the "spe" keys are skills
-        assertFalse(Equipment.hasSkill(Map.of("slot", 7, "note", "luck_charm"), Skill.LUCK_CHARM));
+        assertFalse(Equipment.hasSkill(Map.of("slot", 7, "note", "luck_charm_1"), Family.LUCK_CHARM));
 
         assertEquals(0, Equipment.stat(null, "agi"));
         assertEquals(0, Equipment.stat(Map.of("for", 3), "agi"));
         assertEquals(4, Equipment.stat(Map.of("slot", 5, "agi", 4), "agi"));
         assertEquals(Set.of(), Equipment.skills(null));
-        assertEquals(Set.of(Skill.SWIFT, Skill.DODGE),
+        assertEquals(Set.of(Skill.SWIFT_1, Skill.DODGE_1),
                 Equipment.skills(Map.of("slot", 5, "spe1", "swift", "spe2", "dodge", "spe3", "unknown", "note", "ambush")));
     }
 
