@@ -365,7 +365,7 @@ une fois, et chaque objet équipé qui la porte ajoute sa valeur.
 | `poison` | toutes les 10 s, une attaque empoisonne : 30 % de l'attaque par seconde pendant 5 s (pas sur les anneaux) ; le personnage seul l'applique aussi sur 25 % de ses attaques |
 | `last_stand` | le premier coup fatal de l'expédition laisse 1 point de vie, puis rien ne blesse pendant 6 s |
 | `war_cry` | au début du combat : attaque de l'ennemi −10 % pendant 6 s |
-| `drain` | toutes les 6 s, s'il est blessé : une attaque qui rend en vie 5 % des dégâts infligés |
+| `drain` | toutes les 6 s, s'il est blessé : une attaque qui rend en vie 2 % des dégâts infligés (1 au moins) |
 
 | Passive (toute la durée de l'expédition) | Perso / objet (par objet) |
 |---|---|

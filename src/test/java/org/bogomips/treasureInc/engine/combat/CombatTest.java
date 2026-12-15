@@ -133,7 +133,7 @@ class CombatTest {
         assertEquals(10, Skill.RIPOSTE_1.value("chance"));
         assertEquals(5, Skill.THORNS_1.value("percent"));
         assertEquals(2, Skill.THORNS_1.itemValue("percent"));
-        assertEquals(5, Skill.DRAIN_1.value("percent"));
+        assertEquals(2, Skill.DRAIN_1.value("percent"));
         assertThrows(IllegalArgumentException.class, () -> Skill.RIPOSTE_1.value("every"));
         Fighter fighter = Fighter.of(10, 5, 20, 30, Set.of(Skill.RIPOSTE_1));
         assertTrue(fighter.has(Family.RIPOSTE));
@@ -330,7 +330,7 @@ class CombatTest {
         }
         assertEquals(Event.SKILL, poison.get(6).type());
         assertEquals(poison.get(0).time() + 10_000, poison.get(6).time(), 1600);
-        // the drain gives back 5 % of the damage of its hit (1 at least)
+        // the drain gives back 2 % of the damage of its hit (1 at least)
         List<Event> drain = of(result, Family.DRAIN);
         assertEquals(Event.HIT, drain.get(0).type());
         assertEquals(Event.HEAL, drain.get(1).type());

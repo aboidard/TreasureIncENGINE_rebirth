@@ -97,7 +97,7 @@ public final class Equipment {
         /** When the fight starts: the attack of the enemy -10 % for 6 seconds. */
         WAR_CRY_1(Family.WAR_CRY, 1, 90, 6000),
         /** Every 6 seconds, when wounded: an attack that gives back 2 % of the damage it does as life (1 at least). */
-        DRAIN_1(Family.DRAIN, 1, 6000, 5),
+        DRAIN_1(Family.DRAIN, 1, 6000, 2),
 
         // ---- passive: they last for the whole expedition
         /** Life +2 % (+1 % for each item). */
