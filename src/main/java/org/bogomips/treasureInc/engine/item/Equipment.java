@@ -74,52 +74,52 @@ public final class Equipment {
         LUCK_CHARM_1(Family.LUCK_CHARM, 1, 25),
 
         // ---- active: used by the character during a fight, when the circumstances call for them
-        /** The enemy has less than 10 % of its life: a critical hit doing twice the damage. Once a fight. */
-        FINISH_HIM_1(Family.FINISH_HIM, 1, 10, 200),
-        /** When the fight starts: defense +50 % for 5 seconds. */
-        ENGAGEMENT_1(Family.ENGAGEMENT, 1, 150, 5000),
-        /** Life at 30 % or less: recovers 25 % of the highest life. Once a fight. */
-        SECOND_WIND_1(Family.SECOND_WIND, 1, 30, 25),
-        /** Life at 50 % or less: attacks 50 % faster for 6 seconds. Once a fight. */
-        BERSERK_1(Family.BERSERK, 1, 50, 150, 6000),
-        /** After a hit received: 25 % of chance to strike back at once. */
-        RIPOSTE_1(Family.RIPOSTE, 1, 25),
-        /** After 3 seconds then every 8 seconds: stuns the enemy for 1.5 second. */
-        SHIELD_BASH_1(Family.SHIELD_BASH, 1, 3000, 8000, 1500),
-        /** Every fourth attack hits twice. */
-        DOUBLE_STRIKE_1(Family.DOUBLE_STRIKE, 1, 4),
+        /** The enemy has less than 20 % (items: 10 %) of its life: a critical hit doing 2x (items: 1.5x) the damage. Once a fight. */
+        FINISH_HIM_1(Family.FINISH_HIM, 1, 20, 10, 200, 150),
+        /** When the fight starts: defense +10 % (items: +5 %) for 5 seconds. */
+        ENGAGEMENT_1(Family.ENGAGEMENT, 1, 110, 105, 5000),
+        /** Life at 30 % or less: recovers 25 % (items: 10 %) of the highest life. Once a fight. */
+        SECOND_WIND_1(Family.SECOND_WIND, 1, 30, 25, 10),
+        /** Life at 50 % or less: attacks 30 % (items: 10 %) faster for 6 seconds. Once a fight. */
+        BERSERK_1(Family.BERSERK, 1, 50, 130, 110, 6000),
+        /** After a hit received: 10 % of chance to strike back at once, with 50 % (items: 20 %) of the damage. */
+        RIPOSTE_1(Family.RIPOSTE, 1, 10, 50, 20),
+        /** Each attack has 25 % of chance to stun the enemy for 1.5 second; not again before 8 seconds. */
+        SHIELD_BASH_1(Family.SHIELD_BASH, 1, 25, 8000, 1500),
+        /** Every fourth (items: tenth) attack hits twice. */
+        DOUBLE_STRIKE_1(Family.DOUBLE_STRIKE, 1, 4, 10),
         /** When the fight starts: an attack doing 150 % of the damage. */
         AMBUSH_1(Family.AMBUSH, 1, 150),
-        /** Every 10 seconds, an attack poisons the enemy: 30 % of the attack each second for 5 seconds. */
-        POISON_1(Family.POISON, 1, 10_000, 5000, 1000, 30),
-        /** The first deadly hit of the expedition leaves 1 point of life, and nothing hurts for 2 seconds. */
-        LAST_STAND_1(Family.LAST_STAND, 1, 2000),
-        /** When the fight starts: the attack of the enemy -25 % for 6 seconds. */
-        WAR_CRY_1(Family.WAR_CRY, 1, 75, 6000),
+        /** Every 10 seconds, an attack poisons the enemy: 30 % of the attack each second for 5 seconds. The character itself also poisons on 25 % of its attacks. */
+        POISON_1(Family.POISON, 1, 10_000, 5000, 1000, 30, 25),
+        /** The first deadly hit of the expedition leaves 1 point of life, and nothing hurts for 6 seconds. */
+        LAST_STAND_1(Family.LAST_STAND, 1, 6000),
+        /** When the fight starts: the attack of the enemy -10 % for 6 seconds. */
+        WAR_CRY_1(Family.WAR_CRY, 1, 90, 6000),
         /** Every 6 seconds, when wounded: an attack that gives back 2 % of the damage it does as life (1 at least). */
-        DRAIN_1(Family.DRAIN, 1, 6000, 2),
+        DRAIN_1(Family.DRAIN, 1, 6000, 5),
 
         // ---- passive: they last for the whole expedition
-        /** Life +20 %. */
-        TOUGH_1(Family.TOUGH, 1, 20),
-        /** Attack +15 %. */
-        SHARP_1(Family.SHARP, 1, 15),
-        /** Attacks 20 % faster. */
-        SWIFT_1(Family.SWIFT, 1, 20),
-        /** Defense +25 %. */
-        THICK_SKIN_1(Family.THICK_SKIN, 1, 25),
-        /** Chance of a critical hit +15 points. */
-        KEEN_EYE_1(Family.KEEN_EYE, 1, 15),
+        /** Life +2 % (+1 % for each item). */
+        TOUGH_1(Family.TOUGH, 1, 2, 1),
+        /** Attack +2 % (+1 % for each item). */
+        SHARP_1(Family.SHARP, 1, 2, 1),
+        /** Attacks 2 % faster (1 % for each item). */
+        SWIFT_1(Family.SWIFT, 1, 2, 1),
+        /** Defense +2 % (+1 % for each item). */
+        THICK_SKIN_1(Family.THICK_SKIN, 1, 2, 1),
+        /** Chance of a critical hit +5 points (+1 for each item). */
+        KEEN_EYE_1(Family.KEEN_EYE, 1, 5, 1),
         /** Barricades are destroyed twice as fast. */
         DEMOLISHER_1(Family.DEMOLISHER, 1, 2),
-        /** Recovers 10 % of the highest life at the end of each floor. */
-        REGENERATION_1(Family.REGENERATION, 1, 10),
-        /** Gives 20 % of the damage received back to the attacker. */
-        THORNS_1(Family.THORNS, 1, 20),
-        /** Each monster beaten has 20 % of chance to add one item to the chest. */
-        LOOTER_1(Family.LOOTER, 1, 20),
-        /** 15 % of chance to dodge an attack. */
-        DODGE_1(Family.DODGE, 1, 15);
+        /** Recovers 10 % (items: 2 % each) of the highest life at the end of each floor. */
+        REGENERATION_1(Family.REGENERATION, 1, 10, 2),
+        /** Gives 5 % (items: 2 % each) of the damage received back to the attacker. */
+        THORNS_1(Family.THORNS, 1, 5, 2),
+        /** Each monster beaten has 20 % (items: 5 % each) of chance to add one item to the chest. */
+        LOOTER_1(Family.LOOTER, 1, 20, 5),
+        /** 10 % (items: 2 % each) of chance to dodge an attack. */
+        DODGE_1(Family.DODGE, 1, 10, 2);
 
         /** ACTIVE and PASSIVE are the fight skills; OTHER has nothing to do with the fights. */
         public enum Type { OTHER, ACTIVE, PASSIVE }
@@ -133,28 +133,28 @@ public final class Equipment {
          */
         public enum Family {
             LUCK_CHARM("luck_charm", Type.OTHER, keys("chance"), "RING", "AMULET", "TALISMAN"),
-            FINISH_HIM("finish_him", Type.ACTIVE, keys("lifePercent", "damagePercent"), "SWORD"),
-            ENGAGEMENT("engagement", Type.ACTIVE, keys("defensePercent", "durationMs"), "SHIELD", "ARMOR"),
-            SECOND_WIND("second_wind", Type.ACTIVE, keys("lifePercent", "healPercent"), "AMULET", "ARMOR"),
-            BERSERK("berserk", Type.ACTIVE, keys("lifePercent", "speedPercent", "durationMs"), "GLOVES", "SWORD"),
-            RIPOSTE("riposte", Type.ACTIVE, keys("chance"), "SHIELD", "SWORD"),
-            SHIELD_BASH("shield_bash", Type.ACTIVE, keys("firstMs", "everyMs", "stunMs"), "SHIELD"),
-            DOUBLE_STRIKE("double_strike", Type.ACTIVE, keys("every"), "GLOVES", "SWORD"),
-            AMBUSH("ambush", Type.ACTIVE, keys("damagePercent"), "BOOTS"),
-            POISON("poison", Type.ACTIVE, keys("everyMs", "durationMs", "tickMs", "percent"), "SWORD", "RING"),
+            FINISH_HIM("finish_him", Type.ACTIVE, keys("lifePercent", "lifePercentItem", "damagePercent", "damagePercentItem"), "SWORD"),
+            ENGAGEMENT("engagement", Type.ACTIVE, keys("defensePercent", "defensePercentItem", "durationMs"), "SHIELD", "ARMOR"),
+            SECOND_WIND("second_wind", Type.ACTIVE, keys("lifePercent", "healPercent", "healPercentItem"), "AMULET", "ARMOR"),
+            BERSERK("berserk", Type.ACTIVE, keys("lifePercent", "speedPercent", "speedPercentItem", "durationMs"), "GLOVES", "SWORD"),
+            RIPOSTE("riposte", Type.ACTIVE, keys("chance", "percent", "percentItem"), "SHIELD", "SWORD"),
+            SHIELD_BASH("shield_bash", Type.ACTIVE, keys("chance", "cooldownMs", "stunMs"), "SHIELD"),
+            DOUBLE_STRIKE("double_strike", Type.ACTIVE, keys("every", "everyItem"), "GLOVES", "SWORD"),
+            AMBUSH("ambush", Type.ACTIVE, keys("damagePercent"), "SWORD"),
+            POISON("poison", Type.ACTIVE, keys("everyMs", "durationMs", "tickMs", "percent", "chance"), "SWORD"),
             LAST_STAND("last_stand", Type.ACTIVE, keys("durationMs"), "TALISMAN", "HELMET"),
             WAR_CRY("war_cry", Type.ACTIVE, keys("attackPercent", "durationMs"), "HELMET"),
             DRAIN("drain", Type.ACTIVE, keys("everyMs", "percent"), "AMULET", "SWORD"),
-            TOUGH("tough", Type.PASSIVE, keys("percent"), "ARMOR", "HELMET"),
-            SHARP("sharp", Type.PASSIVE, keys("percent"), "SWORD", "GLOVES"),
-            SWIFT("swift", Type.PASSIVE, keys("percent"), "BOOTS"),
-            THICK_SKIN("thick_skin", Type.PASSIVE, keys("percent"), "ARMOR", "SHIELD"),
-            KEEN_EYE("keen_eye", Type.PASSIVE, keys("points"), "HELMET", "RING"),
+            TOUGH("tough", Type.PASSIVE, keys("percent", "percentItem"), "ARMOR", "HELMET"),
+            SHARP("sharp", Type.PASSIVE, keys("percent", "percentItem"), "SWORD", "GLOVES"),
+            SWIFT("swift", Type.PASSIVE, keys("percent", "percentItem"), "BOOTS"),
+            THICK_SKIN("thick_skin", Type.PASSIVE, keys("percent", "percentItem"), "ARMOR", "SHIELD"),
+            KEEN_EYE("keen_eye", Type.PASSIVE, keys("points", "pointsItem"), "HELMET", "RING"),
             DEMOLISHER("demolisher", Type.PASSIVE, keys("factor"), "GLOVES"),
-            REGENERATION("regeneration", Type.PASSIVE, keys("percent"), "AMULET", "RING"),
-            THORNS("thorns", Type.PASSIVE, keys("percent"), "ARMOR", "SHIELD"),
-            LOOTER("looter", Type.PASSIVE, keys("chance"), "TALISMAN", "GLOVES"),
-            DODGE("dodge", Type.PASSIVE, keys("chance"), "BOOTS");
+            REGENERATION("regeneration", Type.PASSIVE, keys("percent", "percentItem"), "AMULET", "RING"),
+            THORNS("thorns", Type.PASSIVE, keys("percent", "percentItem"), "ARMOR", "SHIELD"),
+            LOOTER("looter", Type.PASSIVE, keys("chance", "chanceItem"), "TALISMAN", "GLOVES"),
+            DODGE("dodge", Type.PASSIVE, keys("chance", "chanceItem"), "BOOTS");
 
             private final String id;
             private final Type type;
@@ -244,6 +244,14 @@ public final class Equipment {
                 throw new IllegalArgumentException(family.id + " has no " + key);
             }
             return values[index];
+        }
+
+        /**
+         * A number of this level for a skill that comes from an item: the key followed by "Item" ("percentItem") when
+         * the family has one, else the number of the character.
+         */
+        public int itemValue(String key) {
+            return family.keys.contains(key + "Item") ? value(key + "Item") : value(key);
         }
 
         /** The level of a family; null when there is none. */

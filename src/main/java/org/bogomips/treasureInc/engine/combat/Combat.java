@@ -64,7 +64,6 @@ public final class Combat {
         this.hp = Math.max(1, Math.min(fighter.maxHp(), hp));
         this.monsterHp = monster.hp();
         this.lastStandLeft = lastStandLeft && fighter.has(Skill.Family.LAST_STAND);
-        this.nextShieldBash = fighter.has(Skill.Family.SHIELD_BASH) ? fighter.value(Skill.Family.SHIELD_BASH, "firstMs") : 0;
     }
 
     /**
@@ -86,11 +85,6 @@ public final class Combat {
         while (hp > 0 && monsterHp > 0 && time < MAX_DURATION) {
             time += TICK;
             poison();
-            if (monsterHp > 0 && fighter.has(Family.SHIELD_BASH) && time >= nextShieldBash) {
-                nextShieldBash = time + fighter.value(Family.SHIELD_BASH, "everyMs");
-                nextMonsterAttack = Math.max(nextMonsterAttack, time) + fighter.value(Family.SHIELD_BASH, "stunMs");
-                skill(Family.SHIELD_BASH);
-            }
             if (monsterHp > 0 && time >= nextAttack) {
                 attack();
             }
@@ -103,6 +97,17 @@ public final class Combat {
         }
         boolean win = monsterHp <= 0 && hp > 0;
         return new Result(win, startHp, win ? hp : 0, time, lastStandUsed, List.copyOf(events));
+    }
+
+    private void bash() {
+        nextMonsterAttack = Math.max(nextMonsterAttack, time) + fighter.value(Family.SHIELD_BASH, "stunMs");
+        skill(Family.SHIELD_BASH);
+    }
+
+    private void poisonEnemy() {
+        poisonUntil = time + fighter.value(Family.POISON, "durationMs");
+        nextPoisonTick = time + fighter.value(Family.POISON, "tickMs");
+        skill(Family.POISON);
     }
 
     private void start() {
@@ -140,9 +145,16 @@ public final class Combat {
         }
         if (monsterHp > 0 && fighter.has(Family.POISON) && time >= nextPoison) {
             nextPoison = time + fighter.value(Family.POISON, "everyMs");
-            poisonUntil = time + fighter.value(Family.POISON, "durationMs");
-            nextPoisonTick = time + fighter.value(Family.POISON, "tickMs");
-            skill(Family.POISON);
+            poisonEnemy();
+        } else if (monsterHp > 0 && fighter.owns(Family.POISON)
+                && random.nextInt(100) < fighter.value(Family.POISON, "chance")) {
+            // the character itself, not its items, also poisons on some of its attacks
+            poisonEnemy();
+        }
+        if (monsterHp > 0 && fighter.has(Family.SHIELD_BASH) && time >= nextShieldBash
+                && random.nextInt(100) < fighter.value(Family.SHIELD_BASH, "chance")) {
+            nextShieldBash = time + fighter.value(Family.SHIELD_BASH, "cooldownMs");
+            bash();
         }
     }
 
@@ -190,13 +202,13 @@ public final class Combat {
         if (hp <= 0) {
             return;
         }
-        if (fighter.has(Family.THORNS)) {
-            int back = Math.min(monsterHp, Math.max(1, Math.round(damage * fighter.value(Family.THORNS, "percent") / 100f)));
+        if (fighter.thornsPercent() > 0) {
+            int back = Math.min(monsterHp, Math.max(1, Math.round(damage * fighter.thornsPercent() / 100f)));
             monsterHp -= back;
             events.add(new Event(time, Event.HIT, CHARACTER, Family.THORNS, back, false, hp, monsterHp));
         }
         if (monsterHp > 0 && fighter.has(Family.RIPOSTE) && random.nextInt(100) < fighter.value(Family.RIPOSTE, "chance")) {
-            hit(100, Family.RIPOSTE, false);
+            hit(fighter.value(Family.RIPOSTE, "percent"), Family.RIPOSTE, false);
         }
     }
 

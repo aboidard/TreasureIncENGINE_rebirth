@@ -159,7 +159,7 @@ class RaidCombatTest {
         Result r = RaidCombat.fight(List.of(crier, other), boss(100_000, 40), UNLUCKY);
         Event first = r.events().stream().filter(e -> e.by().equals(RaidCombat.BOSS) && e.type().equals(Event.HIT))
                 .findFirst().orElseThrow();
-        assertEquals(30, first.amount(), "75 % of 40 on whoever is hit");
+        assertEquals(36, first.amount(), "90 % of 40 on whoever is hit");
     }
 
     @Test

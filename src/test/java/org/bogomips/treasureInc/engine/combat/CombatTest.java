@@ -66,13 +66,40 @@ class CombatTest {
     @Test
     void thePassiveSkillsLastForTheWholeExpedition() {
         Fighter plain = Fighter.of(10, 5, 20, 30, Set.of());
-        assertEquals(120, Fighter.of(10, 5, 20, 30, Set.of(Skill.TOUGH_1)).maxHp());
-        assertEquals(30, Fighter.of(10, 5, 20, 30, Set.of(Skill.SHARP_1)).attack());
-        assertEquals(6, Fighter.of(10, 5, 20, 30, Set.of(Skill.THICK_SKIN_1)).defense());
-        assertEquals(833, Fighter.of(10, 5, 20, 30, Set.of(Skill.SWIFT_1)).interval());
-        assertEquals(35, Fighter.of(10, 5, 20, 30, Set.of(Skill.KEEN_EYE_1)).critChance());
-        assertEquals(15, Fighter.of(10, 5, 20, 30, Set.of(Skill.DODGE_1)).dodgeChance());
+        // the skills of the character: +2 % of life, attack, defense and speed, +5 points of critical, 10 % to dodge
+        assertEquals(102, Fighter.of(10, 5, 20, 30, Set.of(Skill.TOUGH_1)).maxHp());
+        assertEquals(27, Fighter.of(10, 5, 20, 30, Set.of(Skill.SHARP_1)).attack());
+        assertEquals(5, Fighter.of(10, 5, 20, 30, Set.of(Skill.THICK_SKIN_1)).defense());
+        assertEquals(980, Fighter.of(10, 5, 20, 30, Set.of(Skill.SWIFT_1)).interval());
+        assertEquals(25, Fighter.of(10, 5, 20, 30, Set.of(Skill.KEEN_EYE_1)).critChance());
+        assertEquals(10, Fighter.of(10, 5, 20, 30, Set.of(Skill.DODGE_1)).dodgeChance());
         assertEquals(plain.maxHp(), Fighter.of(10, 5, 20, 30, Set.of(Skill.FINISH_HIM_1)).maxHp());
+    }
+
+    @Test
+    void theSkillsOfTheItemsAreSmallerAndAddUp() {
+        // each worn item adds +1 % of life, +1 point of critical, 2 % to dodge
+        Fighter two = Fighter.of(10, 100, 20, 30, Set.of(), List.of(Set.of(Skill.TOUGH_1, Skill.DODGE_1),
+                Set.of(Skill.TOUGH_1, Skill.KEEN_EYE_1, Skill.DODGE_1), Set.of(Skill.SHARP_1)));
+        assertEquals(Fighter.of(10, 100, 20, 30, Set.of()).maxHp() * 102 / 100, two.maxHp());
+        assertEquals(4, two.dodgeChance());
+        assertEquals(21, two.critChance());
+        assertTrue(two.has(Family.SHARP));
+        // the character counts once, and its items come on top of it
+        Fighter both = Fighter.of(10, 100, 20, 30, Set.of(Skill.DODGE_1), List.of(Set.of(Skill.DODGE_1)));
+        assertEquals(12, both.dodgeChance());
+        assertEquals(7, Fighter.of(0, 0, 0, 0, Set.of(Skill.THORNS_1), List.of(Set.of(Skill.THORNS_1)))
+                .stacked(Family.THORNS, "percent"));
+        // an active skill uses the numbers of the character, else those of its items
+        assertEquals(20, Fighter.of(0, 0, 0, 0, Set.of(Skill.FINISH_HIM_1), List.of(Set.of(Skill.FINISH_HIM_1)))
+                .value(Family.FINISH_HIM, "lifePercent"));
+        assertEquals(10, Fighter.of(0, 0, 0, 0, Set.of(), List.of(Set.of(Skill.FINISH_HIM_1)))
+                .value(Family.FINISH_HIM, "lifePercent"));
+        // a number an item does not set itself is the one of the character
+        assertEquals(8000, Fighter.of(0, 0, 0, 0, Set.of(), List.of(Set.of(Skill.SHIELD_BASH_1)))
+                .value(Family.SHIELD_BASH, "cooldownMs"));
+        assertTrue(Fighter.of(0, 0, 0, 0, Set.of(Skill.POISON_1)).owns(Family.POISON));
+        assertFalse(Fighter.of(0, 0, 0, 0, Set.of(), List.of(Set.of(Skill.POISON_1))).owns(Family.POISON));
     }
 
     @Test
@@ -103,15 +130,16 @@ class CombatTest {
 
     @Test
     void theNumbersOfASkillAreThoseOfItsLevel() {
-        assertEquals(25, Skill.RIPOSTE_1.value("chance"));
-        assertEquals(20, Skill.THORNS_1.value("percent"));
-        assertEquals(2, Skill.DRAIN_1.value("percent"));
-        assertThrows(IllegalArgumentException.class, () -> Skill.RIPOSTE_1.value("percent"));
+        assertEquals(10, Skill.RIPOSTE_1.value("chance"));
+        assertEquals(5, Skill.THORNS_1.value("percent"));
+        assertEquals(2, Skill.THORNS_1.itemValue("percent"));
+        assertEquals(5, Skill.DRAIN_1.value("percent"));
+        assertThrows(IllegalArgumentException.class, () -> Skill.RIPOSTE_1.value("every"));
         Fighter fighter = Fighter.of(10, 5, 20, 30, Set.of(Skill.RIPOSTE_1));
         assertTrue(fighter.has(Family.RIPOSTE));
         assertFalse(fighter.has(Family.THORNS));
         assertSame(Skill.RIPOSTE_1, fighter.skill(Family.RIPOSTE));
-        assertEquals(25, fighter.value(Family.RIPOSTE, "chance"));
+        assertEquals(10, fighter.value(Family.RIPOSTE, "chance"));
     }
 
     // ---- the fight
@@ -193,7 +221,15 @@ class CombatTest {
         finish = of(strong, Family.FINISH_HIM);
         assertEquals(1, finish.size());
         assertEquals(40, finish.get(0).amount());
-        assertTrue(finish.get(0).monsterHp() + 40 < 100, "used below 10 % of 1000");
+        assertTrue(finish.get(0).monsterHp() + 40 < 200, "used below 20 % of 1000");
+
+        // an item does it below 10 % and for 150 % of the damage
+        Fighter worn = Fighter.of(7, 5, 5, 0, Set.of(), List.of(Set.of(Skill.FINISH_HIM_1)));
+        Result item = Combat.fight(worn, 100, new Monster("golem", "Golem", false, 1000, 1, 0, 2000), true, UNLUCKY);
+        finish = of(item, Family.FINISH_HIM);
+        assertEquals(1, finish.size());
+        assertEquals(30, finish.get(0).amount());
+        assertTrue(finish.get(0).monsterHp() + 30 < 100, "used below 10 % of 1000");
     }
 
     @Test
@@ -203,10 +239,15 @@ class CombatTest {
         assertEquals(Family.ENGAGEMENT, result.events().get(0).skill());
         assertEquals(0, result.events().get(0).time());
         List<Event> received = result.events().stream().filter(e -> Combat.MONSTER.equals(e.by())).toList();
-        // defense 20, 30 while engaged: 100 / 1.9 then 100 / 1.6
-        assertEquals(53, received.get(0).amount());
-        assertEquals(53, received.get(1).amount());
+        // defense 20, 22 while engaged: 100 / 1.66 then 100 / 1.6
+        assertEquals(60, received.get(0).amount());
+        assertEquals(60, received.get(1).amount());
         assertEquals(63, received.get(2).amount(), "5 seconds later the defense is back to normal");
+
+        // an item gives +5 % of defense: 100 / 1.63
+        Fighter worn = Fighter.of(0, 20, 0, 0, Set.of(), List.of(Set.of(Skill.ENGAGEMENT_1)));
+        Result item = Combat.fight(worn, worn.maxHp(), monster(10_000, 100), true, UNLUCKY);
+        assertEquals(61, item.events().stream().filter(e -> Combat.MONSTER.equals(e.by())).toList().get(0).amount());
     }
 
     @Test
@@ -218,9 +259,9 @@ class CombatTest {
         assertEquals(0, ambush.time());
         assertEquals(30, ambush.amount(), "150 % of 20");
         List<Event> received = result.events().stream().filter(e -> Combat.MONSTER.equals(e.by())).toList();
-        // defense 5: 20 / 1.15, and 15 / 1.15 for 6 seconds
-        assertEquals(13, received.get(0).amount());
-        assertEquals(13, received.get(1).amount());
+        // defense 5: 20 / 1.15, and 18 / 1.15 for 6 seconds (-10 % of the attack)
+        assertEquals(16, received.get(0).amount());
+        assertEquals(16, received.get(1).amount());
         assertEquals(17, received.get(2).amount());
     }
 
@@ -235,10 +276,10 @@ class CombatTest {
         assertEquals(1, heals.size());
         assertEquals(Event.HEAL, heals.get(0).type());
         assertEquals(25, heals.get(0).amount(), "a quarter of 100");
-        // while berserk, an attack every 1066 ms instead of 1600
+        // while berserk (+30 % of speed), an attack every 1230 ms instead of 1600
         List<Event> hits = result.events().stream()
                 .filter(e -> Combat.CHARACTER.equals(e.by()) && e.time() > berserk.time()).toList();
-        assertEquals(1000, hits.get(1).time() - hits.get(0).time(), 100);
+        assertEquals(1200, hits.get(1).time() - hits.get(0).time(), 100);
     }
 
     @Test
@@ -258,18 +299,18 @@ class CombatTest {
         Result untouched = Combat.fight(fighter, 100, monster(20, 1), true, UNLUCKY);
         assertFalse(untouched.lastStandUsed());
 
-        // nothing hurts for 2 seconds, then the next hit kills
+        // nothing hurts for 6 seconds, then the next hit kills
         Result later = Combat.fight(fighter, 10, monster(1000, 500), true, UNLUCKY);
         assertFalse(later.win());
         assertTrue(later.lastStandUsed());
-        assertEquals(4000, later.duration());
+        assertEquals(8000, later.duration());
     }
 
     @Test
     void theOtherSkillsAreUsedByThemselves() {
         // a sturdy fighter: the drain heals little now, it must live through the whole fight on its own
         Fighter fighter = Fighter.of(7, 30, 5, 0, EnumSet.of(Skill.DOUBLE_STRIKE_1, Skill.SHIELD_BASH_1, Skill.POISON_1, Skill.DRAIN_1, Skill.THORNS_1));
-        Result result = Combat.fight(fighter, fighter.maxHp(), monster(2000, 10), true, UNLUCKY);
+        Result result = Combat.fight(fighter, fighter.maxHp(), monster(2000, 2), true, UNLUCKY);
         assertTrue(result.win());
         // the fourth attack hits twice
         List<Event> attacks = result.events().stream()
@@ -277,10 +318,8 @@ class CombatTest {
                         && e.skill() != Family.THORNS && e.skill() != Family.POISON).toList();
         assertEquals(Family.DOUBLE_STRIKE, attacks.get(4).skill());
         assertEquals(attacks.get(3).time(), attacks.get(4).time());
-        // the bash comes after 3 seconds, then every 8 seconds
-        List<Event> bashes = of(result, Family.SHIELD_BASH);
-        assertEquals(3000, bashes.get(0).time());
-        assertEquals(11000, bashes.get(1).time());
+        // the bash only comes with a lucky roll
+        assertTrue(of(result, Family.SHIELD_BASH).isEmpty());
         // the poison hurts 5 times, a third of the attack each time
         List<Event> poison = of(result, Family.POISON);
         assertEquals(Event.SKILL, poison.get(0).type());
@@ -291,14 +330,29 @@ class CombatTest {
         }
         assertEquals(Event.SKILL, poison.get(6).type());
         assertEquals(poison.get(0).time() + 10_000, poison.get(6).time(), 1600);
-        // the drain gives back 2 % of the damage of its hit (1 at least)
+        // the drain gives back 5 % of the damage of its hit (1 at least)
         List<Event> drain = of(result, Family.DRAIN);
         assertEquals(Event.HIT, drain.get(0).type());
         assertEquals(Event.HEAL, drain.get(1).type());
         assertTrue(drain.get(1).amount() > 0 && drain.get(1).amount() <= drain.get(0).amount());
-        // the thorns give back a fifth of each hit received
+        // the thorns give back 5 % of each hit received, at least 1
         assertFalse(of(result, Family.THORNS).isEmpty());
         of(result, Family.THORNS).forEach(e -> assertTrue(e.amount() >= 1 && e.amount() <= 2));
+    }
+
+    @Test
+    void theSkillsOfTheCharacterAlsoSetOffByChance() {
+        // lucky rolls: the bash comes with the first attack, then not again before 8 seconds
+        Fighter own = fighter(Skill.SHIELD_BASH_1, Skill.POISON_1);
+        Result lucky = Combat.fight(own, 100, monster(2000, 1), true, rolling(0));
+        List<Event> bashes = of(lucky, Family.SHIELD_BASH);
+        assertEquals(own.interval(), bashes.get(0).time());
+        assertTrue(bashes.get(1).time() - bashes.get(0).time() >= Skill.SHIELD_BASH_1.value("cooldownMs"));
+        assertTrue(of(lucky, Family.POISON).stream().anyMatch(e -> Event.HIT.equals(e.type())));
+        // a worn item sets off the bash in the same way
+        Fighter worn = Fighter.of(7, 5, 5, 0, Set.of(), List.of(Set.of(Skill.SHIELD_BASH_1)));
+        Result item = Combat.fight(worn, 100, monster(2000, 1), true, rolling(0));
+        assertEquals(worn.interval(), of(item, Family.SHIELD_BASH).get(0).time());
     }
 
     @Test

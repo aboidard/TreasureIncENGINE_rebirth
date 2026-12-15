@@ -77,13 +77,6 @@ public final class RaidCombat {
                 }
             }
             for (Hero hero : heroes) {
-                if (bossHp > 0 && hero.alive() && hero.fighter.has(Family.SHIELD_BASH) && time >= hero.nextShieldBash) {
-                    hero.nextShieldBash = time + hero.fighter.value(Family.SHIELD_BASH, "everyMs");
-                    stun(hero.fighter.value(Family.SHIELD_BASH, "stunMs"));
-                    hero.skill(Family.SHIELD_BASH);
-                }
-            }
-            for (Hero hero : heroes) {
                 if (bossHp > 0 && hero.alive() && time >= hero.nextAttack) {
                     hero.attack();
                 }
@@ -216,7 +209,6 @@ public final class RaidCombat {
             this.fighter = fighter;
             this.hp = fighter.maxHp();
             this.lastStandLeft = fighter.has(Family.LAST_STAND);
-            this.nextShieldBash = fighter.has(Family.SHIELD_BASH) ? fighter.value(Family.SHIELD_BASH, "firstMs") : 0;
         }
 
         boolean alive() {
@@ -259,10 +251,24 @@ public final class RaidCombat {
             }
             if (bossHp > 0 && fighter.has(Family.POISON) && time >= nextPoison) {
                 nextPoison = time + fighter.value(Family.POISON, "everyMs");
-                poisonUntil = time + fighter.value(Family.POISON, "durationMs");
-                nextPoisonTick = time + fighter.value(Family.POISON, "tickMs");
-                skill(Family.POISON);
+                poisonBoss();
+            } else if (bossHp > 0 && fighter.owns(Family.POISON)
+                    && random.nextInt(100) < fighter.value(Family.POISON, "chance")) {
+                // the character itself, not its items, also poisons on some of its attacks
+                poisonBoss();
             }
+            if (bossHp > 0 && fighter.has(Family.SHIELD_BASH) && time >= nextShieldBash
+                    && random.nextInt(100) < fighter.value(Family.SHIELD_BASH, "chance")) {
+                nextShieldBash = time + fighter.value(Family.SHIELD_BASH, "cooldownMs");
+                stun(fighter.value(Family.SHIELD_BASH, "stunMs"));
+                skill(Family.SHIELD_BASH);
+            }
+        }
+
+        private void poisonBoss() {
+            poisonUntil = time + fighter.value(Family.POISON, "durationMs");
+            nextPoisonTick = time + fighter.value(Family.POISON, "tickMs");
+            skill(Family.POISON);
         }
 
         /** A hit of this character on the boss; returns the damage done. */
@@ -303,13 +309,13 @@ public final class RaidCombat {
                 events.add(new Event(time, Event.DOWN, CHARACTER, index, null, 0, false, 0, bossHp));
                 return;
             }
-            if (fighter.has(Family.THORNS)) {
-                int back = Math.min(bossHp, Math.max(1, Math.round(damage * fighter.value(Family.THORNS, "percent") / 100f)));
+            if (fighter.thornsPercent() > 0) {
+                int back = Math.min(bossHp, Math.max(1, Math.round(damage * fighter.thornsPercent() / 100f)));
                 bossHp -= back;
                 events.add(new Event(time, Event.HIT, CHARACTER, index, Family.THORNS, back, false, hp, bossHp));
             }
             if (bossHp > 0 && fighter.has(Family.RIPOSTE) && random.nextInt(100) < fighter.value(Family.RIPOSTE, "chance")) {
-                hit(100, Family.RIPOSTE, false);
+                hit(fighter.value(Family.RIPOSTE, "percent"), Family.RIPOSTE, false);
             }
         }
 

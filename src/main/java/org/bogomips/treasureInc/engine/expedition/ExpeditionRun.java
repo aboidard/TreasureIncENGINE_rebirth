@@ -70,7 +70,7 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
                     dead = true;
                     break;
                 }
-                if (fighter.has(Skill.Family.LOOTER) && random.nextInt(100) < fighter.value(Skill.Family.LOOTER, "chance")) {
+                if (fighter.has(Skill.Family.LOOTER) && random.nextInt(100) < fighter.lootChance()) {
                     bonusItems++;
                     looted++;
                 }
@@ -79,7 +79,7 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
             if (!dead) {
                 completed++;
                 if (fighter.has(Skill.Family.REGENERATION)) {
-                    healed = Math.min(fighter.maxHp() - hp, Math.round(fighter.maxHp() * fighter.value(Skill.Family.REGENERATION, "percent") / 100f));
+                    healed = Math.min(fighter.maxHp() - hp, Math.round(fighter.maxHp() * fighter.regenerationPercent() / 100f));
                     hp += healed;
                 }
             }
