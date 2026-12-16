@@ -11,6 +11,7 @@ import org.bogomips.treasureInc.engine.character.CharacterService;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.messaging.Protocol;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
+import org.bogomips.treasureInc.engine.story.StoryMap;
 import org.bogomips.treasureInc.engine.user.UserService.SpendResult;
 
 import org.bogomips.treasureInc.engine.events.EventService;
@@ -157,6 +158,9 @@ class ExpeditionEndpoints {
                 if (result.noCharacter()) {
                     yield Protocol.reply(409, "No character available");
                 }
+                if (result.refusal() != null) {
+                    yield refused(result.refusal(), result.money());
+                }
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("rarity", result.rarity());
                 payload.put("money", result.money());
@@ -174,13 +178,80 @@ class ExpeditionEndpoints {
         boolean hasCase = params != null && params.hasNonNull("case_id");
         Integer caseId = hasCase ? required(params, "case_id") : null;
         Integer character = required(params, "character");
+        boolean hasMap = params != null && params.hasNonNull("treasure_map");
+        Integer treasureMap = hasMap ? required(params, "treasure_map") : null;
         if (publicKey == null || privateKey == null || location == null || difficulty == null || character == null
                 || !rules.isValidDifficulty(difficulty) || !characters.isValid(character)
-                || (hasCase && (caseId == null || !rules.isValidCase(caseId)))) {
+                || (hasCase && (caseId == null || !rules.isValidCase(caseId)))
+                || (hasMap && treasureMap == null)) {
             return Uni.createFrom().item(Protocol.badRequest());
         }
-        return expeditions.start(publicKey, privateKey, location, difficulty, caseId, character)
+        return expeditions.start(publicKey, privateKey, location, difficulty, caseId, character, treasureMap)
                 .map(this::startReply);
+    }
+
+    /**
+     * params: {user, private_key, location}: the map of the story of the region of the location (see
+     * {@link org.bogomips.treasureInc.engine.story.StoryMap}): {region, columns, rows, village, cases: [{case,
+     * revealed, completed, passes, lootPercent, exploring, rarity}]}, one per case in the order of their numbers
+     * ({@code row * columns + column}). A case under the fog only tells {case, revealed: false}; rarity is that of
+     * the case dug at this location since the last expedition sent there (null: not dug).
+     */
+    @Produces
+    RequestHandler getMap() {
+        return RequestHandler.of("getMap", this::map);
+    }
+
+    private Uni<Object> map(JsonNode params) {
+        String publicKey = Protocol.publicKey(params);
+        String privateKey = Protocol.text(params, "private_key");
+        String location = rules.locationKey(Protocol.text(params, "location"));
+        if (publicKey == null || privateKey == null || location == null) {
+            return Uni.createFrom().item(Protocol.badRequest());
+        }
+        return expeditions.map(publicKey, privateKey, location).map(view -> {
+            if (view == null) {
+                return Protocol.unauthorized();
+            }
+            StoryMap.Layout layout = view.layout();
+            List<Map<String, Object>> cases = new ArrayList<>();
+            for (int id = 0; id < layout.size(); id++) {
+                Map<String, Object> c = new LinkedHashMap<>();
+                c.put("case", id);
+                boolean revealed = view.state().isRevealed(id);
+                c.put("revealed", revealed);
+                if (revealed) {
+                    int passes = view.state().passes(id);
+                    c.put("completed", passes > 0);
+                    c.put("passes", passes);
+                    c.put("lootPercent", expeditions.lootPercent(passes));
+                    c.put("exploring", view.exploring().contains(id));
+                    c.put("rarity", view.dug().get(id));
+                }
+                cases.add(c);
+            }
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("region", layout.region());
+            payload.put("columns", layout.columns());
+            payload.put("rows", layout.rows());
+            payload.put("village", layout.village());
+            payload.put("cases", cases);
+            return Protocol.reply(200, "OK", payload);
+        });
+    }
+
+    /** The reply to what the story mode refused (see ExpeditionService.Refusal). */
+    private static Object refused(ExpeditionService.Refusal refusal, int money) {
+        return switch (refusal) {
+            case CASE_REQUIRED -> Protocol.reply(400, "Bad Request: an expedition of the story needs a case",
+                    Map.of("reason", "case_required", "money", money));
+            case CASE_HIDDEN -> Protocol.reply(403, "The case is not revealed yet",
+                    Map.of("reason", "case_hidden", "money", money));
+            case CASE_BUSY -> Protocol.reply(409, "An expedition is exploring the case",
+                    Map.of("reason", "case_busy", "money", money));
+            case MAP_NOT_FOUND -> Protocol.reply(404, "Treasure map not found",
+                    Map.of("reason", "map_not_found", "money", money));
+        };
     }
 
     private Uni<Object> events(JsonNode params) {
@@ -311,6 +382,9 @@ class ExpeditionEndpoints {
             if (result.limitReached()) {
                 return Protocol.reply(429, "Already done today", Map.of("money", result.money()));
             }
+            if (result.refusal() != null) {
+                return refused(result.refusal(), result.money());
+            }
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("expeditionId", result.expedition().id());
             payload.put("character", result.expedition().character());
@@ -322,6 +396,10 @@ class ExpeditionEndpoints {
             payload.put("readyAt", result.expedition().readyAt());
             payload.put("fastestAt", result.expedition().fastestAt());
             payload.put("location", result.expedition().location());
+            // the story mode: the case explored, and the treasure map that went with it (null: none)
+            payload.put("region", result.expedition().region());
+            payload.put("case", result.expedition().caseId());
+            payload.put("treasureMap", result.expedition().treasureMap());
             ExpeditionConfig.Timing timing = rules.timing();
             payload.put("timing", Map.of("walkMs", timing.walkMs(), "maxBoost", timing.maxBoost()));
             return Protocol.reply(200, "OK", payload);
@@ -343,8 +421,20 @@ class ExpeditionEndpoints {
                     Map.of("readyAt", result.expedition().readyAt(), "fastestAt", result.expedition().fastestAt()));
             case OK -> {
                 Map<String, Object> payload = new LinkedHashMap<>();
-                payload.put("items", result.items().stream().map(ItemInfo::toMap).toList());
+                // an item a bonus brought tells which: "scout", "character" or "treasure_map"
+                List<Map<String, Object>> found = new ArrayList<>();
+                for (int i = 0; i < result.items().size(); i++) {
+                    Map<String, Object> item = result.items().get(i).toMap();
+                    String origin = result.expedition().origin(i);
+                    if (origin != null) {
+                        item.put("origin", origin);
+                    }
+                    found.add(item);
+                }
+                payload.put("items", found);
                 payload.put("xp", result.xp() == null ? null : result.xp().toMap());
+                // the story mode: what the expedition did to the map (null outside it)
+                payload.put("map", result.explored() == null ? null : result.explored().toMap());
                 // a raid: what each character of its party earned
                 if (result.expedition().raid()) {
                     payload.put("xps", result.xps().stream().map(CharacterService.XpGain::toMap).toList());

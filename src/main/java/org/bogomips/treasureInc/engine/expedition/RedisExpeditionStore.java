@@ -12,10 +12,12 @@ import org.bogomips.treasureInc.engine.expedition.ExpeditionService.Expedition;
 
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Per user: "treasure_inc.expeditions.&lt;publicKey&gt;" holds the expeditions by id (JSON), and
- * "treasure_inc.digs.&lt;publicKey&gt;.&lt;location&gt;" the rarity of the dug cases by case id.
+ * "treasure_inc.digs.&lt;publicKey&gt;.&lt;location&gt;" the rarity of the dug cases by case id (a case is
+ * forgotten once an expedition is sent there).
  * Both expire, as a player who leaves the game never opens the chests of the expeditions under way.
  */
 @ApplicationScoped
@@ -51,8 +53,17 @@ class RedisExpeditionStore implements ExpeditionService.Store, CharacterService.
     }
 
     @Override
-    public Uni<Void> clearDug(String publicKey, String location) {
-        return keys.del(digsKey(publicKey, location)).replaceWithVoid();
+    public Uni<Map<Integer, Integer>> dugRarities(String publicKey, String location) {
+        return hash.hgetall(digsKey(publicKey, location)).map(all -> {
+            Map<Integer, Integer> dug = new TreeMap<>();
+            all.forEach((caseId, rarity) -> dug.put(Integer.valueOf(caseId), Integer.valueOf(rarity)));
+            return dug;
+        });
+    }
+
+    @Override
+    public Uni<Void> clearDug(String publicKey, String location, int caseId) {
+        return hash.hdel(digsKey(publicKey, location), String.valueOf(caseId)).replaceWithVoid();
     }
 
     @Override
