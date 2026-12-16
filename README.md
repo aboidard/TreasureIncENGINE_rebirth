@@ -89,7 +89,7 @@ sans atteindre son handler (`retryAfter` : secondes jusqu'à la fin prévue, `nu
 Un paramètre manquant ou invalide renvoie 400.
 
 ### Mode histoire
-Chaque lieu de l'histoire est sur la carte d'une **région** (`engine.story.regions`, une seule pour l'instant : `mine`, qui porte `mordak`, `gardakan` et `ondrakar`). La carte est une grille de 6 colonnes × 4 lignes ; une case vaut `ligne × colonnes + colonne` (0 en haut à gauche). Le **village** (colonne 2, ligne 1 : case 8) est la seule case dévoilée au départ ; les joueurs existants partent aussi du village.
+Chaque lieu de l'histoire est sur la carte d'une **région** (`engine.story.regions`) : pour l'instant une région par lieu (`mordak`, la mine ; `gardakan` ; `ondrakar`), chacune avec son propre brouillard de guerre. La carte est une grille de 6 colonnes × 4 lignes ; une case vaut `ligne × colonnes + colonne` (0 en haut à gauche). Le **village** (colonne 2, ligne 1 : case 8) est la seule case dévoilée au départ ; les joueurs existants partent aussi du village.
 
 - **Brouillard de guerre** : une case n'est **terminée** que si son expédition va au bout (tous les étages, personnage debout). Elle dévoile alors ses 4 voisines haut, bas, gauche, droite (pas de diagonale). La carte se met à jour à l'ouverture du coffre (`generateItemsForUser` → `map: {region, case, completed, revealed, passes}`, `revealed` : les cases nouvellement dévoilées).
 - **Choix de case obligatoire** : `startExpedition` exige `case_id`, une case dévoilée (403 sinon) qu'aucune expédition en cours n'explore (409 `case_busy`, jusqu'à l'ouverture du coffre). Les cases en cours se déduisent des expéditions de Redis.

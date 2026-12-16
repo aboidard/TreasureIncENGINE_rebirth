@@ -11,7 +11,7 @@ import org.bogomips.treasureInc.engine.story.StoryStore.Atlas;
 
 /**
  * One key per user, "treasure_inc.story.&lt;publicKey&gt;":
- * {"maps":{"mine":{"revealed":[7,8,13,14],"passes":{"8":1}}},"dirty":true}
+ * {"maps":{"mordak":{"revealed":[7,8,13,14],"passes":{"8":1}}},"dirty":true}
  */
 @ApplicationScoped
 class RedisStoryCache implements StoryStore.Cache {

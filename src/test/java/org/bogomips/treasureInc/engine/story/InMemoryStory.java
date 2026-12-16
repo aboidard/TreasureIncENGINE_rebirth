@@ -58,20 +58,27 @@ public class InMemoryStory {
         return store;
     }
 
-    /** The mine of application.yml: 6 x 4, its village at column 2, row 1 (case 8). */
+    /**
+     * The maps of application.yml: one per location, each 6 x 4, its village at column 2, row 1 (case 8), with its
+     * own fog of war.
+     */
     public static StoryConfig config(List<Integer> mapChances) {
         return new StoryConfig() {
             public Map<String, Region> regions() {
-                return Map.of("mine", new Region() {
+                return Map.of("mordak", region("mordak"), "gardakan", region("gardakan"), "ondrakar", region("ondrakar"));
+            }
+
+            private Region region(String location) {
+                return new Region() {
                     public int columns() { return 6; }
                     public int rows() { return 4; }
                     public int villageColumn() { return 2; }
                     public int villageRow() { return 1; }
-                    public List<String> locations() { return List.of("mordak", "gardakan", "ondrakar"); }
-                });
+                    public List<String> locations() { return List.of(location); }
+                };
             }
 
-            public String defaultRegion() { return "mine"; }
+            public String defaultRegion() { return "mordak"; }
             public int lootStepPercent() { return 20; }
             public int minLootPercent() { return 20; }
             public List<Integer> treasureMapChances() { return mapChances; }

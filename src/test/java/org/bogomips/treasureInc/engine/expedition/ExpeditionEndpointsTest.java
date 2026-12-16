@@ -1370,10 +1370,24 @@ class ExpeditionEndpointsTest {
     }
 
     @Test
+    void eachLocationHasItsOwnFogOfWar() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        this.story.cached.put(PUB, new org.bogomips.treasureInc.engine.story.StoryStore.Atlas(Map.of("mordak",
+                new org.bogomips.treasureInc.engine.story.StoryMap.State(Set.of(VILLAGE, 2, 7, 9, 14), Map.of(VILLAGE, 1))), false));
+        assertTrue(mapOf(story).at("/payload/cases").get(9).get("revealed").asBoolean(), "revealed at Mordak");
+        JsonNode gardakan = call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"gardakan\"");
+        assertEquals("gardakan", gardakan.at("/payload/region").asText());
+        for (JsonNode c : gardakan.at("/payload/cases")) {
+            assertEquals(c.get("case").asInt() == VILLAGE, c.get("revealed").asBoolean(), "only the village at Gardakan");
+        }
+        assertEquals(0, gardakan.at("/payload/cases").get(VILLAGE).get("passes").asInt());
+    }
+
+    @Test
     void theMapStartsWithTheVillageOnly() throws Exception {
         JsonNode map = mapOf(storyEndpoints());
         assertEquals(200, map.get("status").asInt());
-        assertEquals("mine", map.at("/payload/region").asText());
+        assertEquals("mordak", map.at("/payload/region").asText());
         assertEquals(6, map.at("/payload/columns").asInt());
         assertEquals(4, map.at("/payload/rows").asInt());
         assertEquals(VILLAGE, map.at("/payload/village").asInt());
@@ -1405,7 +1419,7 @@ class ExpeditionEndpointsTest {
         JsonNode sent = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE);
         assertEquals(200, sent.get("status").asInt());
         assertEquals(VILLAGE, sent.at("/payload/case").asInt());
-        assertEquals("mine", sent.at("/payload/region").asText());
+        assertEquals("mordak", sent.at("/payload/region").asText());
     }
 
     @Test
@@ -1471,9 +1485,9 @@ class ExpeditionEndpointsTest {
         ExpeditionEndpoints story = storyEndpoints();
         JsonNode sent = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE
                 + ",\"character\":1");
-        JsonNode again = startIn(story, "\"location\":\"gardakan\",\"difficulty\":10,\"case_id\":" + VILLAGE
+        JsonNode again = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE
                 + ",\"character\":2");
-        assertEquals(409, again.get("status").asInt(), "the same map, whatever the location");
+        assertEquals(409, again.get("status").asInt(), "the case is being explored");
         assertEquals("case_busy", again.at("/payload/reason").asText());
         JsonNode dug = call(story.digCase(), "\"private_key\":\"" + PRIV + "\",\"location\":\"mordak\",\"case_id\":"
                 + VILLAGE);
@@ -1491,13 +1505,13 @@ class ExpeditionEndpointsTest {
         // 8 items at Mordak for 10 floors, 11 when the case is rare (2): the scout adds 3
         assertEquals(8, startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE)
                 .at("/payload/itemCount").asInt());
-        this.story.cached.put(PUB, new org.bogomips.treasureInc.engine.story.StoryStore.Atlas(Map.of("mine",
+        this.story.cached.put(PUB, new org.bogomips.treasureInc.engine.story.StoryStore.Atlas(Map.of("mordak",
                 new org.bogomips.treasureInc.engine.story.StoryMap.State(Set.of(VILLAGE, 9), Map.of(9, 1))), false));
         assertEquals(6, startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":9")
                 .at("/payload/itemCount").asInt(), "80 % of 8, rounded");
 
         stored.clear();
-        this.story.cached.put(PUB, new org.bogomips.treasureInc.engine.story.StoryStore.Atlas(Map.of("mine",
+        this.story.cached.put(PUB, new org.bogomips.treasureInc.engine.story.StoryStore.Atlas(Map.of("mordak",
                 new org.bogomips.treasureInc.engine.story.StoryMap.State(Set.of(VILLAGE, 9), Map.of(9, 7))), false));
         digs.put("mordak/9", 2);
         JsonNode sent = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":9");

@@ -13,7 +13,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class StoryMapTest {
 
     private final StoryRules rules = new StoryRules(InMemoryStory.config(List.of(60, 25, 8, 2)));
-    private final StoryMap.Layout mine = rules.layout("mine");
+    private final StoryMap.Layout mine = rules.layout("mordak");
 
     @Test
     void theMineIsSixByFourWithItsVillageAtColumnTwoRowOne() {
@@ -22,8 +22,9 @@ class StoryMapTest {
         assertEquals(24, mine.size());
         assertEquals(8, mine.village());
         assertEquals(Set.of(8), mine.start().revealed(), "only the village at first");
-        assertEquals("mine", rules.regionOf("Gardakan"));
-        assertEquals("mine", rules.regionOf("unknown"), "the default region");
+        assertEquals("gardakan", rules.regionOf("Gardakan"), "each location has its own map");
+        assertEquals("mordak", rules.regionOf("mordak"));
+        assertEquals("mordak", rules.regionOf("unknown"), "the default region");
     }
 
     @Test
@@ -95,7 +96,7 @@ class StoryMapTest {
     void aMapIsKeptAsJsonInRedisAndInTheDatabase() throws Exception {
         StoryMap.State state = mine.start().complete(mine, 8).state();
         ObjectMapper mapper = new ObjectMapper();
-        StoryStore.Atlas atlas = new StoryStore.Atlas(Map.of("mine", state), true);
+        StoryStore.Atlas atlas = new StoryStore.Atlas(Map.of("mordak", state), true);
         assertEquals(atlas, mapper.readValue(mapper.writeValueAsString(atlas), StoryStore.Atlas.class));
         // the database reads JSON numbers back as any Number
         Map<String, Object> json = mapper.readValue(mapper.writeValueAsString(PanacheStoryRepository.json(state)),
