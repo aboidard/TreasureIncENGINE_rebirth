@@ -172,6 +172,9 @@ class ExpeditionService {
         if (story == null) {
             return Uni.createFrom().nullItem();
         }
+        if (!story.isOpen(location)) {
+            return Uni.createFrom().item(Refusal.LOCATION_CLOSED);
+        }
         String region = story.regionOf(location);
         StoryMap.Layout layout = story.layout(region);
         if (!layout.isValid(caseId)) {
@@ -958,7 +961,9 @@ class ExpeditionService {
         /** An expedition under way explores the case (409). */
         CASE_BUSY,
         /** The treasure map is not an item of the inventory, or not a treasure map (404). */
-        MAP_NOT_FOUND
+        MAP_NOT_FOUND,
+        /** The location comes in a future update: its map is closed (403). */
+        LOCATION_CLOSED
     }
 
     /**

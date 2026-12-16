@@ -251,6 +251,8 @@ class ExpeditionEndpoints {
                     Map.of("reason", "case_busy", "money", money));
             case MAP_NOT_FOUND -> Protocol.reply(404, "Treasure map not found",
                     Map.of("reason", "map_not_found", "money", money));
+            case LOCATION_CLOSED -> Protocol.reply(403, "The location is not available yet",
+                    Map.of("reason", "location_closed", "money", money));
         };
     }
 

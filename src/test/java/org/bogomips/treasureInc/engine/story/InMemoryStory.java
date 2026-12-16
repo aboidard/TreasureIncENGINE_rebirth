@@ -65,11 +65,13 @@ public class InMemoryStory {
     public static StoryConfig config(List<Integer> mapChances) {
         return new StoryConfig() {
             public Map<String, Region> regions() {
-                return Map.of("mordak", region("mordak"), "gardakan", region("gardakan"), "ondrakar", region("ondrakar"));
+                return Map.of("mordak", region("mordak", true), "gardakan", region("gardakan", true),
+                        "ondrakar", region("ondrakar", false));
             }
 
-            private Region region(String location) {
+            private Region region(String location, boolean open) {
                 return new Region() {
+                    public boolean open() { return open; }
                     public int columns() { return 6; }
                     public int rows() { return 4; }
                     public int villageColumn() { return 2; }

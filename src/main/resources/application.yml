@@ -93,6 +93,7 @@ engine:
     # and a case done to its end (every floor, the character still standing) reveals its neighbours above, below,
     # left and right. locations: the locations of engine.expeditions.locations whose map this is. Each location has a
     # map of its own, with its own fog of war: a region per location (Mordak is the mine)
+    # open: false for a location of a future update: its map can be read, nothing can be scouted nor sent there (403)
     regions:
       mordak:
         columns: 6
@@ -101,12 +102,14 @@ engine:
         village-row: 1
         locations: [mordak]
       gardakan:
+        open: false
         columns: 6
         rows: 4
         village-column: 2
         village-row: 1
         locations: [gardakan]
       ondrakar:
+        open: false
         columns: 6
         rows: 4
         village-column: 2

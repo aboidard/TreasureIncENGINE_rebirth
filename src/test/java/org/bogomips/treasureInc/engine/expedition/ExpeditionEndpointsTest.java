@@ -1370,6 +1370,22 @@ class ExpeditionEndpointsTest {
     }
 
     @Test
+    void aLocationOfAFutureUpdateCanBeReadButNeitherScoutedNorSent() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        JsonNode map = call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"ondrakar\"");
+        assertEquals(200, map.get("status").asInt(), "its map can be read");
+        JsonNode sent = startIn(story, "\"location\":\"ondrakar\",\"difficulty\":10,\"case_id\":" + VILLAGE);
+        assertEquals(403, sent.get("status").asInt());
+        assertEquals("location_closed", sent.at("/payload/reason").asText());
+        JsonNode dug = call(story.digCase(), "\"private_key\":\"" + PRIV + "\",\"location\":\"ondrakar\",\"case_id\":"
+                + VILLAGE);
+        assertEquals(403, dug.get("status").asInt());
+        assertEquals("location_closed", dug.at("/payload/reason").asText());
+        assertEquals(200, startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE)
+                .get("status").asInt(), "an open location still can");
+    }
+
+    @Test
     void eachLocationHasItsOwnFogOfWar() throws Exception {
         ExpeditionEndpoints story = storyEndpoints();
         this.story.cached.put(PUB, new org.bogomips.treasureInc.engine.story.StoryStore.Atlas(Map.of("mordak",

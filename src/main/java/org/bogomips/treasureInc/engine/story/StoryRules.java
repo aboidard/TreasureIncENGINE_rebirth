@@ -22,6 +22,7 @@ public class StoryRules {
     private final Map<String, StoryMap.Layout> layouts = new HashMap<>();
     private final Map<String, String> regionOfLocation = new HashMap<>();
     private final String defaultRegion;
+    private final java.util.Set<String> closedRegions = new java.util.HashSet<>();
     private final int lootStepPercent;
     private final int minLootPercent;
     private final List<Integer> mapChances;
@@ -36,6 +37,9 @@ public class StoryRules {
                 throw new IllegalArgumentException("engine.story.regions." + key + ": the village is off the grid");
             }
             region.locations().forEach(location -> regionOfLocation.put(location.toLowerCase(Locale.ROOT), name));
+            if (!region.open()) {
+                closedRegions.add(name);
+            }
         });
         this.defaultRegion = config.defaultRegion().toLowerCase(Locale.ROOT);
         if (!layouts.containsKey(defaultRegion)) {
@@ -53,6 +57,11 @@ public class StoryRules {
             throw new IllegalArgumentException("engine.story.treasure-map-chances: 4 chances in per mille, "
                     + "adding up to at most 1000: " + mapChances);
         }
+    }
+
+    /** Whether the map of the location is open to the players (false: a location of a future update). */
+    public boolean isOpen(String location) {
+        return !closedRegions.contains(regionOf(location));
     }
 
     /** The region whose map a location of the story is on (lowercase key). */

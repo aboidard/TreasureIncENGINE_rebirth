@@ -38,6 +38,13 @@ public interface StoryConfig {
     long cacheTtlSeconds();
 
     interface Region {
+        /**
+         * Open to the players: false for a location of a future update, whose map can be read but where nothing can be
+         * scouted nor sent (403 "location_closed").
+         */
+        @WithDefault("true")
+        boolean open();
+
         /** Width of the grid, in cases. */
         int columns();
 
