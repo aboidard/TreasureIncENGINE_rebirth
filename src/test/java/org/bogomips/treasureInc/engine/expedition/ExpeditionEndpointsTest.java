@@ -14,9 +14,11 @@ import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.item.ItemService.ItemList;
 import org.bogomips.treasureInc.engine.item.ItemService.SellResult;
+import org.bogomips.treasureInc.engine.item.TreasureMaps;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
 import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
 import org.bogomips.treasureInc.engine.quest.QuestTracker;
+import org.bogomips.treasureInc.engine.story.InMemoryStory;
 import org.bogomips.treasureInc.engine.tutorial.InMemoryTutorials;
 import org.bogomips.treasureInc.engine.tutorial.Tutorial;
 import org.bogomips.treasureInc.engine.user.UserInfo;
@@ -135,9 +137,12 @@ class ExpeditionEndpointsTest {
         }
 
         public Uni<Void> deleteByIds(int userId, List<Integer> ids) {
-            throw new UnsupportedOperationException();
+            deleted.addAll(ids);
+            return Uni.createFrom().voidItem();
         }
     };
+    /** The item ids deleted from the database. */
+    private final List<Integer> deleted = new ArrayList<>();
 
     private final ItemService.Cache itemCache = new ItemService.Cache() {
         public Uni<ItemList> get(String publicKey) {
@@ -162,7 +167,11 @@ class ExpeditionEndpointsTest {
         }
 
         public Uni<Void> removeIds(String publicKey, Collection<Integer> ids) {
-            throw new UnsupportedOperationException();
+            ItemList list = itemLists.get(publicKey);
+            if (list != null) {
+                itemLists.put(publicKey, list.without(ids));
+            }
+            return Uni.createFrom().voidItem();
         }
 
         public Uni<Void> evict(String publicKey) {
@@ -181,8 +190,18 @@ class ExpeditionEndpointsTest {
             return Uni.createFrom().voidItem();
         }
 
-        public Uni<Void> clearDug(String publicKey, String location) {
-            digs.keySet().removeIf(key -> key.startsWith(location + "/"));
+        public Uni<Map<Integer, Integer>> dugRarities(String publicKey, String location) {
+            Map<Integer, Integer> dug = new HashMap<>();
+            digs.forEach((key, rarity) -> {
+                if (key.startsWith(location + "/")) {
+                    dug.put(Integer.valueOf(key.substring(location.length() + 1)), rarity);
+                }
+            });
+            return Uni.createFrom().item(dug);
+        }
+
+        public Uni<Void> clearDug(String publicKey, String location, int caseId) {
+            digs.remove(digKey(location, caseId));
             return Uni.createFrom().voidItem();
         }
 
@@ -641,7 +660,7 @@ class ExpeditionEndpointsTest {
         assertEquals(400, dig("\"location\":\"mordak\",\"cost\":1").get("status").asInt());
         assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":null,\"cost\":1").get("status").asInt());
         assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":-1,\"cost\":1").get("status").asInt());
-        assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":18,\"cost\":1").get("status").asInt());
+        assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":24,\"cost\":1").get("status").asInt());
         assertEquals(400, dig("\"location\":\"mordak\",\"case_id\":\"1\"").get("status").asInt());
         assertTrue(digs.isEmpty());
     }
@@ -667,14 +686,14 @@ class ExpeditionEndpointsTest {
     }
 
     @Test
-    void startForgetsTheDugCasesOfItsLocationOnly() throws Exception {
+    void startForgetsItsDugCaseOnly() throws Exception {
         digs.put("gardakan/5", 2);
         digs.put("gardakan/6", 1);
         digs.put("mordak/5", 4);
 
         start("\"location\":\"gardakan\",\"difficulty\":1,\"case_id\":5");
 
-        assertEquals(Map.of("mordak/5", 4), digs);
+        assertEquals(Map.of("gardakan/6", 1, "mordak/5", 4), digs, "the scout goes with the expedition");
     }
 
     @Test
@@ -734,7 +753,7 @@ class ExpeditionEndpointsTest {
         assertEquals(400, start("\"location\":\"mordak\",\"difficulty\":0").get("status").asInt());
         assertEquals(400, start("\"location\":\"mordak\",\"difficulty\":11").get("status").asInt());
         assertEquals(400, start("\"location\":\"mordak\",\"difficulty\":\"1\"").get("status").asInt());
-        assertEquals(400, start("\"location\":\"mordak\",\"difficulty\":1,\"case_id\":18").get("status").asInt());
+        assertEquals(400, start("\"location\":\"mordak\",\"difficulty\":1,\"case_id\":24").get("status").asInt());
         assertEquals(400, start("\"location\":\"mordak\",\"difficulty\":1,\"case_id\":\"1\"").get("status").asInt());
         assertTrue(stored.isEmpty());
     }
@@ -1317,6 +1336,360 @@ class ExpeditionEndpointsTest {
 
         assertEquals(409, startTutorial().get("status").asInt(), "Kentucky is on another expedition");
         assertEquals(Tutorial.EXPEDITION, tutorialSteps.steps.get(1), "the tutorial can send it later");
+    }
+
+    // ---- story mode
+
+    /** No treasure map is found in the chests, unless a test asks for its own chances. */
+    private InMemoryStory story = new InMemoryStory(0, 0, 0, 0);
+    private static final int VILLAGE = 8;
+
+    private ExpeditionEndpoints storyEndpoints() {
+        ExpeditionEndpoints story = new ExpeditionEndpoints(
+                new ExpeditionService(store, users, items, lock, rules, characters, ExpeditionRulesTest.NO_OBSTACLE,
+                        luck).withEvents(events).withClock(clock).withStory(this.story.rules(), this.story.store()),
+                rules, characters, events, users);
+        story.tutorials = tutorialSteps.service();
+        return story;
+    }
+
+    private JsonNode startIn(ExpeditionEndpoints story, String fields) throws Exception {
+        String character = fields.contains("\"character\"") ? ""
+                : ",\"character\":" + (nextCharacter++ % InMemoryCrews.COUNT + 1);
+        return call(story.startExpedition(), "\"private_key\":\"" + PRIV + "\"," + fields + character);
+    }
+
+    private JsonNode openIn(ExpeditionEndpoints story, JsonNode sent) throws Exception {
+        now = now.plus(Duration.ofHours(1));
+        return call(story.generateItemsForUser(), "\"private_key\":\"" + PRIV + "\",\"expedition_id\":\""
+                + sent.at("/payload/expeditionId").asText() + "\"");
+    }
+
+    private JsonNode mapOf(ExpeditionEndpoints story) throws Exception {
+        return call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"mordak\"");
+    }
+
+    /** The player completed so many cases of each of these regions (the first ones, revealed). */
+    private void completed(Object... regionsAndCounts) {
+        Map<String, org.bogomips.treasureInc.engine.story.StoryMap.State> maps = new java.util.HashMap<>();
+        for (int i = 0; i < regionsAndCounts.length; i += 2) {
+            Set<Integer> revealed = new java.util.TreeSet<>(Set.of(VILLAGE));
+            Map<Integer, Integer> passes = new java.util.HashMap<>();
+            for (int c = 0; c < (Integer) regionsAndCounts[i + 1]; c++) {
+                revealed.add(c);
+                passes.put(c, 1);
+            }
+            maps.put((String) regionsAndCounts[i], new org.bogomips.treasureInc.engine.story.StoryMap.State(revealed, passes));
+        }
+        this.story.cached.put(PUB, new org.bogomips.treasureInc.engine.story.StoryStore.Atlas(maps, false));
+    }
+
+    @Test
+    void aLockedLocationCanBeReadButNeitherScoutedNorSent() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        completed("mordak", 19);
+        JsonNode map = call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"gardakan\"");
+        assertEquals(200, map.get("status").asInt(), "its map can be read");
+        assertFalse(map.at("/payload/unlocked").asBoolean());
+        assertEquals("mordak", map.at("/payload/unlockAfter").asText());
+        assertEquals(19, map.at("/payload/unlockProgress").asInt());
+        assertEquals(20, map.at("/payload/unlockCompleted").asInt());
+        JsonNode sent = startIn(story, "\"location\":\"gardakan\",\"difficulty\":10,\"case_id\":" + VILLAGE);
+        assertEquals(403, sent.get("status").asInt());
+        assertEquals("location_closed", sent.at("/payload/reason").asText());
+        JsonNode dug = call(story.digCase(), "\"private_key\":\"" + PRIV + "\",\"location\":\"gardakan\",\"case_id\":"
+                + VILLAGE);
+        assertEquals(403, dug.get("status").asInt());
+        assertEquals("location_closed", dug.at("/payload/reason").asText());
+        JsonNode mordak = mapOf(story);
+        assertTrue(mordak.at("/payload/unlocked").asBoolean(), "the first location is open from the start");
+        assertTrue(mordak.at("/payload/unlockAfter").isNull());
+    }
+
+    @Test
+    void twentyCasesCompletedUnlockTheNextLocationOnly() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        completed("mordak", 20);
+        JsonNode map = call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"gardakan\"");
+        assertTrue(map.at("/payload/unlocked").asBoolean());
+        assertEquals(200, call(story.digCase(), "\"private_key\":\"" + PRIV + "\",\"location\":\"gardakan\",\"case_id\":"
+                + VILLAGE).get("status").asInt(), "a scout can go to Gardakan");
+        JsonNode ondrakar = startIn(story, "\"location\":\"ondrakar\",\"difficulty\":10,\"case_id\":" + VILLAGE);
+        assertEquals(403, ondrakar.get("status").asInt(), "Ondrakar waits for 20 cases of Gardakan");
+        assertEquals(200, startIn(story, "\"location\":\"gardakan\",\"difficulty\":10,\"case_id\":" + VILLAGE)
+                .get("status").asInt());
+    }
+
+    @Test
+    void theChainGoesOnFromGardakanToOndrakar() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        completed("mordak", 20, "gardakan", 20);
+        JsonNode map = call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"ondrakar\"");
+        assertTrue(map.at("/payload/unlocked").asBoolean());
+        assertEquals("gardakan", map.at("/payload/unlockAfter").asText());
+        assertEquals(200, startIn(story, "\"location\":\"ondrakar\",\"difficulty\":10,\"case_id\":" + VILLAGE)
+                .get("status").asInt());
+    }
+
+    @Test
+    void eachLocationHasItsOwnFogOfWar() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        this.story.cached.put(PUB, new org.bogomips.treasureInc.engine.story.StoryStore.Atlas(Map.of("mordak",
+                new org.bogomips.treasureInc.engine.story.StoryMap.State(Set.of(VILLAGE, 2, 7, 9, 14), Map.of(VILLAGE, 1))), false));
+        assertTrue(mapOf(story).at("/payload/cases").get(9).get("revealed").asBoolean(), "revealed at Mordak");
+        JsonNode gardakan = call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"gardakan\"");
+        assertEquals("gardakan", gardakan.at("/payload/region").asText());
+        for (JsonNode c : gardakan.at("/payload/cases")) {
+            assertEquals(c.get("case").asInt() == VILLAGE, c.get("revealed").asBoolean(), "only the village at Gardakan");
+        }
+        assertEquals(0, gardakan.at("/payload/cases").get(VILLAGE).get("passes").asInt());
+    }
+
+    @Test
+    void theMapStartsWithTheVillageOnly() throws Exception {
+        JsonNode map = mapOf(storyEndpoints());
+        assertEquals(200, map.get("status").asInt());
+        assertEquals("mordak", map.at("/payload/region").asText());
+        assertEquals(6, map.at("/payload/columns").asInt());
+        assertEquals(4, map.at("/payload/rows").asInt());
+        assertEquals(VILLAGE, map.at("/payload/village").asInt());
+        JsonNode cases = map.at("/payload/cases");
+        assertEquals(24, cases.size());
+        for (JsonNode c : cases) {
+            assertEquals(c.get("case").asInt() == VILLAGE, c.get("revealed").asBoolean());
+        }
+        assertEquals(100, cases.get(VILLAGE).get("lootPercent").asInt());
+        assertFalse(cases.get(VILLAGE).get("completed").asBoolean());
+        assertNull(cases.get(0).get("passes"), "a case under the fog tells nothing");
+
+        assertEquals(401, call(storyEndpoints().getMap(), "\"private_key\":\"bad\",\"location\":\"mordak\"")
+                .get("status").asInt());
+        assertEquals(400, call(storyEndpoints().getMap(), "\"private_key\":\"" + PRIV + "\"").get("status").asInt());
+    }
+
+    @Test
+    void anExpeditionOfTheStoryNeedsARevealedCase() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        JsonNode none = startIn(story, "\"location\":\"mordak\",\"difficulty\":10");
+        assertEquals(400, none.get("status").asInt());
+        assertEquals("case_required", none.at("/payload/reason").asText());
+        JsonNode hidden = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":0");
+        assertEquals(403, hidden.get("status").asInt());
+        assertEquals("case_hidden", hidden.at("/payload/reason").asText());
+        assertTrue(stored.isEmpty());
+
+        JsonNode sent = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE);
+        assertEquals(200, sent.get("status").asInt());
+        assertEquals(VILLAGE, sent.at("/payload/case").asInt());
+        assertEquals("mordak", sent.at("/payload/region").asText());
+    }
+
+    @Test
+    void aHiddenCaseCannotBeScouted() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        JsonNode hidden = call(story.digCase(), "\"private_key\":\"" + PRIV + "\",\"location\":\"mordak\",\"case_id\":0");
+        assertEquals(403, hidden.get("status").asInt());
+        assertEquals(START_MONEY, money(), "nothing paid");
+        assertTrue(digs.isEmpty());
+        JsonNode village = call(story.digCase(), "\"private_key\":\"" + PRIV + "\",\"location\":\"mordak\",\"case_id\":"
+                + VILLAGE);
+        assertEquals(200, village.get("status").asInt());
+        assertEquals(village.at("/payload/rarity").asInt(),
+                mapOf(story).at("/payload/cases/" + VILLAGE + "/rarity").asInt(), "the map tells the scout");
+    }
+
+    @Test
+    void aCaseDoneToItsEndRevealsItsFourNeighbours() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        JsonNode sent = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE);
+        assertTrue(mapOf(story).at("/payload/cases/" + VILLAGE + "/exploring").asBoolean());
+
+        JsonNode chest = openIn(story, sent);
+        assertEquals(200, chest.get("status").asInt());
+        assertTrue(chest.at("/payload/map/completed").asBoolean());
+        assertEquals(List.of(2, 14, 7, 9), numbers(chest.at("/payload/map/revealed")));
+        assertEquals(1, chest.at("/payload/map/passes").asInt());
+
+        JsonNode map = mapOf(story).at("/payload/cases");
+        for (int c : List.of(2, 7, 8, 9, 14)) {
+            assertTrue(map.get(c).get("revealed").asBoolean(), "case " + c);
+        }
+        assertFalse(map.get(3).get("revealed").asBoolean(), "no diagonal");
+        assertTrue(map.get(VILLAGE).get("completed").asBoolean());
+        assertFalse(map.get(VILLAGE).get("exploring").asBoolean(), "the character is back");
+        assertEquals(80, map.get(VILLAGE).get("lootPercent").asInt());
+        assertTrue(sessions.get(PUB).dirty(), "the map is written by the next synchronization");
+        assertTrue(this.story.cached.get(PUB).dirty());
+
+        JsonNode next = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":9");
+        assertEquals(200, next.get("status").asInt(), "a revealed case can be explored");
+    }
+
+    @Test
+    void aCaseIsNotDoneWhenTheCharacterFalls() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        JsonNode sent = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE);
+        // as if it fell on the fifth floor
+        Expedition expedition = stored.get(sent.at("/payload/expeditionId").asText());
+        stored.put(expedition.id(), new Expedition(expedition.id(), expedition.location(), expedition.difficulty(),
+                expedition.rarity(), expedition.itemCount(), expedition.createdAt(), expedition.character(),
+                expedition.xp(), 4, 0, 0, null, null, null, expedition.loot(), expedition.fastestAt(),
+                expedition.readyAt(), null, null, expedition.region(), expedition.caseId(), 0, null, null));
+
+        JsonNode chest = openIn(story, sent);
+        assertFalse(chest.at("/payload/map/completed").asBoolean());
+        assertEquals(0, chest.at("/payload/map/revealed").size());
+        assertFalse(mapOf(story).at("/payload/cases/9/revealed").asBoolean());
+    }
+
+    @Test
+    void aCaseUnderExplorationCannotBeExploredNorScoutedAgain() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        JsonNode sent = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE
+                + ",\"character\":1");
+        JsonNode again = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE
+                + ",\"character\":2");
+        assertEquals(409, again.get("status").asInt(), "the case is being explored");
+        assertEquals("case_busy", again.at("/payload/reason").asText());
+        JsonNode dug = call(story.digCase(), "\"private_key\":\"" + PRIV + "\",\"location\":\"mordak\",\"case_id\":"
+                + VILLAGE);
+        assertEquals(409, dug.get("status").asInt());
+        assertEquals("case_busy", dug.at("/payload/reason").asText());
+
+        openIn(story, sent);
+        assertEquals(200, startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE
+                + ",\"character\":2").get("status").asInt(), "once the chest is opened");
+    }
+
+    @Test
+    void aCaseDoneAgainGivesFewerBaseItemsButAsManyFromTheScout() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        // 8 items at Mordak for 10 floors, 11 when the case is rare (2): the scout adds 3
+        assertEquals(8, startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE)
+                .at("/payload/itemCount").asInt());
+        this.story.cached.put(PUB, new org.bogomips.treasureInc.engine.story.StoryStore.Atlas(Map.of("mordak",
+                new org.bogomips.treasureInc.engine.story.StoryMap.State(Set.of(VILLAGE, 9), Map.of(9, 1))), false));
+        assertEquals(6, startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":9")
+                .at("/payload/itemCount").asInt(), "80 % of 8, rounded");
+
+        stored.clear();
+        this.story.cached.put(PUB, new org.bogomips.treasureInc.engine.story.StoryStore.Atlas(Map.of("mordak",
+                new org.bogomips.treasureInc.engine.story.StoryMap.State(Set.of(VILLAGE, 9), Map.of(9, 7))), false));
+        digs.put("mordak/9", 2);
+        JsonNode sent = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":9");
+        assertEquals(2 + 3, sent.at("/payload/itemCount").asInt(), "20 % of 8 at least, and the scout's 3");
+        assertNull(digs.get("mordak/9"), "the scout went with the expedition");
+
+        JsonNode chest = openIn(story, sent);
+        List<String> origins = new ArrayList<>();
+        chest.at("/payload/items").forEach(item -> origins.add(item.path("origin").asText(null)));
+        assertEquals(5, origins.size());
+        assertEquals(3, origins.stream().filter("scout"::equals).count());
+        assertEquals(2, origins.stream().filter(java.util.Objects::isNull).count());
+    }
+
+    @Test
+    void aTreasureMapIsUsedUpAndAddsAnItemOfItsRarity() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        ItemInfo map = TreasureMaps.of("epic", "t").withId(500);
+        ItemInfo trinket = new ItemInfo(501, "noun.babiole", "d", 3, 10, "common", "t", "t");
+        itemLists.put(PUB, new ItemList(true, List.of(map, trinket), Set.of(500)));
+
+        JsonNode notAMap = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE
+                + ",\"treasure_map\":501");
+        assertEquals(404, notAMap.get("status").asInt());
+        assertEquals("map_not_found", notAMap.at("/payload/reason").asText());
+        assertEquals(404, startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE
+                + ",\"treasure_map\":999").get("status").asInt());
+        assertEquals(400, startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE
+                + ",\"treasure_map\":\"500\"").get("status").asInt());
+
+        JsonNode sent = startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE
+                + ",\"treasure_map\":500");
+        assertEquals(200, sent.get("status").asInt());
+        assertEquals("epic", sent.at("/payload/treasureMap").asText());
+        assertEquals(List.of(501), itemLists.get(PUB).items().stream().map(ItemInfo::id).toList(), "used up");
+        assertTrue(deleted.isEmpty(), "a pending map was never in the database");
+
+        JsonNode chest = openIn(story, sent);
+        List<JsonNode> fromMap = new ArrayList<>();
+        chest.at("/payload/items").forEach(item -> {
+            if ("treasure_map".equals(item.path("origin").asText(null))) {
+                fromMap.add(item);
+            }
+        });
+        assertEquals(1, fromMap.size());
+        assertEquals("epic", fromMap.get(0).get("rarity").asText());
+        assertEquals(9, chest.at("/payload/items").size(), "the 8 items of the case and the map's");
+    }
+
+    @Test
+    void aTreasureMapAlreadyInTheDatabaseIsDeletedFromIt() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        itemLists.put(PUB, new ItemList(true, List.of(TreasureMaps.of("rare", "t").withId(600))));
+        assertEquals(200, startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":" + VILLAGE
+                + ",\"treasure_map\":600").get("status").asInt());
+        assertEquals(List.of(600), deleted);
+        assertTrue(itemLists.get(PUB).items().isEmpty());
+    }
+
+    @Test
+    void aTreasureMapIsNotUsedUpWhenTheExpeditionCannotBePaid() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        sessions.put(PUB, new CachedSession(new UserInfo(1, PUB, 0, "t", "t", "t"), "old", CachedSession.hashKey(PRIV)));
+        itemLists.put(PUB, new ItemList(true, List.of(TreasureMaps.of("rare", "t").withId(600)), Set.of(600)));
+        completed("mordak", 20);
+        assertEquals(402, startIn(story, "\"location\":\"gardakan\",\"difficulty\":10,\"case_id\":" + VILLAGE
+                + ",\"treasure_map\":600").get("status").asInt());
+        assertEquals(1, itemLists.get(PUB).items().size());
+    }
+
+    @Test
+    void anExpeditionOfTheStoryMayBringBackATreasureMap() throws Exception {
+        story = new InMemoryStory(1000, 0, 0, 0);
+        ExpeditionEndpoints always = storyEndpoints();
+        JsonNode chest = openIn(always, startIn(always, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":"
+                + VILLAGE));
+        List<JsonNode> maps = new ArrayList<>();
+        chest.at("/payload/items").forEach(item -> {
+            if (item.get("graphics").asInt() == TreasureMaps.graphics("uncommon")) {
+                maps.add(item);
+            }
+        });
+        assertEquals(1, maps.size());
+        assertEquals("item.treasure_map.uncommon.name", maps.get(0).get("name").asText());
+        assertTrue(maps.get(0).get("stats").isNull(), "not an equipment");
+        assertTrue(maps.get(0).path("origin").isMissingNode(), "found in the case, not a bonus");
+    }
+
+    @Test
+    void theLuckCharmsItemsAreMarkedAsTheCharacters() throws Exception {
+        wearLuckCharms();
+        luckRoll = 0;
+        ExpeditionEndpoints story = storyEndpoints();
+        JsonNode chest = openIn(story, startIn(story, "\"location\":\"mordak\",\"difficulty\":10,\"case_id\":"
+                + VILLAGE + ",\"character\":1"));
+        List<String> origins = new ArrayList<>();
+        chest.at("/payload/items").forEach(item -> origins.add(item.path("origin").asText(null)));
+        assertEquals(2, origins.stream().filter("character"::equals).count(), "two luck charms");
+        assertEquals(10, origins.size());
+    }
+
+    @Test
+    void theExpeditionOfTheTutorialExploresTheVillage() throws Exception {
+        tutorialSteps.steps.put(1, Tutorial.EXPEDITION);
+        ExpeditionEndpoints story = storyEndpoints();
+        JsonNode sent = call(story.startTutorialExpedition(), "\"private_key\":\"" + PRIV + "\"");
+        assertEquals(200, sent.get("status").asInt());
+        assertEquals(VILLAGE, sent.at("/payload/case").asInt());
+        JsonNode chest = openIn(story, sent);
+        assertEquals(List.of(2, 14, 7, 9), numbers(chest.at("/payload/map/revealed")));
+    }
+
+    private static List<Integer> numbers(JsonNode array) {
+        List<Integer> all = new ArrayList<>();
+        array.forEach(n -> all.add(n.asInt()));
+        return all;
     }
 
     @RepeatedTest(20)

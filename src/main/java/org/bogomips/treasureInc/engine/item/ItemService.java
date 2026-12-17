@@ -150,6 +150,42 @@ public class ItemService {
         return catalog.generateAtLeast(0, rarityWeights, ItemCatalog.Rarity.fromValue(minRarity));
     }
 
+    /**
+     * An item drawn now like those of {@link #roll}, of exactly this rarity ("uncommon"... "legendary"): what a
+     * treasure map adds to the chest of its expedition.
+     */
+    public ItemInfo rollExactly(String rarity) {
+        return catalog.generate(0, ItemCatalog.Rarity.fromValue(rarity));
+    }
+
+    /**
+     * The item of the user's inventory with this id, an equipped one left out; null when there is none.
+     * Call it inside the user's {@link UserService.Lock}, before {@link #takeLocked}.
+     */
+    public Uni<ItemInfo> findLocked(String publicKey, int id) {
+        return list(publicKey).flatMap(list -> equipped.ids(publicKey).map(worn -> inventory(list, worn).stream()
+                .filter(item -> item.id() == id).findFirst().orElse(null)));
+    }
+
+    /**
+     * Takes an item out of the user's inventory for good, for nothing (a treasure map given to an expedition): from
+     * the Redis list, and from the database when it may be there already (it is not only pending). Null when the
+     * inventory has no such item. Call it inside the user's {@link UserService.Lock}.
+     */
+    public Uni<ItemInfo> takeLocked(String publicKey, int userId, int id) {
+        return findLocked(publicKey, id).flatMap(item -> {
+            if (item == null) {
+                return Uni.createFrom().nullItem();
+            }
+            return list(publicKey).flatMap(list -> {
+                boolean onlyInRedis = list.pendingIds().contains(id) && !list.insertingIds().contains(id);
+                Uni<Void> database = onlyInRedis ? Uni.createFrom().voidItem()
+                        : repository.deleteByIds(userId, List.of(id));
+                return database.flatMap(v -> itemCache.removeIds(publicKey, List.of(id))).replaceWith(item);
+            });
+        });
+    }
+
     /** Gives the user items drawn by {@link #roll}, each with a new id, like {@link #generateLocked}. */
     public Uni<List<ItemInfo>> storeLocked(String publicKey, String privateKey, List<ItemInfo> rolled) {
         return generateLocked(publicKey, privateKey, rolled.size(), (index, id) -> rolled.get(index).withId(id));

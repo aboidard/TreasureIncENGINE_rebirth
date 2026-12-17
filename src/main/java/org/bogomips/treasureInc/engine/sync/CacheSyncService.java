@@ -3,10 +3,12 @@ package org.bogomips.treasureInc.engine.sync;
 import io.quarkus.scheduler.Scheduled;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import org.bogomips.treasureInc.engine.character.CrewStore;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService.ItemList;
 import org.bogomips.treasureInc.engine.item.ItemService;
+import org.bogomips.treasureInc.engine.story.StoryStore;
 import org.bogomips.treasureInc.engine.user.UserService.CachedSession;
 import org.bogomips.treasureInc.engine.user.UserService;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
@@ -19,7 +21,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Writes what only lives in Redis (user balances, generated items, equipment of the characters) to the database, and evicts idle sessions.
+ * Writes what only lives in Redis (user balances, generated items, equipment of the characters, maps of the story) to the database, and evicts idle sessions.
  * A session is synchronized when it has pending changes and its last synchronization is older than {@code maxAge}.
  * A session without pending changes and idle for longer than {@code sessionTtl} is removed from Redis.
  */
@@ -36,6 +38,9 @@ public class CacheSyncService {
     private final CrewStore crews;
     private final Duration maxAge;
     private final Duration sessionTtl;
+    /** The maps of the story; null in the tests that keep none. */
+    @Inject
+    StoryStore stories;
 
     public CacheSyncService(UserService.Cache userCache, ItemService.Cache itemCache, UserService.Repository userRepository,
                             ItemService.Repository itemRepository, UserService.Lock lock, CrewStore crews,
@@ -140,7 +145,9 @@ public class CacheSyncService {
 
     private Uni<Void> evict(String publicKey) {
         // the database holds everything by now, so the items list and the characters can be dropped too
-        return itemCache.evict(publicKey).flatMap(v -> crews.evict(publicKey)).flatMap(v -> userCache.evict(publicKey))
+        return itemCache.evict(publicKey).flatMap(v -> crews.evict(publicKey))
+                .flatMap(v -> stories == null ? Uni.createFrom().voidItem() : stories.evict(publicKey))
+                .flatMap(v -> userCache.evict(publicKey))
                 .invoke(() -> LOG.debugf("event=session_evicted user=%s idleLongerThan=%s", publicKey, sessionTtl));
     }
 
@@ -155,6 +162,8 @@ public class CacheSyncService {
                 .flatMap(inserted -> syncModifiedItems(publicKey, userId)
                         .map(updated -> new int[]{inserted, updated}))
                 .flatMap(counts -> crews.sync(publicKey, userId).replaceWith(counts))
+                .flatMap(counts -> (stories == null ? Uni.createFrom().voidItem() : stories.sync(publicKey, userId))
+                        .replaceWith(counts))
                 .flatMap(counts -> markSynced(publicKey, money, gems)
                         .invoke(() -> LOG.debugf("event=sync_done user=%s money=%d gems=%d itemsInserted=%d itemsUpdated=%d",
                                 publicKey, money, gems, counts[0], counts[1])));

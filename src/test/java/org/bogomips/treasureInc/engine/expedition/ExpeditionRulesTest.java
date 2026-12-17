@@ -80,7 +80,7 @@ class ExpeditionRulesTest {
             }
 
             public int gridSize() {
-                return 18;
+                return 24;
             }
 
             public int maxDifficulty() {
@@ -191,7 +191,7 @@ class ExpeditionRulesTest {
     void aBadLootTableIsRefused() {
         ExpeditionConfig bad = new ExpeditionConfig() {
             public Obstacles obstacles() { return NO_OBSTACLE; }
-            public int gridSize() { return 18; }
+            public int gridSize() { return 24; }
             public int maxDifficulty() { return 10; }
             public int maxItems() { return 15; }
             public int costPerFloor() { return 100; }
@@ -238,9 +238,9 @@ class ExpeditionRulesTest {
     @Test
     void limits() {
         assertTrue(rules.isValidCase(0));
-        assertTrue(rules.isValidCase(17));
+        assertTrue(rules.isValidCase(23));
         assertFalse(rules.isValidCase(-1));
-        assertFalse(rules.isValidCase(18));
+        assertFalse(rules.isValidCase(24));
         assertTrue(rules.isValidDifficulty(1));
         assertTrue(rules.isValidDifficulty(10));
         assertFalse(rules.isValidDifficulty(0));

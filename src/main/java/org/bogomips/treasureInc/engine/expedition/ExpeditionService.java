@@ -16,8 +16,12 @@ import org.bogomips.treasureInc.engine.item.Equipment;
 import org.bogomips.treasureInc.engine.item.Equipment.Skill;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService;
+import org.bogomips.treasureInc.engine.item.TreasureMaps;
 import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
 import org.bogomips.treasureInc.engine.quest.QuestTracker;
+import org.bogomips.treasureInc.engine.story.StoryMap;
+import org.bogomips.treasureInc.engine.story.StoryRules;
+import org.bogomips.treasureInc.engine.story.StoryStore;
 import org.bogomips.treasureInc.engine.tutorial.Tutorial;
 import org.bogomips.treasureInc.engine.user.UserService;
 import org.bogomips.treasureInc.engine.user.UserService.SpendResult;
@@ -30,7 +34,10 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
@@ -60,14 +67,34 @@ class ExpeditionService {
     private EventService events;
     /** When the expeditions are sent and their chests opened. */
     private Clock clock = Clock.systemUTC();
+    /**
+     * The maps of the story mode; null in the tests that leave it out: an expedition of the story then needs no
+     * case, and no map is kept.
+     */
+    private StoryRules story;
+    private StoryStore maps;
 
     @Inject
     ExpeditionService(Store store, UserService users, ItemService items, UserService.Lock lock, ExpeditionRules rules,
                       CharacterService characters, ExpeditionConfig config, QuestTracker quests,
-                      EventService events) {
+                      EventService events, StoryRules story, StoryStore maps) {
         this(store, users, items, lock, rules, characters, config.obstacles(), RandomGenerator.getDefault(), quests);
         this.events = events;
+        this.story = story;
+        this.maps = maps;
     }
+
+    /** The maps of the story mode this service keeps (the tests). */
+    ExpeditionService withStory(StoryRules story, StoryStore maps) {
+        this.story = story;
+        this.maps = maps;
+        return this;
+    }
+
+    /** Where the items of a chest come from, when it is not the case itself (see Expedition#origins). */
+    static final String ORIGIN_SCOUT = "scout";
+    static final String ORIGIN_CHARACTER = "character";
+    static final String ORIGIN_TREASURE_MAP = "treasure_map";
 
     /** The events whose expeditions this service sends (the tests). */
     ExpeditionService withEvents(EventService events) {
@@ -120,13 +147,82 @@ class ExpeditionService {
             }
             return store.list(publicKey).flatMap(underWay -> characters.countLocked(publicKey).flatMap(owned -> {
                 if (busyCharacters(underWay).size() >= owned) {
-                    return Uni.createFrom().item(new DigResult(SpendResult.Status.OK, NO_RARITY, user.money(), true));
+                    return Uni.createFrom().item(new DigResult(SpendResult.Status.OK, NO_RARITY, user.money(), true,
+                            null));
                 }
-                return store.dugRarity(publicKey, location, caseId).flatMap(known -> known != null
-                        ? Uni.createFrom().item(DigResult.of(SpendResult.Status.OK, known, user.money()))
-                        : digNewCase(publicKey, privateKey, location, caseId, cost));
+                return storyRefusal(publicKey, user.id(), location, caseId, underWay).flatMap(refusal -> {
+                    if (refusal != null) {
+                        return Uni.createFrom().item(new DigResult(SpendResult.Status.OK, NO_RARITY, user.money(),
+                                false, refusal));
+                    }
+                    return store.dugRarity(publicKey, location, caseId).flatMap(known -> known != null
+                            ? Uni.createFrom().item(DigResult.of(SpendResult.Status.OK, known, user.money()))
+                            : digNewCase(publicKey, privateKey, location, caseId, cost));
+                });
             }));
         }));
+    }
+
+    /**
+     * Why the case of the map of the location cannot be dug nor explored now: hidden by the fog, or explored by an
+     * expedition under way; null when it can (and always without the story mode).
+     */
+    private Uni<Refusal> storyRefusal(String publicKey, int userId, String location, int caseId,
+                                      List<Expedition> underWay) {
+        if (story == null) {
+            return Uni.createFrom().nullItem();
+        }
+        String region = story.regionOf(location);
+        StoryMap.Layout layout = story.layout(region);
+        return maps.get(publicKey, userId).map(atlas -> {
+            if (!story.isUnlocked(region, atlas)) {
+                return Refusal.LOCATION_CLOSED;
+            }
+            if (!layout.isValid(caseId)) {
+                return Refusal.CASE_HIDDEN;
+            }
+            StoryMap.State state = atlas.map(layout);
+            if (!state.isRevealed(caseId)) {
+                return Refusal.CASE_HIDDEN;
+            }
+            return exploring(underWay, region).contains(caseId) ? Refusal.CASE_BUSY : null;
+        });
+    }
+
+    /** The cases of the map of this region that an expedition under way explores. */
+    static Set<Integer> exploring(List<Expedition> underWay, String region) {
+        Set<Integer> cases = new TreeSet<>();
+        underWay.stream().filter(e -> region.equals(e.region()) && e.caseId() != null)
+                .forEach(e -> cases.add(e.caseId()));
+        return cases;
+    }
+
+    /**
+     * The map of the region of a location, for the player: its grid, what it discovered, the cases explored by an
+     * expedition under way, and the rarity of the cases of this location dug since. Null on bad credentials;
+     * {@link IllegalStateException} without the story mode.
+     */
+    Uni<MapView> map(String publicKey, String privateKey, String location) {
+        if (story == null) {
+            return Uni.createFrom().failure(new IllegalStateException("no story mode"));
+        }
+        return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> {
+            if (user == null) {
+                return Uni.createFrom().nullItem();
+            }
+            String region = story.regionOf(location);
+            StoryMap.Layout layout = story.layout(region);
+            return maps.get(publicKey, user.id()).flatMap(atlas -> store.list(publicKey)
+                    .flatMap(underWay -> store.dugRarities(publicKey, location)
+                            .map(dug -> new MapView(layout, atlas.map(layout), exploring(underWay, region), dug,
+                                    story.isUnlocked(region, atlas), story.unlockAfter(region),
+                                    story.unlockProgress(region, atlas), story.unlockCompleted()))));
+        }));
+    }
+
+    /** The share, in percent, of the base items a case gives after so many passes (see StoryRules#lootPercent). */
+    int lootPercent(int passes) {
+        return story == null ? 100 : story.lootPercent(passes);
     }
 
     private Uni<DigResult> digNewCase(String publicKey, String privateKey, String location, int caseId, int cost) {
@@ -150,8 +246,23 @@ class ExpeditionService {
      */
     Uni<StartResult> start(String publicKey, String privateKey, String location, int difficulty, Integer caseId,
                            int character) {
+        return start(publicKey, privateKey, location, difficulty, caseId, character, null);
+    }
+
+    /**
+     * Like above, with the story mode: the case is one of the map of the region of the location (see
+     * {@link StoryRules#regionOf}), revealed and not explored by an expedition under way; it cannot be left out.
+     * The base items of its chest are fewer for each expedition already done to its end there (see
+     * {@link StoryRules#baseItems}); those its dug rarity adds (the scout) are not. A treasure map of the inventory
+     * may go with it: used up now, it adds an item of its rarity to the chest of the last floor the character
+     * finishes.
+     *
+     * @param treasureMap id of an item of the user's inventory that is a treasure map, or null
+     */
+    Uni<StartResult> start(String publicKey, String privateKey, String location, int difficulty, Integer caseId,
+                           int character, Integer treasureMap) {
         return startWith(publicKey, privateKey, character,
-                () -> send(publicKey, privateKey, location, difficulty, caseId, character));
+                () -> send(publicKey, privateKey, location, difficulty, caseId, character, treasureMap));
     }
 
     /**
@@ -324,12 +435,19 @@ class ExpeditionService {
                         String now = clock.instant().toString();
                         List<List<ItemInfo>> chests = Tutorial.chests(now);
                         List<ItemInfo> loot = chests.stream().flatMap(List::stream).toList();
-                        Expedition expedition = timed(new Expedition(UUID.randomUUID().toString(), location, floors,
+                        Expedition sent = timed(new Expedition(UUID.randomUUID().toString(), location, floors,
                                 NO_RARITY, loot.size(), now, character, rules.xp(location, floors, NO_RARITY),
                                 run.floorsCompleted(), 0, run.monstersFought()), run).withLoot(loot);
+                        // the expedition of the tutorial explores the village: done, it reveals the cases around
+                        StoryMap.Layout layout = story == null ? null : story.layout(story.regionOf(location));
+                        Expedition expedition = layout == null ? sent
+                                : sent.withStory(layout.region(), layout.village(), 0, null);
+                        Uni<Void> forget = layout == null ? Uni.createFrom().voidItem()
+                                : store.clearDug(publicKey, location, layout.village());
                         ExpeditionRun told = run.withChests(chests.stream().map(ItemService::bestRarity).toList());
-                        return store.put(publicKey, expedition).replaceWith(new StartResult(SpendResult.Status.OK,
-                                expedition, user.money(), false, false, told, false));
+                        return store.put(publicKey, expedition).flatMap(v -> forget)
+                                .replaceWith(new StartResult(SpendResult.Status.OK, expedition, user.money(), false,
+                                        false, told, false));
                     });
                 }));
     }
@@ -353,7 +471,43 @@ class ExpeditionService {
     }
 
     private Uni<StartResult> send(String publicKey, String privateKey, String location, int difficulty,
-                                  Integer caseId, int character) {
+                                  Integer caseId, int character, Integer treasureMap) {
+        if (story == null) {
+            return sendTo(publicKey, privateKey, location, difficulty, caseId, character, null);
+        }
+        return users.openSession(publicKey, privateKey).flatMap(user -> {
+            if (user == null) {
+                return Uni.createFrom().item(StartResult.refused(SpendResult.Status.UNAUTHORIZED, 0, false, false));
+            }
+            if (caseId == null) {
+                return Uni.createFrom().item(StartResult.refused(user.money(), Refusal.CASE_REQUIRED));
+            }
+            return store.list(publicKey).flatMap(underWay -> storyRefusal(publicKey, user.id(), location, caseId,
+                    underWay).flatMap(refusal -> {
+                if (refusal != null) {
+                    return Uni.createFrom().item(StartResult.refused(user.money(), refusal));
+                }
+                Uni<ItemInfo> map = treasureMap == null ? Uni.createFrom().nullItem()
+                        : items.findLocked(publicKey, treasureMap);
+                return map.flatMap(found -> {
+                    if (treasureMap != null && !TreasureMaps.isMap(found)) {
+                        return Uni.createFrom().item(StartResult.refused(user.money(), Refusal.MAP_NOT_FOUND));
+                    }
+                    String region = story.regionOf(location);
+                    return maps.map(publicKey, user.id(), story.layout(region)).flatMap(state -> sendTo(publicKey,
+                            privateKey, location, difficulty, caseId, character,
+                            new StoryPlan(user.id(), region, state.passes(caseId), found)));
+                });
+            }));
+        });
+    }
+
+    /** What the story mode adds to an expedition: its case was done so many times, a treasure map may go with it. */
+    private record StoryPlan(int userId, String region, int passes, ItemInfo treasureMap) {
+    }
+
+    private Uni<StartResult> sendTo(String publicKey, String privateKey, String location, int difficulty,
+                                    Integer caseId, int character, StoryPlan plan) {
         Uni<Integer> dug = caseId == null ? Uni.createFrom().nullItem() : store.dugRarity(publicKey, location, caseId);
         return dug.flatMap(known -> {
             int rarity = known == null ? NO_RARITY : known;
@@ -361,21 +515,38 @@ class ExpeditionService {
                 if (spent.status() != SpendResult.Status.OK) {
                     return Uni.createFrom().item(StartResult.refused(spent.status(), spent.money(), false, false));
                 }
+                // the map is used up once the expedition is paid for
+                Uni<ItemInfo> used = plan == null || plan.treasureMap() == null ? Uni.createFrom().nullItem()
+                        : items.takeLocked(publicKey, plan.userId(), plan.treasureMap().id());
                 // the character fights as it is now: its equipment cannot change before it is back
-                return characters.fighterLocked(publicKey, character).flatMap(fighter -> {
+                return used.flatMap(map -> characters.fighterLocked(publicKey, character).flatMap(fighter -> {
                     ExpeditionRun run = ExpeditionRun.plan(fighter, rules.level(location), difficulty, obstacles,
                             random);
+                    int count = rules.itemCount(location, difficulty, rarity);
+                    int scout = 0;
+                    if (plan != null) {
+                        // the scout's items are those its rarity adds: a case done again does not make them fewer
+                        int plain = rules.itemCount(location, difficulty, NO_RARITY);
+                        scout = count - plain;
+                        count = story.baseItems(plain, plan.passes()) + scout;
+                    }
                     Expedition expedition = timed(new Expedition(UUID.randomUUID().toString(), location,
-                            difficulty, rarity, rules.itemCount(location, difficulty, rarity),
-                            clock.instant().toString(), character,
+                            difficulty, rarity, count, clock.instant().toString(), character,
                             ExpeditionRules.share(rules.xp(location, difficulty, rarity), run.floorsCompleted(),
                                     difficulty),
                             run.floorsCompleted(), run.bonusItems(), run.monstersFought()), run);
+                    if (plan != null) {
+                        expedition = expedition.withStory(plan.region(), caseId, scout,
+                                map == null ? null : map.rarity());
+                    }
+                    // the case may be dug again for the next expedition: the scout goes with this one
+                    Uni<Void> forget = caseId == null ? Uni.createFrom().voidItem()
+                            : store.clearDug(publicKey, location, caseId);
                     return drawChests(publicKey, expedition, run).flatMap(drawn -> store.put(publicKey, drawn.expedition())
-                            .flatMap(v -> store.clearDug(publicKey, location))
+                            .flatMap(v -> forget)
                             .replaceWith(new StartResult(SpendResult.Status.OK, drawn.expedition(), spent.money(),
                                     false, false, drawn.run(), false)));
-                });
+                }));
             });
         });
     }
@@ -400,29 +571,56 @@ class ExpeditionService {
         // a character that comes back with nothing has no chest for its luck charms to fill
         Uni<Integer> lucky = expedition.itemsFound() > 0 && completed > 0 ? luckyItems(publicKey, expedition)
                 : Uni.createFrom().item(0);
+        int scout = expedition.scoutItems() == null ? 0 : Math.max(0, expedition.scoutItems());
+        int base = Math.max(0, expedition.itemCount() - scout);
         return lucky.map(bonus -> {
             List<ItemInfo> all = new ArrayList<>();
+            List<String> origins = new ArrayList<>();
             List<String> chests = new ArrayList<>();
             for (int floor = 1; floor <= completed; floor++) {
-                int count = ExpeditionRules.share(expedition.itemCount(), floor, floors)
-                        - ExpeditionRules.share(expedition.itemCount(), floor - 1, floors)
-                        + run.floors().get(floor - 1).looted();
+                List<ItemInfo> chest = new ArrayList<>();
+                add(chest, origins, items.roll(floorShare(base, floor, floors), loot), null);
+                add(chest, origins, items.roll(floorShare(scout, floor, floors), loot), ORIGIN_SCOUT);
+                // what the skills and the luck charms of the character found
+                int found = run.floors().get(floor - 1).looted();
                 if (floor == completed) {
-                    count += bonus;
+                    found += bonus;
                     if (completed < run.floors().size()) {
-                        count += run.floors().get(completed).looted();
+                        found += run.floors().get(completed).looted();
                     }
                 }
-                List<ItemInfo> chest = new ArrayList<>(items.roll(count, loot));
+                add(chest, origins, items.roll(found, loot), ORIGIN_CHARACTER);
+                if (floor == completed && expedition.treasureMap() != null) {
+                    add(chest, origins, List.of(items.rollExactly(expedition.treasureMap())), ORIGIN_TREASURE_MAP);
+                }
                 if (floor == floors && expedition.minRarity() != null) {
                     // the item the event promises to whoever reaches the end
-                    chest.add(items.rollAtLeast(loot, expedition.minRarity()));
+                    add(chest, origins, List.of(items.rollAtLeast(loot, expedition.minRarity())), null);
+                }
+                if (floor == floors && story != null && expedition.storyCase()) {
+                    // an expedition of the story done to its end may bring back a treasure map
+                    String drop = story.treasureMapDrop(random);
+                    if (drop != null) {
+                        add(chest, origins, List.of(TreasureMaps.of(drop, clock.instant().toString())), null);
+                    }
                 }
                 all.addAll(chest);
                 chests.add(ItemService.bestRarity(chest));
             }
-            return new Drawn(expedition.withLoot(List.copyOf(all)), run.withChests(chests));
+            boolean bonuses = origins.stream().anyMatch(Objects::nonNull);
+            return new Drawn(expedition.withLoot(List.copyOf(all), bonuses ? origins : null), run.withChests(chests));
         });
+    }
+
+    /** The items of a full amount the chest of this floor holds: what this floor adds to the share. */
+    private static int floorShare(int full, int floor, int floors) {
+        return ExpeditionRules.share(full, floor, floors) - ExpeditionRules.share(full, floor - 1, floors);
+    }
+
+    /** Adds these items to the chest, and where each comes from (null: the case itself) to the origins. */
+    private static void add(List<ItemInfo> chest, List<String> origins, List<ItemInfo> found, String origin) {
+        chest.addAll(found);
+        found.forEach(item -> origins.add(origin));
     }
 
     private record Drawn(Expedition expedition, ExpeditionRun run) {
@@ -454,14 +652,39 @@ class ExpeditionService {
                 return chestItems(publicKey, privateKey, expedition)
                         .flatMap(generated -> experience(publicKey, expedition)
                                 .flatMap(xp -> reward(publicKey, expedition, user)
-                                        .flatMap(rewarded -> store.remove(publicKey, expeditionId)
-                                                .flatMap(v -> quests.addLocked(publicKey,
-                                                        questAmounts(expedition, generated)))
-                                                .replaceWith(new OpenResult(OpenResult.Status.OK, generated, xp,
-                                                        expedition, expedition.gemsFound(), expedition.moneyFound(),
-                                                        rewarded)))));
+                                        .flatMap(rewarded -> explored(publicKey, user.id(), expedition)
+                                                .flatMap(explored -> store.remove(publicKey, expeditionId)
+                                                        .flatMap(v -> quests.addLocked(publicKey,
+                                                                questAmounts(expedition, generated)))
+                                                        .replaceWith(new OpenResult(OpenResult.Status.OK, generated,
+                                                                xp, expedition, expedition.gemsFound(),
+                                                                expedition.moneyFound(), rewarded, explored))))));
             });
         }));
+    }
+
+    /**
+     * What the expedition did to the map of its case, once its chest is opened: done to its end (every floor, the
+     * character still standing), the case counts one more pass and reveals its neighbours. Null for an expedition
+     * outside the story mode.
+     */
+    private Uni<Explored> explored(String publicKey, int userId, Expedition expedition) {
+        StoryMap.Layout layout = story == null || !expedition.storyCase() ? null : story.layout(expedition.region());
+        if (layout == null || !layout.isValid(expedition.caseId())) {
+            return Uni.createFrom().nullItem();
+        }
+        int caseId = expedition.caseId();
+        return maps.map(publicKey, userId, layout).flatMap(state -> {
+            if (expedition.completed() < expedition.difficulty()) {
+                return Uni.createFrom().item(new Explored(layout.region(), caseId, false, List.of(),
+                        state.passes(caseId)));
+            }
+            StoryMap.Completion done = state.complete(layout, caseId);
+            return maps.save(publicKey, userId, layout.region(), done.state())
+                    .flatMap(v -> users.markDirty(publicKey))
+                    .replaceWith(new Explored(layout.region(), caseId, true, done.revealed(),
+                            done.state().passes(caseId)));
+        });
     }
 
     /** The items the user receives from the expedition's chest, with their ids. */
@@ -574,6 +797,13 @@ class ExpeditionService {
      * (null for an expedition sent before the quests): the quests count them when the chest is opened.
      * fastestAt is the earliest its chest can be opened, readyAt when it comes back by itself (ISO-8601, see
      * {@link ExpeditionTiming}); both null for an expedition sent before the durations, whose chest opens at once.
+     * <p>
+     * The story mode: region and caseId are the case of the map it explores (null outside the story, and for an
+     * expedition sent before the maps); scoutItems how many of itemCount the dug rarity of the case adds (the
+     * scout); treasureMap the rarity of the treasure map that went with it, or null. origins tells, for each item of
+     * loot in its order, where it comes from: null for the case itself, {@link #ORIGIN_SCOUT},
+     * {@link #ORIGIN_CHARACTER} (its skills and luck charms) or {@link #ORIGIN_TREASURE_MAP}; null when every item
+     * comes from the case.
      */
     record Expedition(
             @JsonProperty("id") String id,
@@ -594,7 +824,12 @@ class ExpeditionService {
             @JsonProperty("fastestAt") String fastestAt,
             @JsonProperty("readyAt") String readyAt,
             @JsonProperty("characters") List<Integer> characters,
-            @JsonProperty("minRarity") String minRarity) {
+            @JsonProperty("minRarity") String minRarity,
+            @JsonProperty("region") String region,
+            @JsonProperty("case") Integer caseId,
+            @JsonProperty("scoutItems") Integer scoutItems,
+            @JsonProperty("treasureMap") String treasureMap,
+            @JsonProperty("origins") List<String> origins) {
 
         /**
          * An expedition to a location of the story. level, gems and money are only set for an event: its level
@@ -627,11 +862,34 @@ class ExpeditionService {
                     monsters, level, gems, money, null, null, null, characters, minRarity);
         }
 
-        /** The same expedition, its chests holding these items. */
+        /** An expedition sent before the story mode. */
+        Expedition(String id, String location, int difficulty, int rarity, int itemCount, String createdAt,
+                   Integer character, Integer xp, Integer floorsCompleted, Integer bonusItems, Integer monsters,
+                   Integer level, Integer gems, Integer money, List<ItemInfo> loot, String fastestAt, String readyAt,
+                   List<Integer> characters, String minRarity) {
+            this(id, location, difficulty, rarity, itemCount, createdAt, character, xp, floorsCompleted, bonusItems,
+                    monsters, level, gems, money, loot, fastestAt, readyAt, characters, minRarity, null, null, null,
+                    null, null);
+        }
+
+        /** The same expedition, its chests holding these items, all from the case. */
         Expedition withLoot(List<ItemInfo> loot) {
+            return withLoot(loot, null);
+        }
+
+        /** The same expedition, its chests holding these items, coming from there (see origins). */
+        Expedition withLoot(List<ItemInfo> loot, List<String> origins) {
             return new Expedition(id, location, difficulty, rarity, itemCount, createdAt, character, xp,
                     floorsCompleted, bonusItems, monsters, level, gems, money, loot, fastestAt, readyAt, characters,
-                    minRarity);
+                    minRarity, region, caseId, scoutItems, treasureMap,
+                    origins == null ? null : java.util.Collections.unmodifiableList(new ArrayList<>(origins)));
+        }
+
+        /** The same expedition, exploring this case of the map of this region, with these bonuses. */
+        Expedition withStory(String region, int caseId, int scoutItems, String treasureMap) {
+            return new Expedition(id, location, difficulty, rarity, itemCount, createdAt, character, xp,
+                    floorsCompleted, bonusItems, monsters, level, gems, money, loot, fastestAt, readyAt, characters,
+                    minRarity, region, caseId, scoutItems, treasureMap, origins);
         }
 
         /** The same expedition, sent at createdAt and taking this time. */
@@ -641,7 +899,18 @@ class ExpeditionService {
             return new Expedition(id, location, difficulty, rarity, itemCount, createdAt, character, xp,
                     floorsCompleted, bonusItems, monsters, level, gems, money, loot,
                     sent.plusMillis(Math.max(0, timing.fastestMs() - toleranceMs)).toString(),
-                    sent.plusMillis(timing.nominalMs()).toString(), characters, minRarity);
+                    sent.plusMillis(timing.nominalMs()).toString(), characters, minRarity, region, caseId,
+                    scoutItems, treasureMap, origins);
+        }
+
+        /** Whether it explores a case of a map of the story. */
+        boolean storyCase() {
+            return region != null && caseId != null;
+        }
+
+        /** Where the item of the loot at this index comes from (see origins); null for the case itself. */
+        String origin(int index) {
+            return origins == null || index < 0 || index >= origins.size() ? null : origins.get(index);
         }
 
         /**
@@ -686,14 +955,29 @@ class ExpeditionService {
         }
     }
 
+    /** Why the story mode refuses to dig a case or to send an expedition there. */
+    enum Refusal {
+        /** An expedition of the story needs a case (400). */
+        CASE_REQUIRED,
+        /** The case is still under the fog (403). */
+        CASE_HIDDEN,
+        /** An expedition under way explores the case (409). */
+        CASE_BUSY,
+        /** The treasure map is not an item of the inventory, or not a treasure map (404). */
+        MAP_NOT_FOUND,
+        /** The region of the location is still locked: not enough cases completed in the one before (403). */
+        LOCATION_CLOSED
+    }
+
     /**
      * Money is the balance afterwards (unchanged unless OK or when the case was already dug).
      * noCharacter: nothing was dug because every character is on an expedition.
+     * refusal: nothing was dug because of the map of the story; null otherwise.
      */
-    record DigResult(SpendResult.Status status, int rarity, int money, boolean noCharacter) {
+    record DigResult(SpendResult.Status status, int rarity, int money, boolean noCharacter, Refusal refusal) {
 
         static DigResult of(SpendResult.Status status, int rarity, int money) {
-            return new DigResult(status, rarity, money, false);
+            return new DigResult(status, rarity, money, false, null);
         }
     }
 
@@ -702,13 +986,23 @@ class ExpeditionService {
      * characterBusy: nothing was sent because the character is already on an expedition.
      * unknownCharacter: nothing was sent because the user does not have this character.
      * run is what happens to the character on the way; null unless the expedition was sent.
+     * refusal: nothing was sent because of the map of the story or of the treasure map; null otherwise.
      */
     record StartResult(SpendResult.Status status, Expedition expedition, int money, boolean characterBusy,
-                       boolean unknownCharacter, ExpeditionRun run, boolean limitReached) {
+                       boolean unknownCharacter, ExpeditionRun run, boolean limitReached, Refusal refusal) {
+
+        StartResult(SpendResult.Status status, Expedition expedition, int money, boolean characterBusy,
+                    boolean unknownCharacter, ExpeditionRun run, boolean limitReached) {
+            this(status, expedition, money, characterBusy, unknownCharacter, run, limitReached, null);
+        }
 
         static StartResult refused(SpendResult.Status status, int money, boolean characterBusy,
                                    boolean unknownCharacter) {
             return new StartResult(status, null, money, characterBusy, unknownCharacter, null, false);
+        }
+
+        static StartResult refused(int money, Refusal refusal) {
+            return new StartResult(SpendResult.Status.OK, null, money, false, false, null, false, refusal);
         }
     }
 
@@ -724,14 +1018,46 @@ class ExpeditionService {
     }
 
     /**
+     * What an expedition of the story did to its case, once its chest is opened: done to its end (completed), it
+     * revealed these cases, hidden until then; passes is how many expeditions were done to their end there now.
+     */
+    record Explored(String region, int caseId, boolean completed, List<Integer> revealed, int passes) {
+
+        Map<String, Object> toMap() {
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("region", region);
+            m.put("case", caseId);
+            m.put("completed", completed);
+            m.put("revealed", revealed);
+            m.put("passes", passes);
+            return m;
+        }
+    }
+
+    /**
+     * The map of a region for a player (see {@link #map}): what it discovered, the cases an expedition under way
+     * explores, the dug rarity of the cases of the location, by case, and whether the region is unlocked: unlockAfter
+     * is the region before it (null: none), of which unlockProgress cases out of unlockCompleted are completed.
+     */
+    record MapView(StoryMap.Layout layout, StoryMap.State state, Set<Integer> exploring, Map<Integer, Integer> dug,
+                   boolean unlocked, String unlockAfter, int unlockProgress, int unlockCompleted) {
+    }
+
+    /**
      * xps is what each character of the expedition earned, in the order of its party: one character, or the party
      * of a raid; empty when nobody led it.
      * expedition is the expedition whose chest was opened, or that is not back yet (NOT_BACK); null otherwise.
+     * explored is what it did to the map of the story; null outside the story mode.
      */
     record OpenResult(Status status, List<ItemInfo> items, List<XpGain> xps, Expedition expedition, int gems,
-                      int money, UserInfo balance) {
+                      int money, UserInfo balance, Explored explored) {
 
         enum Status { OK, UNAUTHORIZED, NOT_FOUND, NOT_BACK }
+
+        OpenResult(Status status, List<ItemInfo> items, List<XpGain> xps, Expedition expedition, int gems,
+                   int money, UserInfo balance) {
+            this(status, items, xps, expedition, gems, money, balance, null);
+        }
 
         static OpenResult of(Status status) {
             return new OpenResult(status, List.of(), List.of(), null, 0, 0, null);
@@ -749,10 +1075,13 @@ class ExpeditionService {
         /** Null when the case was not dug. */
         Uni<Integer> dugRarity(String publicKey, String location, int caseId);
 
+        /** The rarity of every dug case of the location, by case. */
+        Uni<Map<Integer, Integer>> dugRarities(String publicKey, String location);
+
         Uni<Void> putDug(String publicKey, String location, int caseId, int rarity);
 
-        /** Forgets every dug case of the location. */
-        Uni<Void> clearDug(String publicKey, String location);
+        /** Forgets a dug case of the location: an expedition was sent there. */
+        Uni<Void> clearDug(String publicKey, String location, int caseId);
 
         /** Null when the user has no such expedition. */
         Uni<Expedition> get(String publicKey, String expeditionId);

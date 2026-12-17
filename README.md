@@ -51,9 +51,10 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `getItems` | `user`, `page` (dès 1), `limit` (≤ 100) | 200 `{items, page, limit, total}` · 404 |
 | `getPrivateItems` | idem + `private_key` | idem · 401 |
 | `sellItems` | `user`, `private_key`, `items: [{id}]` | 200 `{totalPrice, money}` · 401 · 404 |
-| `digCase` | `user`, `private_key`, `location`, `case_id`, `cost` (≥ 0) | 200 `{rarity, money}` · 401 · 402 `{money}` · 409 (plus aucun personnage disponible) |
-| `startExpedition` | `user`, `private_key`, `location`, `difficulty`, `character`, `case_id` (optionnel) | 200 `{expeditionId, character, money, itemCount, xp, run}` (voir « Obstacles et combats ») · 401 · 402 `{money}` · 404 (personnage non recruté) · 409 (personnage déjà en expédition) |
-| `generateItemsForUser` | `user`, `private_key`, `expedition_id` | 200 `{items, xp, floors, floorsCompleted}` (voir « Niveaux et expérience ») · 401 · 404 |
+| `digCase` | `user`, `private_key`, `location`, `case_id`, `cost` (ignoré) | 200 `{rarity, money, cost}` (l’éclaireur du mode histoire) · 401 · 402 `{money}` · 403 `{reason: "case_hidden"}` ou `{reason: "location_closed"}` (case sous le brouillard) · 409 (plus aucun personnage disponible, ou `{reason: "case_busy"}` : une expédition explore la case) |
+| `startExpedition` | `user`, `private_key`, `location`, `difficulty`, `character`, `case_id` (obligatoire : voir « Mode histoire »), `treasure_map` (id d’une carte au trésor de l’inventaire, optionnel) | 200 `{expeditionId, character, money, itemCount, xp, run, region, case, treasureMap}` (voir « Obstacles et combats ») · 400 (`{reason: "case_required"}` sans case) · 401 · 402 `{money}` · 403 `{reason: "case_hidden"}` · 404 (personnage non recruté, ou `{reason: "map_not_found"}`) · 409 (personnage déjà en expédition, ou `{reason: "case_busy"}`) |
+| `generateItemsForUser` | `user`, `private_key`, `expedition_id` | 200 `{items, xp, floors, floorsCompleted, map}` (voir « Niveaux et expérience » et « Mode histoire » ; un objet dû à un bonus porte `origin`) · 401 · 404 |
+| `getMap` | `user`, `private_key`, `location` | 200 `{region, columns, rows, village, unlocked, unlockAfter, unlockProgress, unlockCompleted, cases}` (voir « Mode histoire ») · 400 · 401 |
 | `getEvents` | `user`, `private_key`, `raids` (booléen, faux par défaut) | 200 `{events}` (évènements ouverts ; les raids seulement si `raids`, voir « Raids ») · 401 |
 | `startEventExpedition` | `user`, `private_key`, `event`, `character` | 200 comme `startExpedition`, plus `floors` · 400 (l'évènement est un raid) · 401 · 404 · 409 · 429 (déjà fait aujourd'hui) |
 | `startRaid` | `user`, `private_key`, `event`, `characters: [numéros]` | 200 `{expeditionId, characters, money, itemCount, xp, raid, readyAt, fastestAt, timing: {introMs, endMs}}` (voir « Raids ») · 400 (groupe incorrect ou pas un raid) · 401 · 404 · 409 (un personnage en expédition) · 429 |
@@ -86,6 +87,19 @@ Pendant une maintenance, toute requête du jeu reçoit **503** `{status: 503, me
 sans atteindre son handler (`retryAfter` : secondes jusqu'à la fin prévue, `null` sans fin prévue).
 
 Un paramètre manquant ou invalide renvoie 400.
+
+### Mode histoire
+Chaque lieu de l'histoire est sur la carte d'une **région** (`engine.story.regions`) : pour l'instant une région par lieu (`mordak`, la mine ; `gardakan` ; `ondrakar`), chacune avec son propre brouillard de guerre. Les régions se **déverrouillent** l’une après l’autre : une région avec `unlock-after` (`gardakan` après `mordak`, `ondrakar` après `gardakan`) reste verrouillée tant que le joueur n’a pas complété `engine.story.unlock-completed` cases (20) de la région d’avant. Sa carte se lit, mais `digCase` et `startExpedition` y répondent 403 `{reason: "location_closed"}` (« The location is not available yet ») ; `getMap` renvoie `unlocked`, `unlockAfter`, `unlockProgress` (cases complétées de la région d’avant) et `unlockCompleted`. Les évènements et raids ne sont pas concernés. La carte est une grille de 6 colonnes × 4 lignes ; une case vaut `ligne × colonnes + colonne` (0 en haut à gauche). Le **village** (colonne 2, ligne 1 : case 8) est la seule case dévoilée au départ ; les joueurs existants partent aussi du village.
+
+- **Brouillard de guerre** : une case n'est **terminée** que si son expédition va au bout (tous les étages, personnage debout). Elle dévoile alors ses 4 voisines haut, bas, gauche, droite (pas de diagonale). La carte se met à jour à l'ouverture du coffre (`generateItemsForUser` → `map: {region, case, completed, revealed, passes}`, `revealed` : les cases nouvellement dévoilées).
+- **Choix de case obligatoire** : `startExpedition` exige `case_id`, une case dévoilée (403 sinon) qu'aucune expédition en cours n'explore (409 `case_busy`, jusqu'à l'ouverture du coffre). Les cases en cours se déduisent des expéditions de Redis.
+- **Éclaireur** : c'est `digCase` (même prix, même rareté exacte qu'avant), refusé de même sur une case cachée ou en cours. Au plus un éclaireur par case et par expédition : la rareté est gardée jusqu'à l'envoi.
+- **Dégression** : une case se refait indéfiniment, mais ses objets **de base** baissent de `loot-step-percent` (20 %) par passage déjà réussi, jusqu'à `min-loot-percent` (20 %) : 100, 80, 60, 40 puis 20 % (arrondi, au moins 1). Elle ne remonte jamais. Les objets des bonus ne baissent pas : ceux que la rareté de l'éclaireur ajoute (`itemCount(rareté) − itemCount(0)`), ceux des compétences et porte-bonheur du personnage, et celui de la carte au trésor ; ils se cumulent.
+- **Cartes au trésor** (`TreasureMaps`) : peu commune, rare, épique, légendaire (`graphics` 325 à 328, après les sprites et les skins ; ni équipables, ni forgeables, jamais tirées au hasard). Une expédition de l'histoire allée au bout en rapporte une avec les chances `engine.story.treasure-map-chances` (60, 25, 8, 2 ‰ : environ 1 sur 10). Donnée à l'envoi (`treasure_map`), sur toute case dévoilée, même déjà faite, elle est consommée tout de suite (supprimée de Redis, et de la base si elle y est) et ajoute au coffre du dernier étage atteint un objet **de sa rareté**. Une seule par expédition ; perdue si le personnage tombe au premier étage.
+- **Origine des objets** : dans `generateItemsForUser`, un objet dû à un bonus porte `origin` : `scout` (éclaireur), `character` (compétences, porte-bonheur) ou `treasure_map` ; l'expédition garde ces origines (`origins`) depuis l'envoi.
+- **`getMap`** : `{region, columns, rows, village, cases: [{case, revealed, completed, passes, lootPercent, exploring, rarity}]}` ; une case cachée ne donne que `{case, revealed: false}`, `rarity` est celle de l'éclaireur sur ce lieu (null : pas d'éclaireur).
+- **Tutoriel** : l'expédition du tutoriel explore le village ; à son retour, les 4 cases autour se dévoilent.
+- **Persistance** : la carte de chaque région vit dans la session Redis (`treasure_inc.story.<publicKey>`), écrite dans la table `user_story_maps` (`state` jsonb `{revealed, passes}`, une ligne par joueur et région) par la synchronisation (`sync`), comme l'équipement. Migration : `update_024_story_maps.sql`.
 
 ### Cache « write-behind »
 L'état chaud des sessions de jeu (solde d'or et de gemmes, inventaire, équipement des personnages) vit dans **Redis** pour des temps de réponse très faibles.
@@ -167,7 +181,7 @@ Les objets trouvés en expédition sont générés à partir de catalogues de te
 ### Expéditions
 Les lieux et leur niveau se déclarent dans `engine.expeditions.locations` : ajouter un lieu revient à ajouter une ligne, plus l'asset correspondant dans le client.
 
-- **Creusage d'une case** : le premier clic paie le coût envoyé par le client et tire une rareté de 0 à 4. Tant qu'aucune expédition n'est envoyée vers ce lieu, recreuser la case renvoie la même rareté gratuitement.
+- **Creusage d'une case (l'éclaireur)** : le premier appel paie `engine.expeditions.dig-cost` (le coût envoyé par le client est ignoré) et tire une rareté de 0 à 4. Tant qu'aucune expédition n'est envoyée sur cette case, recreuser la case renvoie la même rareté gratuitement ; l'envoi n'oublie que la case envoyée.
 - **Envoi** : coût = `étages × 100 × niveau du lieu`. L'expédition est gardée dans Redis jusqu'à l'ouverture de son coffre.
 - **Coffre** : il ne s'ouvre qu'une fois. Son nombre d'objets est fixé à l'envoi :
 

@@ -42,8 +42,9 @@ engine:
     # how many draws the "several draws at once" request makes
     multi: 10
   expeditions:
-    # number of cases of a location's grid in the Unity client (SendExpeditionPanel.CreateGridLocation)
-    grid-size: 18
+    # number of cases of the map of a region of the story (columns x rows of engine.story.regions): a case id is
+    # in [0, grid-size)
+    grid-size: 24
     # highest number of floors (the slider of SendExpeditionPanel)
     max-difficulty: 10
     max-items: 15
@@ -86,6 +87,48 @@ engine:
       mordak: { level: 1, loot: [880, 110, 10, 0, 0] }
       gardakan: { level: 2, loot: [650, 200, 140, 9, 1] }
       ondrakar: { level: 3, loot: [450, 280, 220, 45, 5] }
+  story:
+    # the maps of the story mode (see StoryRules and the README, « Mode histoire »): a grid of cases under a fog of
+    # war. A case is numbered row * columns + column, from 0 at the top left; at first only the village is revealed,
+    # and a case done to its end (every floor, the character still standing) reveals its neighbours above, below,
+    # left and right. locations: the locations of engine.expeditions.locations whose map this is. Each location has a
+    # map of its own, with its own fog of war: a region per location (Mordak is the mine)
+    # unlock-after: the region before; this one stays locked (its map can be read, nothing can be scouted nor sent
+    # there: 403) until unlock-completed cases of the region before are completed
+    unlock-completed: 20
+    regions:
+      mordak:
+        columns: 6
+        rows: 4
+        village-column: 2
+        village-row: 1
+        locations: [mordak]
+      gardakan:
+        unlock-after: mordak
+        columns: 6
+        rows: 4
+        village-column: 2
+        village-row: 1
+        locations: [gardakan]
+      ondrakar:
+        unlock-after: gardakan
+        columns: 6
+        rows: 4
+        village-column: 2
+        village-row: 1
+        locations: [ondrakar]
+    # the region of a location no region lists
+    default-region: mordak
+    # a case done again gives loot-step-percent fewer base items for each expedition already done to its end there,
+    # never fewer than min-loot-percent of them (100 %, 80 %, 60 %, 40 %, then 20 %); it never comes back up. The
+    # items of the bonuses (scout, treasure map, skills and luck charms of the character) are not made fewer
+    loot-step-percent: 20
+    min-loot-percent: 20
+    # chances, in per mille, that an expedition of the story done to its end brings back a treasure map, of each
+    # rarity: uncommon, rare, epic, legendary (at most 1000 together; about one expedition in ten now)
+    treasure-map-chances: [60, 25, 8, 2]
+    # how long the maps read from the database stay in Redis; no expiry while a change waits for the sync
+    cache-ttl-seconds: 300
   quests:
     # how many quests of QuestCatalog are drawn for a player each day, and each week (from Monday)
     daily-count: 3
@@ -126,7 +169,7 @@ engine:
 quarkus:
   application:
     name: engine
-    version: 1.5.0
+    version: 1.6.0
   redis:
     # every Redis command takes a connection of this pool: with the defaults of Quarkus (6 connections, 24 commands
     # waiting), a burst of requests fails with ConnectionPoolTooBusyException and the API gets no reply
