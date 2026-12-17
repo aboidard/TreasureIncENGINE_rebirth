@@ -22,7 +22,8 @@ public class StoryRules {
     private final Map<String, StoryMap.Layout> layouts = new HashMap<>();
     private final Map<String, String> regionOfLocation = new HashMap<>();
     private final String defaultRegion;
-    private final java.util.Set<String> closedRegions = new java.util.HashSet<>();
+    private final Map<String, String> unlockAfter = new HashMap<>();
+    private final int unlockCompleted;
     private final int lootStepPercent;
     private final int minLootPercent;
     private final List<Integer> mapChances;
@@ -37,10 +38,17 @@ public class StoryRules {
                 throw new IllegalArgumentException("engine.story.regions." + key + ": the village is off the grid");
             }
             region.locations().forEach(location -> regionOfLocation.put(location.toLowerCase(Locale.ROOT), name));
-            if (!region.open()) {
-                closedRegions.add(name);
+            region.unlockAfter().ifPresent(before -> unlockAfter.put(name, before.toLowerCase(Locale.ROOT)));
+        });
+        unlockAfter.forEach((region, before) -> {
+            if (!layouts.containsKey(before)) {
+                throw new IllegalArgumentException("engine.story.regions." + region + ".unlock-after: no region " + before);
             }
         });
+        this.unlockCompleted = config.unlockCompleted();
+        if (unlockCompleted < 0) {
+            throw new IllegalArgumentException("engine.story.unlock-completed must be positive");
+        }
         this.defaultRegion = config.defaultRegion().toLowerCase(Locale.ROOT);
         if (!layouts.containsKey(defaultRegion)) {
             throw new IllegalArgumentException("engine.story.default-region: no region " + defaultRegion);
@@ -59,9 +67,28 @@ public class StoryRules {
         }
     }
 
-    /** Whether the map of the location is open to the players (false: a location of a future update). */
-    public boolean isOpen(String location) {
-        return !closedRegions.contains(regionOf(location));
+    /** The region whose cases unlock this one (lowercase key); null when it is open from the start. */
+    public String unlockAfter(String region) {
+        return region == null ? null : unlockAfter.get(region.toLowerCase(Locale.ROOT));
+    }
+
+    /** How many cases of the region before must be completed to unlock a region. */
+    public int unlockCompleted() {
+        return unlockCompleted;
+    }
+
+    /**
+     * Whether a region is unlocked for a player with these maps: open from the start, or unlock-completed cases of
+     * the region before completed.
+     */
+    public boolean isUnlocked(String region, StoryStore.Atlas atlas) {
+        return unlockProgress(region, atlas) >= unlockCompleted || unlockAfter(region) == null;
+    }
+
+    /** How many cases of the region before this one the player completed (0 when none comes before). */
+    public int unlockProgress(String region, StoryStore.Atlas atlas) {
+        String before = unlockAfter(region);
+        return before == null ? 0 : atlas.map(layouts.get(before)).completedCount();
     }
 
     /** The region whose map a location of the story is on (lowercase key). */

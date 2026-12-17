@@ -5,6 +5,7 @@ import io.smallrye.config.WithDefault;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * The maps of the story mode ("engine.story" in application.yml): the regions, their grid and their village, and
@@ -33,17 +34,24 @@ public interface StoryConfig {
      */
     List<Integer> treasureMapChances();
 
+    /**
+     * How many cases of the region before must be completed (done to their end at least once) for a region that has
+     * one (Region#unlockAfter) to unlock.
+     */
+    @WithDefault("20")
+    int unlockCompleted();
+
     /** How long the maps read from the database stay in Redis; no expiry while a change waits for the sync. */
     @WithDefault("300")
     long cacheTtlSeconds();
 
     interface Region {
         /**
-         * Open to the players: false for a location of a future update, whose map can be read but where nothing can be
-         * scouted nor sent (403 "location_closed").
+         * The region before this one: this one stays locked (its map can be read, but nothing can be scouted nor sent
+         * there: 403 "location_closed") until the player completed unlock-completed cases of it. Empty: open from the
+         * start.
          */
-        @WithDefault("true")
-        boolean open();
+        Optional<String> unlockAfter();
 
         /** Width of the grid, in cases. */
         int columns();

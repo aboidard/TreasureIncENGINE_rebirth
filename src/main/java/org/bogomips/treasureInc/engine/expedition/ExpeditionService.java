@@ -172,15 +172,16 @@ class ExpeditionService {
         if (story == null) {
             return Uni.createFrom().nullItem();
         }
-        if (!story.isOpen(location)) {
-            return Uni.createFrom().item(Refusal.LOCATION_CLOSED);
-        }
         String region = story.regionOf(location);
         StoryMap.Layout layout = story.layout(region);
-        if (!layout.isValid(caseId)) {
-            return Uni.createFrom().item(Refusal.CASE_HIDDEN);
-        }
-        return maps.map(publicKey, userId, layout).map(state -> {
+        return maps.get(publicKey, userId).map(atlas -> {
+            if (!story.isUnlocked(region, atlas)) {
+                return Refusal.LOCATION_CLOSED;
+            }
+            if (!layout.isValid(caseId)) {
+                return Refusal.CASE_HIDDEN;
+            }
+            StoryMap.State state = atlas.map(layout);
             if (!state.isRevealed(caseId)) {
                 return Refusal.CASE_HIDDEN;
             }
@@ -211,9 +212,11 @@ class ExpeditionService {
             }
             String region = story.regionOf(location);
             StoryMap.Layout layout = story.layout(region);
-            return maps.map(publicKey, user.id(), layout).flatMap(state -> store.list(publicKey)
+            return maps.get(publicKey, user.id()).flatMap(atlas -> store.list(publicKey)
                     .flatMap(underWay -> store.dugRarities(publicKey, location)
-                            .map(dug -> new MapView(layout, state, exploring(underWay, region), dug))));
+                            .map(dug -> new MapView(layout, atlas.map(layout), exploring(underWay, region), dug,
+                                    story.isUnlocked(region, atlas), story.unlockAfter(region),
+                                    story.unlockProgress(region, atlas), story.unlockCompleted()))));
         }));
     }
 
@@ -962,7 +965,7 @@ class ExpeditionService {
         CASE_BUSY,
         /** The treasure map is not an item of the inventory, or not a treasure map (404). */
         MAP_NOT_FOUND,
-        /** The location comes in a future update: its map is closed (403). */
+        /** The region of the location is still locked: not enough cases completed in the one before (403). */
         LOCATION_CLOSED
     }
 
@@ -1033,9 +1036,11 @@ class ExpeditionService {
 
     /**
      * The map of a region for a player (see {@link #map}): what it discovered, the cases an expedition under way
-     * explores, and the dug rarity of the cases of the location, by case.
+     * explores, the dug rarity of the cases of the location, by case, and whether the region is unlocked: unlockAfter
+     * is the region before it (null: none), of which unlockProgress cases out of unlockCompleted are completed.
      */
-    record MapView(StoryMap.Layout layout, StoryMap.State state, Set<Integer> exploring, Map<Integer, Integer> dug) {
+    record MapView(StoryMap.Layout layout, StoryMap.State state, Set<Integer> exploring, Map<Integer, Integer> dug,
+                   boolean unlocked, String unlockAfter, int unlockProgress, int unlockCompleted) {
     }
 
     /**

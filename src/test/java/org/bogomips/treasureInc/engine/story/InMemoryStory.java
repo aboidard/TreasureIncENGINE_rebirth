@@ -65,13 +65,13 @@ public class InMemoryStory {
     public static StoryConfig config(List<Integer> mapChances) {
         return new StoryConfig() {
             public Map<String, Region> regions() {
-                return Map.of("mordak", region("mordak", true), "gardakan", region("gardakan", true),
-                        "ondrakar", region("ondrakar", false));
+                return Map.of("mordak", region("mordak", null), "gardakan", region("gardakan", "mordak"),
+                        "ondrakar", region("ondrakar", "gardakan"));
             }
 
-            private Region region(String location, boolean open) {
+            private Region region(String location, String after) {
                 return new Region() {
-                    public boolean open() { return open; }
+                    public java.util.Optional<String> unlockAfter() { return java.util.Optional.ofNullable(after); }
                     public int columns() { return 6; }
                     public int rows() { return 4; }
                     public int villageColumn() { return 2; }
@@ -83,6 +83,7 @@ public class InMemoryStory {
             public String defaultRegion() { return "mordak"; }
             public int lootStepPercent() { return 20; }
             public int minLootPercent() { return 20; }
+            public int unlockCompleted() { return 20; }
             public List<Integer> treasureMapChances() { return mapChances; }
             public long cacheTtlSeconds() { return 300; }
         };
