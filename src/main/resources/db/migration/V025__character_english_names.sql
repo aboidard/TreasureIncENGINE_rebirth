@@ -5,7 +5,6 @@
 -- table when it starts). Afterwards, delete the Redis key treasure_inc.game_characters, or open the Characters tab of
 -- the administration, which reads the table again.
 
-BEGIN;
 
 UPDATE public.game_characters g
 SET name_en = v.name_en
@@ -32,5 +31,3 @@ FROM (VALUES
     (20, 'Malphas the Horned')
 ) AS v(num, name_en)
 WHERE g.num = v.num AND (g.name_en IS NULL OR g.name_en = '');
-
-COMMIT;

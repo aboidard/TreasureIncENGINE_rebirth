@@ -1,7 +1,6 @@
 -- Equipment of the characters (branch features/Claude/add_equipment).
 -- To run once on an existing database; create_db.sql of treasure-inc-conf already includes it.
 
-BEGIN;
 
 -- Stats of an equipable item, NULL for any other item.
 -- {"slot": 3, "for": 5, "luk": 2, "spe1": "breakable"} : see the README ("Équipements").
@@ -45,5 +44,3 @@ INSERT INTO public.characters (user_id, num)
 SELECT u.id, n.num
 FROM public.users u
 CROSS JOIN generate_series(1, 3) AS n(num);
-
-COMMIT;

@@ -1,7 +1,6 @@
 -- Gems (the premium currency) and the gift box.
 -- To run once on an existing database; create_db.sql of treasure-inc-conf already includes it.
 
-BEGIN;
 
 -- The gems of the user: every user starts with none. They pay the summons and are won with the daily bonus quest
 -- and the gifts.
@@ -29,5 +28,3 @@ ALTER TABLE public.gifts OWNER TO treasure_inc;
 
 -- the box of a user only reads the gifts not taken yet
 CREATE INDEX gifts_user_pending_idx ON public.gifts (user_id) WHERE claimedat IS NULL;
-
-COMMIT;

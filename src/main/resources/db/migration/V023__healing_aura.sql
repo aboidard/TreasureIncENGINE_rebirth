@@ -6,7 +6,6 @@
 -- engine (it mirrors game_characters into Redis when it starts). Back up first:
 --   pg_dump -U treasure_inc -d treasure_inc -t public.game_characters > backup_before_update_023.sql
 
-BEGIN;
 
 UPDATE public.game_characters
    SET duplicates = replace(duplicates::text, '"skill": "ambush_1"', '"skill": "healing_aura_1"')::jsonb,
@@ -17,5 +16,3 @@ UPDATE public.game_characters
    SET duplicates = replace(duplicates::text, '"skill": "second_wind_1"', '"skill": "healing_aura_1"')::jsonb,
        updatedat = now()
  WHERE num = 17 AND duplicates::text LIKE '%"skill": "second_wind_1"%';
-
-COMMIT;

@@ -8,7 +8,6 @@
 -- it only hashes the keys still in clear. create_db.sql of treasure-inc-conf already includes it.
 -- Nothing to do in Redis: the sessions hash the key on their own and the engine updates the older ones.
 
-BEGIN;
 
 -- gen_random_bytes: a trusted extension since PostgreSQL 13, the owner of the database may create it
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
@@ -25,5 +24,3 @@ WHERE u.id = s.id;
 -- from now on a key in clear cannot be written by mistake
 ALTER TABLE public.users DROP CONSTRAINT IF EXISTS users_private_key_hashed;
 ALTER TABLE public.users ADD CONSTRAINT users_private_key_hashed CHECK (private_key LIKE 'sha256$%');
-
-COMMIT;

@@ -11,7 +11,6 @@
 -- The result of the UPDATE is the count of items changed by rarity. To look without changing anything, replace the
 -- final COMMIT by ROLLBACK.
 
-BEGIN;
 
 CREATE TEMP TABLE item_description_counts (rarity text PRIMARY KEY, total integer NOT NULL) ON COMMIT DROP;
 INSERT INTO item_description_counts VALUES
@@ -42,5 +41,3 @@ SELECT rarity, count(*) AS left_without_key
  WHERE description IS NULL
     OR (description !~ '^[0-9]+$' AND description NOT LIKE 'item.desc.%' AND description NOT LIKE 'item.tutorial.%')
  GROUP BY rarity;
-
-COMMIT;

@@ -4,12 +4,9 @@
 -- To run once on an existing database, before the engine that reads them is deployed; create_db.sql of
 -- treasure-inc-conf already includes it.
 
-BEGIN;
 
 UPDATE public.game_characters
    SET skills = jsonb_build_object('ids', skills)
  WHERE jsonb_typeof(skills) = 'array';
 
 ALTER TABLE public.game_characters ALTER COLUMN skills SET DEFAULT '{"ids": []}'::jsonb;
-
-COMMIT;

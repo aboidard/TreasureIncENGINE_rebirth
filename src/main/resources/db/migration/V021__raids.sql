@@ -8,7 +8,6 @@
 -- events in Redis when it starts (and every engine.events.refresh): nothing to delete there.
 -- An older client never sees the raids: the engine lists them only to a client that asks for them.
 
-BEGIN;
 
 ALTER TABLE public.game_events
     ADD COLUMN kind character varying(20) DEFAULT 'expedition' NOT NULL CHECK (kind IN ('expedition', 'raid')),
@@ -25,5 +24,3 @@ VALUES ('raid-gardakan', 'Raid à Gardakan', 'Raid on Gardakan',
         'Deep in the mines of Gardakan, Fulbubulg the Terrible, a cave troll, guards his treasure. Send three seasoned adventurers (level 20 advised) to take it back!',
         NULL, 2, 'mine', 1, 0, 20000, 5, 0, true, -1, 'raid', 3, 'fulbubulg', 'rare', timezone('utc', now()))
 ON CONFLICT (code) DO NOTHING;
-
-COMMIT;

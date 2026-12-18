@@ -3,7 +3,6 @@
 -- them is deployed (without a portal, the recruitment answers 404); create_db.sql of treasure-inc-conf already
 -- includes it. The engine mirrors the portals in Redis when it starts: nothing to delete there.
 
-BEGIN;
 
 -- code is the id of the portal, which the client sends to summon ([a-z0-9_-]). image is the name of a sprite of the
 -- client (Resources/Portals/<image>) or the URL of a picture, shown instead of the animated rings (null: the rings).
@@ -59,5 +58,3 @@ VALUES ('masterpack1', 1, 6000),
        ('masterpack1', 18, 3000),
        ('masterpack1', 19, 900),
        ('masterpack1', 20, 100);
-
-COMMIT;

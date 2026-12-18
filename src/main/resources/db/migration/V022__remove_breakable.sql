@@ -6,7 +6,6 @@
 -- the items that still name "breakable" or "breakable_1"). A new database does not need it. Back up items first:
 --   pg_dump -U treasure_inc -d treasure_inc -t public.items > backup_before_update_022.sql
 
-BEGIN;
 
 UPDATE public.items
    SET stats = CASE
@@ -17,5 +16,3 @@ UPDATE public.items
                    ELSE stats - 'spe2'
                END
  WHERE stats ->> 'spe1' IN ('breakable', 'breakable_1') OR stats ->> 'spe2' IN ('breakable', 'breakable_1');
-
-COMMIT;

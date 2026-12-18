@@ -10,7 +10,6 @@
 --   psql -U treasure_inc -d treasure_inc -v ON_ERROR_STOP=1 -f update_020_item_description_index.sql
 -- To look without changing anything, replace the final COMMIT by ROLLBACK.
 
-BEGIN;
 
 WITH changed AS (
     UPDATE public.items
@@ -30,5 +29,3 @@ SELECT CASE WHEN description LIKE 'item.tutorial.%' THEN 'tutorial'
   FROM public.items
  WHERE description IS NULL OR description !~ '^[0-9]+$'
  GROUP BY 1 ORDER BY 1;
-
-COMMIT;

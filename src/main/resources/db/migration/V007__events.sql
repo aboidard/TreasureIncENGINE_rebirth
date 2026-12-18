@@ -1,7 +1,6 @@
 -- The events of the game: expeditions limited in time or special, besides the locations of the story. Changed from
 -- Maestro; the engine loads them in Redis when it starts. To run once on an existing database.
 
-BEGIN;
 
 -- code is the id of the event, used by the client and Maestro ([a-z0-9_-]). image is the name of a sprite of the
 -- client (Resources/Events/<image>) or the URL of a picture. level is its difficulty, from 1 (easy) to 3 (hard):
@@ -34,5 +33,3 @@ INSERT INTO public.game_events (code, name, description, image, level, floors, r
 VALUES ('lancement', 'Événement de lancement',
         'Pour fêter le lancement de Treasure Inc : une expédition par jour, 1000 gemmes à la clé !',
         'lancement', 1, 10, 1000, 1, now() AT TIME ZONE 'UTC');
-
-COMMIT;
