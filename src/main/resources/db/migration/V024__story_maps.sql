@@ -3,7 +3,6 @@
 -- includes it. The players who exist already get no row: every player starts the map from its village. Nothing to
 -- delete in Redis.
 
-BEGIN;
 
 -- One row per player and region it went to (region: a key of engine.story.regions, e.g. 'mine'). state is
 -- {"revealed": [8, 2, 14, 7, 9], "passes": {"8": 1}}: the revealed cases (row * columns + column, from 0 at the top
@@ -19,5 +18,3 @@ CREATE TABLE public.user_story_maps (
 );
 
 ALTER TABLE public.user_story_maps OWNER TO treasure_inc;
-
-COMMIT;

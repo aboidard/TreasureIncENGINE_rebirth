@@ -99,7 +99,7 @@ Chaque lieu de l'histoire est sur la carte d'une **région** (`engine.story.regi
 - **Origine des objets** : dans `generateItemsForUser`, un objet dû à un bonus porte `origin` : `scout` (éclaireur), `character` (compétences, porte-bonheur) ou `treasure_map` ; l'expédition garde ces origines (`origins`) depuis l'envoi.
 - **`getMap`** : `{region, columns, rows, village, cases: [{case, revealed, completed, passes, lootPercent, exploring, rarity}]}` ; une case cachée ne donne que `{case, revealed: false}`, `rarity` est celle de l'éclaireur sur ce lieu (null : pas d'éclaireur).
 - **Tutoriel** : l'expédition du tutoriel explore le village ; à son retour, les 4 cases autour se dévoilent.
-- **Persistance** : la carte de chaque région vit dans la session Redis (`treasure_inc.story.<publicKey>`), écrite dans la table `user_story_maps` (`state` jsonb `{revealed, passes}`, une ligne par joueur et région) par la synchronisation (`sync`), comme l'équipement. Migration : `update_024_story_maps.sql`.
+- **Persistance** : la carte de chaque région vit dans la session Redis (`treasure_inc.story.<publicKey>`), écrite dans la table `user_story_maps` (`state` jsonb `{revealed, passes}`, une ligne par joueur et région) par la synchronisation (`sync`), comme l'équipement. Migration : `V024__story_maps.sql`.
 
 ### Cache « write-behind »
 L'état chaud des sessions de jeu (solde d'or et de gemmes, inventaire, équipement des personnages) vit dans **Redis** pour des temps de réponse très faibles.
@@ -118,12 +118,12 @@ sa description (`item.desc.common.3` : le 4ᵉ texte de la rareté). Ce sont des
 le texte dans la langue de l'appareil (`L.ItemName`, `L.ItemDescription`). Les listes de `ItemCatalog` gardent le français
 du catalogue, dont `tools/i18n-names.js` du client tire les clés et le texte français de `strings.csv` : y ajouter à la fin
 seulement, l'indice d'une description est stocké. Un mot ajouté demande son anglais dans cet outil (`--check` échoue sinon).
-Colonnes `items.name`, `items.adjective`, `items.description` ; bases existantes : `update_015_item_text_keys.sql`.
+Colonnes `items.name`, `items.adjective`, `items.description` ; bases existantes : `V015__item_text_keys.sql`.
 
 En base, `items.description` ne garde que l'indice (`3`) : le moteur recompose `item.desc.<rareté en minuscules>.3` à la
 lecture. Une clé qui ne suit pas ce modèle (tutoriel, ou rareté différente de celle de l'objet) est gardée entière.
 Changer la rareté d'un objet à la main en base lui donne donc la description de même indice dans la nouvelle rareté
-(modulo la taille de sa liste). Bases existantes : `update_020_item_description_index.sql`, après le déploiement du moteur.
+(modulo la taille de sa liste). Bases existantes : `V020__item_description_index.sql`, après le déploiement du moteur.
 
 Un objet **modifié** dans Redis (forgé, voir « Forge ») est noté dans `modifiedIds` : après les insertions, la
 synchronisation réécrit sa ligne en base (nom, adjectif, description, sprite, prix, rareté, `stats` : `Repository.updateAll`). Un
@@ -166,7 +166,7 @@ moteur ne la stocke jamais en clair (`PrivateKeyHash`) :
   plus ancien (hash non salé) est encore acceptée et resalée à sa prochaine utilisation ; connaître ce hash ne suffit
   pas à se connecter (seul le hash de la clé donnée lui est comparé). Une session dure au plus 1 h d'inactivité.
 - **Transition** : le moteur accepte encore une clé en clair en base (compte antérieur au script) et la remplace par
-  son hash à la connexion suivante. `src/main/resources/db/update_010_private_key_hash.sql` hache toutes les clés
+  son hash à la connexion suivante. `src/main/resources/db/migration/V010__private_key_hash.sql` hache toutes les clés
   restantes (pgcrypto pour le sel), élargit la colonne et interdit ensuite toute valeur en clair (contrainte
   `users_private_key_hashed`). Ordre de déploiement : moteur (et Maestro) d'abord, puis le script ; un moteur plus
   ancien ne saurait plus authentifier personne après le script.
@@ -214,7 +214,7 @@ nouvel objet ou à un nouveau personnage, sans toucher aux règles de combat, qu
 chiffres du niveau que le personnage a (le plus haut, s'il en a plusieurs). Les évènements des combats envoyés au client
 portent l'identifiant de la **famille** (`riposte`), pas celui du niveau. Un identifiant sans niveau (`riposte`), lu en
 base ou envoyé par un ancien client, vaut le niveau 1 ; un identifiant inconnu est ignoré (c'est ainsi que `breakable`,
-retirée, ne gêne plus : `update_022_remove_breakable.sql` l'enlève des objets).
+retirée, ne gêne plus : `V022__remove_breakable.sql` l'enlève des objets).
 
 | Compétence | Effet |
 |---|---|
@@ -419,7 +419,7 @@ envoyé qu'une fois, dans la réponse de `startExpedition`.
 Un évènement de type `raid` (champ `kind` de `game_events`, `expedition` par défaut) n'a pas d'étages : un **groupe** de
 `partySize` personnages différents (3 pour l'instant, 6 au plus) affronte ensemble un **boss** (`boss`), en un seul
 combat (`RaidCombat`), décidé par le moteur à l'envoi comme une expédition. Les personnages du groupe sont tous occupés
-jusqu'à l'ouverture du coffre. Le premier raid est « Raid à Gardakan » (`update_021_raids.sql`).
+jusqu'à l'ouverture du coffre. Le premier raid est « Raid à Gardakan » (`V021__raids.sql`).
 
 - **Le boss** (`Boss`) : Fulbubulg le terrible (`fulbubulg`), troll des cavernes. Sa vie, son attaque et sa défense sont
   en pourcentage d'un monstre moyen du premier étage du niveau du raid (13 600 %, 480 %, 500 %) ; sa vie est donnée pour
@@ -468,7 +468,7 @@ tirages d'un coup, au prix de 1 ou 10 tirages.
 
 Chaque personnage du portail a **sa propre chance** d'être tiré (en pour cent, trois décimales au plus, gardée en base en
 millièmes de pour cent) ; les chances d'un portail font 100 %. `masterpack1` (« Masterpack vol. 1 », créé par
-`update_011_portals.sql`) garde les chances d'avant : celle d'un rang partagée à parts égales entre ses personnages.
+`V011__portals.sql`) garde les chances d'avant : celle d'un rang partagée à parts égales entre ses personnages.
 L'admin propose la même répartition pour un nouveau portail (`rankRates` de `listPortals`) :
 
 | Rang | SSS | SS | S | A | B | C | D |
@@ -486,10 +486,12 @@ L'admin propose la même répartition pour un nouveau portail (`rankRates` de `l
 
 Ajouter un personnage : une ligne dans `CharacterCatalog` (les numéros ne changent jamais) et son portrait dans le client.
 
-Le schéma se met à jour avec `src/main/resources/db/update_001_equipment.sql`, `update_002_recruitment.sql`, `update_003_xp.sql`, `update_004_armor_sprites.sql` (redonne un sprite d'armure aux
-armures générées avec un sprite de casque ou de bottes) puis `update_005_gems_gifts.sql` (colonne `users.gems` et table `gifts`) et `update_006_settings.sql` (table `app_settings` : maintenance, version minimale du client).
-`update_010_private_key_hash.sql` hache les clés privées (voir « Clés des joueurs »).
-`update_011_portals.sql` crée les tables des portails avec `masterpack1` : à passer **avant** de déployer le moteur qui
+Les migrations sont jouées par **Flyway** : un Job Kubernetes (hook ArgoCD `PreSync`, image publique `redgate/flyway`, scripts clonés du dépôt au tag de la release) passe `flyway migrate` avant le déploiement du moteur ; si une migration échoue, le sync s'arrête et rien n'est déployé. Règles : un script `VNNN__nom.sql` par changement, jamais modifié une fois joué, sans `BEGIN`/`COMMIT`, rétrocompatible avec la version précédente du moteur (ajouter avant de supprimer). Une base existante doit être baselinée une fois (`flyway baseline -baselineVersion=025`), ainsi qu'une base neuve créée avec `create_db.sql`. `check_migrations.sql` dit quelles migrations une base a déjà.
+
+Le schéma se met à jour avec `src/main/resources/db/migration/V001__equipment.sql`, `V002__recruitment.sql`, `V003__xp.sql`, `V004__armor_sprites.sql` (redonne un sprite d'armure aux
+armures générées avec un sprite de casque ou de bottes) puis `V005__gems_gifts.sql` (colonne `users.gems` et table `gifts`) et `V006__settings.sql` (table `app_settings` : maintenance, version minimale du client).
+`V010__private_key_hash.sql` hache les clés privées (voir « Clés des joueurs »).
+`V011__portals.sql` crée les tables des portails avec `masterpack1` : à passer **avant** de déployer le moteur qui
 les lit (sans portail, `recruit` répond 404).
 
 ### Tutoriel
@@ -503,7 +505,7 @@ Un nouveau joueur suit le tutoriel de Marius dans le client. Le moteur garde l'*
 | | accueil | expédition | coffre | équiper | vendre | invoquer | au revoir | terminé |
 
 - L'étape **n'avance que** (mise à jour conditionnelle) : `setTutorialStep` vers une étape dépassée ne change rien.
-- Un joueur **sans ligne** a fini le tutoriel : les comptes antérieurs à `update_014_tutorial.sql` n'en ont pas, un
+- Un joueur **sans ligne** a fini le tutoriel : les comptes antérieurs à `V014__tutorial.sql` n'en ont pas, un
   compte créé ensuite reçoit sa ligne (étape 0) avec lui, dans la même transaction.
 - `startTutorialExpedition` passe l'étape à 2 puis envoie gratuitement **Kentucky Johanes** (personnage 1, que tout
   nouveau joueur possède) sur **2 étages** du premier lieu de niveau 1 : une barricade au premier, le monstre le plus
@@ -635,7 +637,7 @@ chaque cadeau) et le nombre de joueurs qui l'ont reçu (`sent`) ; une requête i
 Les réglages du jeu sont changés depuis Maestro (onglet « Maintenance » de l'admin) par les requêtes d'administration
 `getSettings`, `setMaintenance` et `setMinClientVersion` (envoyées par Maestro seul, sur le canal Redis des requêtes).
 
-- **Stockage** : la table `app_settings` (une seule ligne, `update_006_settings.sql`) les garde ; le moteur les recopie
+- **Stockage** : la table `app_settings` (une seule ligne, `V006__settings.sql`) les garde ; le moteur les recopie
   dans la clé Redis `treasure_inc.settings` (JSON, sans expiration), que **l'API lit directement** : elle connaît donc la
   maintenance même quand le moteur est arrêté. Si Redis les a perdus, le moteur les relit en base et les y remet.
 - **Instances** : chaque instance du moteur garde les réglages en mémoire, relus dans Redis toutes les

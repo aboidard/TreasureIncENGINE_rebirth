@@ -1,7 +1,6 @@
 -- The settings of the game, changed from Maestro: the maintenance and the oldest version of the Unity client allowed
 -- to play. To run once on an existing database; create_db.sql of treasure-inc-conf already includes it.
 
-BEGIN;
 
 -- One row only (id = 1). While maintenance is true, the requests of the game are refused from maintenancestart (at
 -- once when null) until maintenanceend (until it is switched off when null); maintenancereason is what the players
@@ -20,5 +19,3 @@ CREATE TABLE public.app_settings (
 ALTER TABLE public.app_settings OWNER TO treasure_inc;
 
 INSERT INTO public.app_settings (id) VALUES (1);
-
-COMMIT;

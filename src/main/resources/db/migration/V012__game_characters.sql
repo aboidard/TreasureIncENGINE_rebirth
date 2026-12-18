@@ -5,7 +5,6 @@
 -- find (all of them the first time), as CharacterCatalog has them. Nothing to delete in Redis.
 -- Not to be mixed up with the table characters, the characters of each user.
 
-BEGIN;
 
 -- num is the number of the character, known by the client (which has its portrait) and stored in characters.num and
 -- game_portal_characters.num: never renumber a character. sprite is the name of its picture in TreasureIncWeb
@@ -28,5 +27,3 @@ CREATE TABLE public.game_characters (
 );
 
 ALTER TABLE public.game_characters OWNER TO treasure_inc;
-
-COMMIT;

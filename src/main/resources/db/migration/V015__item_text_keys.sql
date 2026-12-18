@@ -6,7 +6,6 @@
 -- French texts; those that match nothing keep their text and are counted in the notice at the end.
 
 
-BEGIN;
 
 ALTER TABLE public.items ADD COLUMN IF NOT EXISTS adjective character varying;
 
@@ -262,5 +261,3 @@ BEGIN
     RAISE NOTICE 'items whose name is not recognized: %, whose description is not recognized: %',
         unknown_names, unknown_descriptions;
 END $$;
-
-COMMIT;

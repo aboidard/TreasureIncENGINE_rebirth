@@ -1,4 +1,4 @@
--- Lecture seule : indique quelles migrations (update_001 a update_025) sont deja en base.
+-- Lecture seule : indique quelles migrations (V001 a V025) sont deja en base.
 -- Les migrations qui ne font que modifier des donnees n'ont pas de trace dans le schema : leur resultat est une
 -- heuristique (« il ne reste plus de ligne a corriger »), signalee dans la colonne note. Sur une base neuve elles
 -- repondent « applique » alors que rien n'a ete joue. 018 et 020 se lisent ensemble.

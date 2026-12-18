@@ -8,7 +8,8 @@ Non exposé : il reçoit les requêtes de l'API (et de Maestro) sur le canal Red
 - `src/main/java/org/bogomips/treasureInc/engine/` : un paquet par domaine (user, item, character, expedition,
   combat, quest, gift, events, settings), `messaging` (transport, dispatcher, handlers), `sync` (Redis → PostgreSQL).
 - `src/main/resources/application.yml` : configuration (profils `%dev`, `%test`).
-- `src/main/resources/db/update_NNN_*.sql` : migrations des bases existantes (schéma neuf : `treasure-inc-conf/bd`).
+- `src/main/resources/db/migration/VNNN__nom.sql` : migrations Flyway des bases existantes, jouées par un Job ArgoCD PreSync
+  (image publique `redgate/flyway`, scripts clonés au tag de la release ; manifestes dans `TreasureIncK8S`). Schéma neuf : `treasure-inc-conf/bd`, puis `flyway baseline`.
 - `README.md` : référence détaillée (types de requête, règles de jeu). Lire la section utile, pas tout le fichier.
 
 ## Commandes
@@ -24,6 +25,6 @@ Les dev services sont désactivés : `RequestDispatcherTest` (@QuarkusTest) a be
 - Ajouter une requête = ajouter un handler (bean CDI) ; ne pas toucher au transport ni au dispatcher.
 - Toute écriture d'un joueur passe par sa session Redis et son verrou ; la synchronisation vit dans `sync`.
 - Clés privées : jamais en clair en base (`sha256$<sel>$<hash>`), jamais dans les journaux.
-- Changement de schéma : nouveau `update_NNN_*.sql` ET mise à jour de `treasure-inc-conf/bd/create_db.sql`.
+- Changement de schéma : nouveau `VNNN__nom.sql` (sans `BEGIN`/`COMMIT`, Flyway ouvre la transaction ; jamais modifier un script déjà joué ; rétrocompatible avec le moteur précédent) ET mise à jour de `treasure-inc-conf/bd/create_db.sql`.
 - Numéros d'objets (`graphics`, emplacements, raretés) partagés avec le client Unity : ne jamais réordonner.
 - Version : voir `AGENTS.md` à la racine (version commune avec l'API).

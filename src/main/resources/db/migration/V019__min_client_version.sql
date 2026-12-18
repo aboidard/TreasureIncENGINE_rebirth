@@ -5,8 +5,5 @@
 -- of treasure-inc-conf already includes it. The engine reads the settings from Redis first: delete the key
 -- treasure_inc.settings afterwards (or set the version from Maestro).
 
-BEGIN;
 
 UPDATE public.app_settings SET minclientversion = '0.27', updatedat = timezone('utc', now()) WHERE id = 1;
-
-COMMIT;

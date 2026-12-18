@@ -4,7 +4,6 @@
 -- treasure-inc-conf already includes it. Nothing to delete in
 -- Redis: the copies there have no English text until the next change.
 
-BEGIN;
 
 ALTER TABLE public.game_characters ADD COLUMN IF NOT EXISTS name_en character varying(100);
 
@@ -15,5 +14,3 @@ ALTER TABLE public.game_events
 ALTER TABLE public.game_portals ADD COLUMN IF NOT EXISTS name_en character varying(100);
 
 ALTER TABLE public.gifts ADD COLUMN IF NOT EXISTS title_en character varying(120);
-
-COMMIT;

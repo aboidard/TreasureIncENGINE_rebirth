@@ -3,7 +3,6 @@
 -- includes it. The players who exist already get no row: a player without a row has finished the tutorial, so only
 -- the players created afterwards see it. Nothing to delete in Redis.
 
-BEGIN;
 
 -- step: 0 welcome, 1 expedition, 2 chest (set by the engine when the expedition of the tutorial is sent), 3 equip,
 -- 4 sell, 5 summon, 6 farewell (set by the engine when the summon of the tutorial is made), 7 done. It only goes
@@ -15,5 +14,3 @@ CREATE TABLE public.user_tutorials (
 );
 
 ALTER TABLE public.user_tutorials OWNER TO treasure_inc;
-
-COMMIT;
