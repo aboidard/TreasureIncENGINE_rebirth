@@ -1,6 +1,7 @@
 package org.bogomips.treasureInc.engine.expedition;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.quarkus.redis.datasource.ReactiveRedisDataSource;
 import io.quarkus.redis.datasource.hash.ReactiveHashCommands;
@@ -18,12 +19,15 @@ import java.util.TreeMap;
  * Per user: "treasure_inc.expeditions.&lt;publicKey&gt;" holds the expeditions by id (JSON), and
  * "treasure_inc.digs.&lt;publicKey&gt;.&lt;location&gt;" the rarity of the dug cases by case id (a case is
  * forgotten once an expedition is sent there).
- * Both expire, as a player who leaves the game never opens the chests of the expeditions under way.
+ * "treasure_inc.expedition_runs.&lt;publicKey&gt;" holds what the client shows of each of these expeditions, by id
+ * (JSON): apart, as it is large and only read when the player logs in.
+ * All expire, as a player who leaves the game never opens the chests of the expeditions under way.
  */
 @ApplicationScoped
 class RedisExpeditionStore implements ExpeditionService.Store, CharacterService.Activity {
 
     static final String EXPEDITIONS_PREFIX = "treasure_inc.expeditions.";
+    static final String RUNS_PREFIX = "treasure_inc.expedition_runs.";
     static final String DIGS_PREFIX = "treasure_inc.digs.";
 
     private final ReactiveHashCommands<String, String, String> hash;
@@ -94,7 +98,33 @@ class RedisExpeditionStore implements ExpeditionService.Store, CharacterService.
 
     @Override
     public Uni<Void> remove(String publicKey, String expeditionId) {
-        return hash.hdel(expeditionsKey(publicKey), expeditionId).replaceWithVoid();
+        return hash.hdel(expeditionsKey(publicKey), expeditionId)
+                .flatMap(v -> hash.hdel(RUNS_PREFIX + publicKey, expeditionId))
+                .replaceWithVoid();
+    }
+
+    @Override
+    public Uni<Void> putRun(String publicKey, String expeditionId, Map<String, Object> shown) {
+        String key = RUNS_PREFIX + publicKey;
+        return write(shown)
+                .flatMap(json -> hash.hset(key, expeditionId, json))
+                .flatMap(v -> keys.expire(key, config.ttl()))
+                .replaceWithVoid();
+    }
+
+    @Override
+    public Uni<Map<String, Map<String, Object>>> runs(String publicKey) {
+        return hash.hgetall(RUNS_PREFIX + publicKey).map(all -> {
+            Map<String, Map<String, Object>> runs = new TreeMap<>();
+            all.forEach((id, json) -> {
+                try {
+                    runs.put(id, mapper.readValue(json, new TypeReference<Map<String, Object>>() { }));
+                } catch (JsonProcessingException e) {
+                    throw new IllegalStateException("Corrupted expedition run " + id, e);
+                }
+            });
+            return runs;
+        });
     }
 
     private static String expeditionsKey(String publicKey) {
@@ -113,9 +143,9 @@ class RedisExpeditionStore implements ExpeditionService.Store, CharacterService.
         }
     }
 
-    private Uni<String> write(Expedition expedition) {
+    private Uni<String> write(Object value) {
         try {
-            return Uni.createFrom().item(mapper.writeValueAsString(expedition));
+            return Uni.createFrom().item(mapper.writeValueAsString(value));
         } catch (JsonProcessingException e) {
             return Uni.createFrom().failure(e);
         }

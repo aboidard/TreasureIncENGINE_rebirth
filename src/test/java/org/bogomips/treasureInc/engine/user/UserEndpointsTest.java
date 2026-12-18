@@ -81,7 +81,9 @@ class UserEndpointsTest {
         }
     };
 
-    private final UserEndpoints endpoints = new UserEndpoints(new UserService(repo, cache, noLock, 10000));
+    private final UserEndpoints endpoints = new UserEndpoints(new UserService(repo, cache, noLock, 10000),
+            publicKey -> this.underWay.get());
+    private Supplier<Uni<List<Map<String, Object>>>> underWay = () -> Uni.createFrom().item(List.of());
 
     private JsonNode login(String pub, String priv) throws Exception {
         JsonNode params = mapper.readTree("{\"user\":\"" + pub + "\",\"private_key\":\"" + priv + "\"}");
@@ -115,6 +117,22 @@ class UserEndpointsTest {
         JsonNode second = login(PUB, PRIV);
         assertEquals(200, second.get("status").asInt());
         assertEquals(1, dbLogins.get());
+    }
+
+    @Test
+    void loginTellsTheExpeditionsUnderWay() throws Exception {
+        assertEquals(0, login(PUB, PRIV).at("/payload/user/expeditions").size());
+        underWay = () -> Uni.createFrom().item(List.of(Map.of("expeditionId", "e1")));
+        assertEquals("e1", login(PUB, PRIV).at("/payload/user/expeditions/0/expeditionId").asText());
+        assertTrue(login(PUB, "bad").at("/payload/user").isMissingNode());
+    }
+
+    @Test
+    void expeditionsThatCannotBeReadDoNotKeepThePlayerOut() throws Exception {
+        underWay = () -> Uni.createFrom().failure(new IllegalStateException("corrupted"));
+        JsonNode n = login(PUB, PRIV);
+        assertEquals(200, n.get("status").asInt());
+        assertTrue(n.at("/payload/user/expeditions").isArray());
     }
 
     @Test

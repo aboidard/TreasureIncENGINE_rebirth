@@ -47,7 +47,7 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | Type | Paramètres | Réponse (`payload`) |
 |---|---|---|
 | `createUser` | — | 201 `{user}` (clé privée renvoyée une seule fois ; `user.money` et `user.gems`) |
-| `login` | `user`, `private_key` | 200 `{user}` · 401 |
+| `login` | `user`, `private_key` | 200 `{user}`, avec `user.expeditions` : les expéditions en cours (voir plus bas) · 401 |
 | `getItems` | `user`, `page` (dès 1), `limit` (≤ 100) | 200 `{items, page, limit, total}` · 404 |
 | `getPrivateItems` | idem + `private_key` | idem · 401 |
 | `sellItems` | `user`, `private_key`, `items: [{id}]` | 200 `{totalPrice, money}` · 401 · 404 |
@@ -331,6 +331,12 @@ mêmes champs que ceux d'un personnage. `gained` est ce qui a réellement été 
 
 Le chemin d'un personnage dans une expédition est **entièrement décidé par le moteur à l'envoi** (`ExpeditionRun`) :
 `startExpedition` le renvoie dans `run`, et le client le rejoue sans rien calculer.
+
+**Reprise après un redémarrage du client.** À l'envoi, ce que le client montre d'une expédition (`run` ou `raid`,
+`timing`, `floorsMs` : durée de chaque étage sans toucher l'écran, en ms) est gardé à part, dans
+`treasure_inc.expedition_runs.<publicKey>`, jusqu'à l'ouverture du coffre. `login` le renvoie dans `user.expeditions`,
+une entrée par coffre non ouvert, avec les mêmes champs que la réponse à l'envoi (sans `money`). Le client reprend à
+l'étage qu'il avait atteint. Une expédition envoyée par un moteur plus ancien n'y figure pas.
 
 **Obstacles.** Chaque étage a `engine.expeditions.obstacles.spots` (2) emplacements. Chacun a `barricade-chance` (15 %)
 de chance de porter une barricade et `monster-chance` (15 %) de porter un monstre. Le coffre de fin d'étage a

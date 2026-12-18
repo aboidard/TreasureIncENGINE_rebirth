@@ -8,6 +8,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 
@@ -284,6 +286,12 @@ public class UserService {
 
         /** Writes the balances held in Redis. */
         Uni<Void> updateBalance(int userId, int money, int gems);
+    }
+
+    /** The expeditions a player left under way; implemented by the expedition domain. */
+    public interface UnderWay {
+        /** What the client needs to show each of them again where it is. */
+        Uni<List<Map<String, Object>>> underWay(String publicKey);
     }
 
     public interface Cache {
