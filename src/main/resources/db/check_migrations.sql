@@ -1,4 +1,4 @@
--- Lecture seule : indique quelles migrations (V001 a V025) sont deja en base.
+-- Lecture seule : indique quelles migrations (V001 a V026) sont deja en base.
 -- Les migrations qui ne font que modifier des donnees n'ont pas de trace dans le schema : leur resultat est une
 -- heuristique (« il ne reste plus de ligne a corriger »), signalee dans la colonne note. Sur une base neuve elles
 -- repondent « applique » alors que rien n'a ete joue. 018 et 020 se lisent ensemble.
@@ -31,5 +31,6 @@ SELECT m, ok AS deja_applique, note FROM (VALUES
  ('022', NOT EXISTS(SELECT 1 FROM public.items WHERE stats ->> 'spe1' IN ('breakable','breakable_1') OR stats ->> 'spe2' IN ('breakable','breakable_1')), 'heuristique : plus aucun objet avec breakable'),
  ('023', NOT EXISTS(SELECT 1 FROM public.game_characters WHERE (num = 16 AND duplicates::text LIKE '%"skill": "ambush_1"%') OR (num = 17 AND duplicates::text LIKE '%"skill": "second_wind_1"%')), 'heuristique : plus d''ambush (16) ni de second_wind (17)'),
  ('024', to_regclass('public.user_story_maps') IS NOT NULL, ''),
- ('025', NOT EXISTS(SELECT 1 FROM public.game_characters WHERE num BETWEEN 1 AND 20 AND (name_en IS NULL OR name_en = '')), 'heuristique : les 20 personnages ont un nom anglais')
+ ('025', NOT EXISTS(SELECT 1 FROM public.game_characters WHERE num BETWEEN 1 AND 20 AND (name_en IS NULL OR name_en = '')), 'heuristique : les 20 personnages ont un nom anglais'),
+ ('026', NOT EXISTS(SELECT 1 FROM public.game_events WHERE code = 'lancement' AND name_en IS NULL) AND NOT EXISTS(SELECT 1 FROM public.game_portals WHERE code IN ('masterpack1', 'portail_lancement') AND name_en IS NULL), 'heuristique : les libelles anglais du lancement sont remplis')
 ) AS t(m, ok, note) ORDER BY m;
