@@ -26,6 +26,43 @@ engine:
       rare: 150000
       epic: 500000
       legendary: 2000000
+  shop:
+    # the shop (see the README, « Boutique »). The prices of a shelf are in its currency: money (the gold) or gems; a
+    # rarity without a price is not sold
+    # mystery chests: an equipment of the rarity of the chest, unknown until it is bought, as many as wanted; twice
+    # what the forge asks (engine.forge.costs)
+    mystery:
+      currency: money
+      prices:
+        common: 40000
+        uncommon: 100000
+        rare: 300000
+        epic: 1000000
+    # the equipments drawn for each player every day (midnight in engine.quests.zone), each sold once, at the price of
+    # the forge. weights: the chances of each rarity in per mille, from common to legendary (adding up to 1000): half
+    # of the usual chances of the common and uncommon ones (650, 200, 140, 9, 1) go to the rare and epic ones.
+    # guaranteed: at least one of them is of this rarity or better
+    daily:
+      currency: money
+      count: 6
+      weights: [325, 100, 475, 100, 0]
+      guaranteed: rare
+      prices:
+        common: 20000
+        uncommon: 50000
+        rare: 150000
+        epic: 500000
+    # the treasure maps: each rarity can be bought max-per-day times a day; the legendary one is not sold: a
+    # legendary item must stay exceptional
+    maps:
+      currency: money
+      max-per-day: 1
+      prices:
+        uncommon: 100000
+        rare: 300000
+        epic: 1000000
+    # how long the shop of a player read from the database stays in Redis; no expiry while a change waits for the sync
+    cache-ttl-seconds: 300
   characters:
     # how many characters a user starts with: the characters 1 to count of CharacterCatalog.
     # The others are recruited (see recruitment below)
@@ -169,7 +206,7 @@ engine:
 quarkus:
   application:
     name: engine
-    version: 1.6.0
+    version: 1.6.1
   redis:
     # every Redis command takes a connection of this pool: with the defaults of Quarkus (6 connections, 24 commands
     # waiting), a burst of requests fails with ConnectionPoolTooBusyException and the API gets no reply

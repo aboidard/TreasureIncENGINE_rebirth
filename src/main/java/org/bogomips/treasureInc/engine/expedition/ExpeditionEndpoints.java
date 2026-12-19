@@ -319,36 +319,9 @@ class ExpeditionEndpoints {
             if (raid.result().expedition() == null) {
                 return startReply(raid.result());
             }
-            ExpeditionService.Expedition expedition = raid.result().expedition();
-            Map<String, Object> fight = new LinkedHashMap<>();
-            fight.put("boss", raid.boss().toMap());
-            List<Map<String, Object>> heroes = new ArrayList<>();
-            for (int i = 0; i < party.size(); i++) {
-                Map<String, Object> hero = new LinkedHashMap<>();
-                hero.put("character", party.get(i));
-                hero.putAll(raid.fight().party().get(i).toMap());
-                heroes.add(hero);
-            }
-            fight.put("party", heroes);
-            Map<String, Object> played = raid.fight().toMap();
-            played.remove("party");
-            fight.putAll(played);
-            // the best rarity of the chest, null when it is empty: all the client knows of it before it is opened
-            fight.put("chest", raid.chest());
-
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("expeditionId", expedition.id());
-            payload.put("characters", expedition.party());
+            Map<String, Object> payload = raid.result().expedition().toMap();
             payload.put("money", raid.result().money());
-            payload.put("itemCount", expedition.loot() == null ? 0 : expedition.loot().size());
-            payload.put("xp", expedition.xp());
-            payload.put("raid", fight);
-            payload.put("floors", expedition.difficulty());
-            payload.put("readyAt", expedition.readyAt());
-            payload.put("fastestAt", expedition.fastestAt());
-            payload.put("location", expedition.location());
-            payload.put("timing", Map.of("introMs", ExpeditionTiming.RAID_INTRO_MS,
-                    "endMs", raid.fight().win() ? ExpeditionTiming.RAID_END_MS : rules.timing().deathMs()));
+            payload.putAll(raid.shown(rules.timing()));
             return Protocol.reply(200, "OK", payload);
         });
     }
@@ -393,23 +366,9 @@ class ExpeditionEndpoints {
             if (result.refusal() != null) {
                 return refused(result.refusal(), result.money());
             }
-            Map<String, Object> payload = new LinkedHashMap<>();
-            payload.put("expeditionId", result.expedition().id());
-            payload.put("character", result.expedition().character());
+            Map<String, Object> payload = result.expedition().toMap();
             payload.put("money", result.money());
-            payload.put("itemCount", result.expedition().itemCount());
-            payload.put("xp", result.expedition().xp());
-            payload.put("run", result.run().toMap());
-            payload.put("floors", result.expedition().difficulty());
-            payload.put("readyAt", result.expedition().readyAt());
-            payload.put("fastestAt", result.expedition().fastestAt());
-            payload.put("location", result.expedition().location());
-            // the story mode: the case explored, and the treasure map that went with it (null: none)
-            payload.put("region", result.expedition().region());
-            payload.put("case", result.expedition().caseId());
-            payload.put("treasureMap", result.expedition().treasureMap());
-            ExpeditionConfig.Timing timing = rules.timing();
-            payload.put("timing", Map.of("walkMs", timing.walkMs(), "maxBoost", timing.maxBoost()));
+            payload.putAll(ExpeditionService.shown(result.run(), rules.timing()));
             return Protocol.reply(200, "OK", payload);
         }
     }

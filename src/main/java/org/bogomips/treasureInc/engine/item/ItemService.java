@@ -158,6 +158,29 @@ public class ItemService {
         return catalog.generate(0, ItemCatalog.Rarity.fromValue(rarity));
     }
 
+    /** An equipment drawn now, of exactly this rarity, without an id: a mystery chest of the shop. */
+    public ItemInfo rollEquipment(String rarity) {
+        return catalog.generateEquipment(0, ItemCatalog.Rarity.fromValue(rarity));
+    }
+
+    /**
+     * Equipments drawn now from these chances (per mille, from common to legendary), without an id: the offers of the
+     * day of the shop. At least one is of {@code minRarity} or better: when none is, one of them is drawn again.
+     */
+    public List<ItemInfo> rollEquipments(int count, List<Integer> rarityWeights, String minRarity) {
+        RandomGenerator random = RandomGenerator.getDefault();
+        ItemCatalog.Rarity min = ItemCatalog.Rarity.fromValue(minRarity);
+        List<ItemCatalog.Rarity> rarities = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            rarities.add(ItemCatalog.Rarity.fromRoll(random.nextInt(1000) + 1, rarityWeights));
+        }
+        if (count > 0 && rarities.stream().noneMatch(r -> r.compareTo(min) >= 0)) {
+            rarities.set(random.nextInt(count),
+                    ItemCatalog.rarityAtLeast(rarityWeights, min, random.nextInt(1000) + 1));
+        }
+        return rarities.stream().map(rarity -> catalog.generateEquipment(0, rarity)).toList();
+    }
+
     /**
      * The item of the user's inventory with this id, an equipped one left out; null when there is none.
      * Call it inside the user's {@link UserService.Lock}, before {@link #takeLocked}.

@@ -47,7 +47,7 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | Type | Paramètres | Réponse (`payload`) |
 |---|---|---|
 | `createUser` | — | 201 `{user}` (clé privée renvoyée une seule fois ; `user.money` et `user.gems`) |
-| `login` | `user`, `private_key` | 200 `{user}` · 401 |
+| `login` | `user`, `private_key` | 200 `{user}`, avec `user.expeditions` : les expéditions en cours (voir plus bas) · 401 |
 | `getItems` | `user`, `page` (dès 1), `limit` (≤ 100) | 200 `{items, page, limit, total}` · 404 |
 | `getPrivateItems` | idem + `private_key` | idem · 401 |
 | `sellItems` | `user`, `private_key`, `items: [{id}]` | 200 `{totalPrice, money}` · 401 · 404 |
@@ -63,6 +63,8 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `unequipItem` | `user`, `private_key`, `character`, `slot` | 200 `{characters}` · 401 · 404 · 409 |
 | `getForgeCosts` | — | 200 `{costs: {common, uncommon, rare, epic, legendary}}` (en or, voir « Forge ») |
 | `forgeItem` | `user`, `private_key`, `item` (id) | 200 `{item, money, cost}` · 401 · 402 `{money, cost}` · 404 (objet absent ou d'un autre joueur) · 409 (objet déjà équipable) |
+| `getShop` | `user`, `private_key` | 200 `{day, resetIn, money, gems, mystery, daily, maps}` (voir « Boutique ») · 401 |
+| `buyShopItem` | `user`, `private_key`, `shelf` (`mystery` ou `map`, avec `rarity` ; `daily`, avec `slot` et `day`) | 200 `{price, currency, item, money, gems, shop}` · 401 · 402 `{price, currency, balance}` · 404 (pas en vente) · 409 (les objets de ce jour ne sont plus là) · 410 (épuisé pour aujourd'hui) |
 | `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money`) |
 | `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut) | 200 `{draws, currency, gems ou money, characters}` · 401 · 402 `{currency, gems ou money}` (solde insuffisant) · 404 (portail inconnu ou désactivé) |
 | `getQuests` | `user`, `private_key` | 200 `{claimable, daily, weekly}` (voir « Quêtes ») · 401 |
@@ -330,6 +332,12 @@ mêmes champs que ceux d'un personnage. `gained` est ce qui a réellement été 
 Le chemin d'un personnage dans une expédition est **entièrement décidé par le moteur à l'envoi** (`ExpeditionRun`) :
 `startExpedition` le renvoie dans `run`, et le client le rejoue sans rien calculer.
 
+**Reprise après un redémarrage du client.** À l'envoi, ce que le client montre d'une expédition (`run` ou `raid`,
+`timing`, `floorsMs` : durée de chaque étage sans toucher l'écran, en ms) est gardé à part, dans
+`treasure_inc.expedition_runs.<publicKey>`, jusqu'à l'ouverture du coffre. `login` le renvoie dans `user.expeditions`,
+une entrée par coffre non ouvert, avec les mêmes champs que la réponse à l'envoi (sans `money`). Le client reprend à
+l'étage qu'il avait atteint. Une expédition envoyée par un moteur plus ancien n'y figure pas.
+
 **Obstacles.** Chaque étage a `engine.expeditions.obstacles.spots` (2) emplacements. Chacun a `barricade-chance` (15 %)
 de chance de porter une barricade et `monster-chance` (15 %) de porter un monstre. Le coffre de fin d'étage a
 `guardian-chance` (20 %) de chance d'être gardé par un **gardien** : un monstre plus fort (vie × 1,5, attaque × 1,2)
@@ -582,6 +590,14 @@ Les **gemmes** sont la monnaie premium du jeu, à côté de l'or (`money`). Un j
   synchronisation les écrit dans `users.gems` (`Repository.updateBalance`).
 - `login` et `createUser` les renvoient dans `user.gems`.
 
+### Boutique
+Trois étagères (`engine.shop`), chacune avec ses prix par rareté et sa monnaie (`currency` : `money`, l'or, ou `gems`) ; une rareté sans prix n'est pas en vente.
+
+- **Coffres mystère** (`mystery`) : un équipement de la rareté du coffre, inconnu avant l'achat, en quantité illimitée, au double du prix de la forge : 40 000, 100 000, 300 000 et 1 000 000 d'or, de commun à épique.
+- **Équipements du jour** (`daily`) : 6 équipements tirés pour chaque joueur à sa première visite du jour, vendus une fois chacun au prix de la forge. Chances (`weights`, en ‰) : 325, 100, 475, 100, 0, soit la moitié des chances habituelles des communs et peu communs reportée sur les rares et épiques ; au moins un est rare ou mieux (`guaranteed`). Le prix est fixé au tirage. Ils changent à minuit (`engine.quests.zone`), les invendus sont perdus. L'achat donne le jour affiché (`day`) : après minuit il est refusé (409) plutôt que de payer un autre objet.
+- **Cartes au trésor** (`maps`) : 100 000, 300 000 et 1 000 000 d'or, de peu commune à épique (la légendaire n'est pas vendue : un butin légendaire doit rester exceptionnel), `max-per-day` (1) de chaque rareté par jour. La réponse donne `left` (encore achetables aujourd'hui) et `owned` (possédées).
+- **Persistance** : `treasure_inc.shop.<publicKey>` dans Redis, écrit dans la table `user_shops` (`state` jsonb, une ligne par joueur) par la synchronisation. Migration : `V027__user_shops.sql`.
+
 ### Boîte à cadeaux
 
 Les cadeaux sont envoyés aux joueurs par les administrateurs (**Maestro**, `POST /admin/gifts`, qui relaie la requête
@@ -668,6 +684,7 @@ src/main/java/.../engine
 ├── combat      combats : le personnage en combat, les monstres, le déroulement d'un combat
 ├── expedition  expéditions : creusage, envoi, obstacles, coffres, règles, noms générés
 ├── quest       quêtes quotidiennes et hebdomadaires, super-bonus : catalogue, tableaux des joueurs, récompenses, handlers
+├── shop        boutique : coffres mystère, équipements du jour, cartes au trésor, persistance, handlers
 ├── gift        boîte à cadeaux : envoi (Maestro), récupération, persistance, handlers
 └── sync        synchronisation cache → base de données : planifiée, ou forcée par Maestro
 ```

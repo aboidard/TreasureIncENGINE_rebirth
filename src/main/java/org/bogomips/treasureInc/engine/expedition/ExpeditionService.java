@@ -32,6 +32,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -48,7 +49,7 @@ import java.util.random.RandomGenerator;
  * {@link ExpeditionRun}.
  */
 @ApplicationScoped
-class ExpeditionService {
+class ExpeditionService implements UserService.UnderWay {
 
     private static final int RARITY_ROLLS = 1000;
     /** Rarity of an expedition sent without a dug case. */
@@ -293,7 +294,7 @@ class ExpeditionService {
                                     run.floorsCompleted(), floors),
                             run.floorsCompleted(), run.bonusItems(), run.monstersFought(), event.level(),
                             event.rewardGems(), event.rewardMoney(), null, event.rewardMinRarity()), run);
-                    return drawChests(publicKey, expedition, run).flatMap(drawn -> store.put(publicKey, drawn.expedition())
+                    return drawChests(publicKey, expedition, run).flatMap(drawn -> keep(publicKey, drawn.expedition(), drawn.run())
                             .flatMap(v -> events.countRun(publicKey, event.code()))
                             .replaceWith(new StartResult(SpendResult.Status.OK, drawn.expedition(), user.money(),
                                     false, false, drawn.run(), false)));
@@ -374,10 +375,14 @@ class ExpeditionService {
                     ExpeditionConfig.Timing timing = rules.timing();
                     Expedition timed = expedition.withTiming(ExpeditionTiming.ofRaid(fight, timing),
                             timing.toleranceMs());
-                    return drawRaidChest(publicKey, timed).flatMap(drawn -> store.put(publicKey, drawn)
-                            .flatMap(v -> events.countRun(publicKey, event.code()))
-                            .replaceWith(new RaidStart(new StartResult(SpendResult.Status.OK, drawn, user.money(),
-                                    false, false, null, false), boss, fight, ItemService.bestRarity(drawn.loot()))));
+                    return drawRaidChest(publicKey, timed).flatMap(drawn -> {
+                        RaidStart raid = new RaidStart(new StartResult(SpendResult.Status.OK, drawn, user.money(),
+                                false, false, null, false), boss, fight, ItemService.bestRarity(drawn.loot()));
+                        return store.put(publicKey, drawn)
+                                .flatMap(v -> store.putRun(publicKey, drawn.id(), raid.shown(timing)))
+                                .flatMap(v -> events.countRun(publicKey, event.code()))
+                                .replaceWith(raid);
+                    });
                 });
             });
         });
@@ -445,7 +450,7 @@ class ExpeditionService {
                         Uni<Void> forget = layout == null ? Uni.createFrom().voidItem()
                                 : store.clearDug(publicKey, location, layout.village());
                         ExpeditionRun told = run.withChests(chests.stream().map(ItemService::bestRarity).toList());
-                        return store.put(publicKey, expedition).flatMap(v -> forget)
+                        return keep(publicKey, expedition, told).flatMap(v -> forget)
                                 .replaceWith(new StartResult(SpendResult.Status.OK, expedition, user.money(), false,
                                         false, told, false));
                     });
@@ -542,13 +547,50 @@ class ExpeditionService {
                     // the case may be dug again for the next expedition: the scout goes with this one
                     Uni<Void> forget = caseId == null ? Uni.createFrom().voidItem()
                             : store.clearDug(publicKey, location, caseId);
-                    return drawChests(publicKey, expedition, run).flatMap(drawn -> store.put(publicKey, drawn.expedition())
+                    return drawChests(publicKey, expedition, run).flatMap(drawn -> keep(publicKey, drawn.expedition(), drawn.run())
                             .flatMap(v -> forget)
                             .replaceWith(new StartResult(SpendResult.Status.OK, drawn.expedition(), spent.money(),
                                     false, false, drawn.run(), false)));
                 }));
             });
         });
+    }
+
+    /** Stores an expedition that leaves, with what happens on its way: the client shows it again after a restart. */
+    private Uni<Void> keep(String publicKey, Expedition expedition, ExpeditionRun run) {
+        return store.put(publicKey, expedition)
+                .flatMap(v -> store.putRun(publicKey, expedition.id(), shown(run, rules.timing())));
+    }
+
+    /** What the client plays of an expedition besides {@link Expedition#toMap}: its run, and how its character walks. */
+    static Map<String, Object> shown(ExpeditionRun run, ExpeditionConfig.Timing timing) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("run", run.toMap());
+        m.put("timing", Map.of("walkMs", timing.walkMs(), "maxBoost", timing.maxBoost()));
+        m.put("floorsMs", ExpeditionTiming.floors(run, timing));
+        return m;
+    }
+
+    /**
+     * The expeditions whose chest is not opened yet, as the reply to their departure told them (without the money).
+     * An expedition sent by an engine that did not keep what happens on the way is left out: the client only waits
+     * for its chest. Read without the lock, after the credentials were checked by the caller.
+     */
+    @Override
+    public Uni<List<Map<String, Object>>> underWay(String publicKey) {
+        return store.list(publicKey).flatMap(left -> left.isEmpty() ? Uni.createFrom().item(List.of())
+                : store.runs(publicKey).map(runs -> {
+                    List<Map<String, Object>> all = new ArrayList<>();
+                    for (Expedition expedition : left) {
+                        Map<String, Object> shown = runs.get(expedition.id());
+                        if (shown != null) {
+                            Map<String, Object> m = expedition.toMap();
+                            m.putAll(shown);
+                            all.add(m);
+                        }
+                    }
+                    return all;
+                }));
     }
 
     /** The expedition, coming back when what happens on the way is over in the client. */
@@ -903,6 +945,29 @@ class ExpeditionService {
                     scoutItems, treasureMap, origins);
         }
 
+        /**
+         * What the client is told of it when it leaves, and again when the player logs in: nothing of its chest but
+         * the number of its items. The level is that of an event, null for a location of the story.
+         */
+        Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("expeditionId", id);
+            m.put("character", character);
+            m.put("characters", party());
+            m.put("itemCount", raid() ? (loot == null ? 0 : loot.size()) : itemCount);
+            m.put("xp", xp);
+            m.put("floors", difficulty);
+            m.put("readyAt", readyAt);
+            m.put("fastestAt", fastestAt);
+            m.put("location", location);
+            m.put("level", level);
+            // the story mode: the case explored, and the treasure map that went with it (null: none)
+            m.put("region", region);
+            m.put("case", caseId);
+            m.put("treasureMap", treasureMap);
+            return m;
+        }
+
         /** Whether it explores a case of a map of the story. */
         boolean storyCase() {
             return region != null && caseId != null;
@@ -1015,6 +1080,33 @@ class ExpeditionService {
         static RaidStart refused(StartResult result) {
             return new RaidStart(result, null, null, null);
         }
+
+        /** What the client plays of the raid besides {@link Expedition#toMap}: its fight, and how long it is shown. */
+        Map<String, Object> shown(ExpeditionConfig.Timing timing) {
+            List<Integer> party = result.expedition().party();
+            Map<String, Object> raid = new LinkedHashMap<>();
+            raid.put("boss", boss.toMap());
+            List<Map<String, Object>> heroes = new ArrayList<>();
+            for (int i = 0; i < party.size(); i++) {
+                Map<String, Object> hero = new LinkedHashMap<>();
+                hero.put("character", party.get(i));
+                hero.putAll(fight.party().get(i).toMap());
+                heroes.add(hero);
+            }
+            raid.put("party", heroes);
+            Map<String, Object> played = fight.toMap();
+            played.remove("party");
+            raid.putAll(played);
+            // the best rarity of the chest, null when it is empty: all the client knows of it before it is opened
+            raid.put("chest", chest);
+
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("raid", raid);
+            m.put("timing", Map.of("introMs", ExpeditionTiming.RAID_INTRO_MS,
+                    "endMs", fight.win() ? ExpeditionTiming.RAID_END_MS : timing.deathMs()));
+            m.put("floorsMs", List.of(ExpeditionTiming.ofRaid(fight, timing).nominalMs()));
+            return m;
+        }
     }
 
     /**
@@ -1091,6 +1183,13 @@ class ExpeditionService {
 
         Uni<Void> put(String publicKey, Expedition expedition);
 
+        /** Forgets the expedition and what the client shows of it. */
         Uni<Void> remove(String publicKey, String expeditionId);
+
+        /** Keeps what the client shows of an expedition (see {@link #shown} and {@link RaidStart#shown}). */
+        Uni<Void> putRun(String publicKey, String expeditionId, Map<String, Object> shown);
+
+        /** What the client shows of the expeditions of the user, by id; none for those of an older engine. */
+        Uni<Map<String, Map<String, Object>>> runs(String publicKey);
     }
 }
