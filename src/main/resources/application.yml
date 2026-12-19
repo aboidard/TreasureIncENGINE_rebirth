@@ -52,7 +52,8 @@ engine:
         uncommon: 50000
         rare: 150000
         epic: 500000
-    # the treasure maps: each rarity can be bought max-per-day times a day
+    # the treasure maps: each rarity can be bought max-per-day times a day; the legendary one is not sold: a
+    # legendary item must stay exceptional
     maps:
       currency: money
       max-per-day: 1
@@ -60,7 +61,6 @@ engine:
         uncommon: 100000
         rare: 300000
         epic: 1000000
-        legendary: 4000000
     # how long the shop of a player read from the database stays in Redis; no expiry while a change waits for the sync
     cache-ttl-seconds: 300
   characters:

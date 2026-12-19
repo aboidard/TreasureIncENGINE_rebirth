@@ -595,7 +595,7 @@ Trois étagères (`engine.shop`), chacune avec ses prix par rareté et sa monnai
 
 - **Coffres mystère** (`mystery`) : un équipement de la rareté du coffre, inconnu avant l'achat, en quantité illimitée, au double du prix de la forge : 40 000, 100 000, 300 000 et 1 000 000 d'or, de commun à épique.
 - **Équipements du jour** (`daily`) : 6 équipements tirés pour chaque joueur à sa première visite du jour, vendus une fois chacun au prix de la forge. Chances (`weights`, en ‰) : 325, 100, 475, 100, 0, soit la moitié des chances habituelles des communs et peu communs reportée sur les rares et épiques ; au moins un est rare ou mieux (`guaranteed`). Le prix est fixé au tirage. Ils changent à minuit (`engine.quests.zone`), les invendus sont perdus. L'achat donne le jour affiché (`day`) : après minuit il est refusé (409) plutôt que de payer un autre objet.
-- **Cartes au trésor** (`maps`) : 100 000, 300 000, 1 000 000 et 4 000 000 d'or, de peu commune à légendaire, `max-per-day` (1) de chaque rareté par jour. La réponse donne `left` (encore achetables aujourd'hui) et `owned` (possédées).
+- **Cartes au trésor** (`maps`) : 100 000, 300 000 et 1 000 000 d'or, de peu commune à épique (la légendaire n'est pas vendue : un butin légendaire doit rester exceptionnel), `max-per-day` (1) de chaque rareté par jour. La réponse donne `left` (encore achetables aujourd'hui) et `owned` (possédées).
 - **Persistance** : `treasure_inc.shop.<publicKey>` dans Redis, écrit dans la table `user_shops` (`state` jsonb, une ligne par joueur) par la synchronisation. Migration : `V027__user_shops.sql`.
 
 ### Boîte à cadeaux

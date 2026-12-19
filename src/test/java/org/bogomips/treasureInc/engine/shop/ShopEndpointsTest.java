@@ -140,7 +140,7 @@ class ShopEndpointsTest {
                     public Currency currency() { return Currency.MONEY; }
                     public int maxPerDay() { return 1; }
                     public Map<String, Integer> prices() {
-                        return Map.of("uncommon", 100000, "rare", 300000, "epic", 1000000, "legendary", 4000000);
+                        return Map.of("uncommon", 100000, "rare", 300000, "epic", 1000000);
                     }
                 };
             }
@@ -176,7 +176,7 @@ class ShopEndpointsTest {
         assertEquals(List.of("common", "uncommon", "rare", "epic"), shop.get("mystery").findValuesAsText("rarity"));
         assertEquals(40000, shop.at("/mystery/0/price").asInt());
         assertEquals("money", shop.at("/mystery/0/currency").asText());
-        assertEquals(List.of("uncommon", "rare", "epic", "legendary"), shop.get("maps").findValuesAsText("rarity"));
+        assertEquals(List.of("uncommon", "rare", "epic"), shop.get("maps").findValuesAsText("rarity"));
         assertEquals(1, shop.at("/maps/0/left").asInt());
         assertEquals(6, shop.get("daily").size());
         for (JsonNode offer : shop.get("daily")) {
@@ -250,6 +250,7 @@ class ShopEndpointsTest {
         }
         assertEquals(3, inventory().size());
         assertEquals(404, status(buy("\"shelf\":\"mystery\",\"rarity\":\"legendary\"")));
+        assertEquals(404, status(buy("\"shelf\":\"map\",\"rarity\":\"legendary\"")));
     }
 
     @Test
