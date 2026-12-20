@@ -166,6 +166,14 @@ engine:
     treasure-map-chances: [60, 25, 8, 2]
     # how long the maps read from the database stay in Redis; no expiry while a change waits for the sync
     cache-ttl-seconds: 300
+  xp-boost:
+    # the experience bonus (XpBoostService): while it lasts, the characters earn factor times the experience of the
+    # expeditions whose chest is opened. A potion of experience gives potion-duration of it; some daily quests give
+    # some too (QuestCatalog). A second bonus does not raise the factor: its time is added to what is left
+    factor: 1.5
+    potion-duration: 30m
+    # chance, in per mille, that an expedition done to its end brings back a potion of experience
+    potion-chance: 20
   quests:
     # how many quests of QuestCatalog are drawn for a player each day, and each week (from Monday)
     daily-count: 3

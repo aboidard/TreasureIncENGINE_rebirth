@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.bogomips.treasureInc.engine.character.CharacterService;
 import org.bogomips.treasureInc.engine.character.CharacterService.XpGain;
 import org.bogomips.treasureInc.engine.combat.Boss;
@@ -17,6 +18,8 @@ import org.bogomips.treasureInc.engine.item.Equipment.Skill;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.item.TreasureMaps;
+import org.bogomips.treasureInc.engine.item.XpPotion;
+import org.bogomips.treasureInc.engine.boost.XpBoostService;
 import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
 import org.bogomips.treasureInc.engine.quest.QuestTracker;
 import org.bogomips.treasureInc.engine.story.StoryMap;
@@ -74,15 +77,34 @@ class ExpeditionService implements UserService.UnderWay {
      */
     private StoryRules story;
     private StoryStore maps;
+    /** The experience bonus of the players; null in the tests that leave it out (no bonus, no potion). */
+    private XpBoostService boosts;
+    /** Chance, in per mille, that an expedition done to its end brings back a potion of experience. */
+    private int potionChance;
 
     @Inject
     ExpeditionService(Store store, UserService users, ItemService items, UserService.Lock lock, ExpeditionRules rules,
                       CharacterService characters, ExpeditionConfig config, QuestTracker quests,
-                      EventService events, StoryRules story, StoryStore maps) {
+                      EventService events, StoryRules story, StoryStore maps, XpBoostService boosts,
+                      @ConfigProperty(name = "engine.xp-boost.potion-chance", defaultValue = "20") int potionChance) {
         this(store, users, items, lock, rules, characters, config.obstacles(), RandomGenerator.getDefault(), quests);
         this.events = events;
         this.story = story;
         this.maps = maps;
+        withXpBoosts(boosts, potionChance);
+    }
+
+    /**
+     * The experience bonus this service applies, and the chance in per mille that an expedition done to its end
+     * brings back a potion of experience (the tests).
+     */
+    ExpeditionService withXpBoosts(XpBoostService boosts, int potionChance) {
+        if (potionChance < 0 || potionChance > 1000) {
+            throw new IllegalArgumentException("engine.xp-boost.potion-chance must be from 0 to 1000 (per mille)");
+        }
+        this.boosts = boosts;
+        this.potionChance = potionChance;
+        return this;
     }
 
     /** The maps of the story mode this service keeps (the tests). */
@@ -639,6 +661,10 @@ class ExpeditionService implements UserService.UnderWay {
                     // the item the event promises to whoever reaches the end
                     add(chest, origins, List.of(items.rollAtLeast(loot, expedition.minRarity())), null);
                 }
+                if (floor == floors && boosts != null && potionChance > 0 && random.nextInt(1000) < potionChance) {
+                    // an expedition done to its end may bring back a potion of experience
+                    add(chest, origins, List.of(XpPotion.of(clock.instant().toString())), null);
+                }
                 if (floor == floors && story != null && expedition.storyCase()) {
                     // an expedition of the story done to its end may bring back a treasure map
                     String drop = story.treasureMapDrop(random);
@@ -804,19 +830,23 @@ class ExpeditionService implements UserService.UnderWay {
             return Uni.createFrom().item(List.of());
         }
         // an expedition sent before the levels existed has no points of its own
-        int xp = expedition.xp() != null ? expedition.xp()
+        int base = expedition.xp() != null ? expedition.xp()
                 : rules.xp(expedition.location(), expedition.difficulty(), expedition.rarity());
-        Uni<List<XpGain>> gains = Uni.createFrom().item(List.of());
-        for (int num : party) {
-            gains = gains.flatMap(before -> characters.gainXpLocked(publicKey, num, xp).map(gain -> {
-                List<XpGain> all = new ArrayList<>(before);
-                if (gain != null) {
-                    all.add(gain);
-                }
-                return all;
-            }));
-        }
-        return gains;
+        // the experience bonus of the player when the chest is opened
+        Uni<Integer> boosted = boosts == null ? Uni.createFrom().item(base) : boosts.boostedLocked(publicKey, base);
+        return boosted.flatMap(xp -> {
+            Uni<List<XpGain>> gains = Uni.createFrom().item(List.of());
+            for (int num : party) {
+                gains = gains.flatMap(before -> characters.gainXpLocked(publicKey, num, xp).map(gain -> {
+                    List<XpGain> all = new ArrayList<>(before);
+                    if (gain != null) {
+                        all.add(gain);
+                    }
+                    return all;
+                }));
+            }
+            return gains;
+        });
     }
 
     /** The expedition under way of each busy character, by character number. */

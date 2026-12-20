@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
+import org.bogomips.treasureInc.engine.boost.InMemoryXpBoosts;
+import org.bogomips.treasureInc.engine.boost.XpBoostService;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.item.ItemService.ItemList;
@@ -195,7 +197,10 @@ class QuestEndpointsTest {
     private final QuestBoards boards = new QuestBoards(store, 3, 3, clock, new Random(7));
     private final ItemService items = new ItemService(itemRepo, itemCache, users, lock,
             publicKey -> Uni.createFrom().item(Set.of()), 7, 4, 0, boards);
-    private final QuestEndpoints endpoints = new QuestEndpoints(new QuestService(boards, users, items, lock));
+    private final InMemoryXpBoosts xpBoosts = new InMemoryXpBoosts();
+    private final XpBoostService boosts = new XpBoostService(xpBoosts, users, items, lock, 1.5,
+            Duration.ofMinutes(30)).withClock(clock);
+    private final QuestEndpoints endpoints = new QuestEndpoints(new QuestService(boards, users, items, lock, boosts));
 
     private JsonNode call(RequestHandler handler, String privateKey, String fields) throws Exception {
         JsonNode params = mapper.readTree("{\"user\":\"" + PUB + "\",\"private_key\":\"" + privateKey + "\""
@@ -348,6 +353,43 @@ class QuestEndpointsTest {
     }
 
     // ---- claimQuest
+
+    @Test
+    void theDailyFightQuestsGiveAnExperienceBonus() {
+        for (Definition quest : QuestCatalog.of(Scope.DAILY)) {
+            boolean fight = quest.metric() == Metric.FLOORS || quest.metric() == Metric.CLEARS
+                    || quest.metric() == Metric.MONSTERS;
+            assertEquals(fight ? 30 : 0, quest.xpBoostMinutes(), quest.id());
+        }
+        QuestCatalog.of(Scope.WEEKLY).forEach(quest -> assertEquals(0, quest.xpBoostMinutes(), quest.id()));
+        assertEquals(0, QuestCatalog.BONUS.xpBoostMinutes());
+    }
+
+    @Test
+    void claimingAQuestWithAnExperienceBonusUsesItAtOnceAndTheBonusesAddUpInTime() throws Exception {
+        countEverything(1000);
+        int minutes = 0;
+        for (JsonNode quest : quests().at("/daily/quests")) {
+            String id = quest.get("id").asText();
+            Definition definition = QuestCatalog.get(id);
+            assertEquals(definition.xpBoostMinutes(), quest.at("/reward/xpBoostMinutes").asInt());
+            JsonNode r = claim(id);
+            assertEquals(200, r.get("status").asInt());
+            assertEquals(definition.xpBoostMinutes(), r.at("/payload/reward/xpBoostMinutes").asInt());
+            minutes += definition.xpBoostMinutes();
+            if (minutes == 0) {
+                assertTrue(r.at("/payload/xpBoost").isNull(), "no bonus yet");
+            } else {
+                assertEquals(1.5, r.at("/payload/xpBoost/factor").asDouble());
+                assertEquals(minutes * 60, r.at("/payload/xpBoost/remaining").asInt());
+            }
+        }
+        // a quest that gives no bonus tells the bonus under way all the same
+        boosts.extendLocked(PUB, Duration.ofMinutes(5)).await().indefinitely();
+        JsonNode bonus = claim("daily_bonus");
+        assertEquals(200, bonus.get("status").asInt());
+        assertEquals((minutes + 5) * 60, bonus.at("/payload/xpBoost/remaining").asInt());
+    }
 
     @Test
     void claimingACompletedQuestGivesMoneyAndItemsOnce() throws Exception {
