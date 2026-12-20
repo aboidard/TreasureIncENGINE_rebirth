@@ -57,7 +57,7 @@ public final class QuestCatalog {
     public record Definition(String id, Scope scope, Metric metric, int goal, int money, int items, int gems) {
     }
 
-    /** The minutes of experience bonus of the one quest of each daily board that gives it (see QuestBoards). */
+    /** The minutes of experience bonus of the one quest of each daily board whose reward it is (see QuestBoards). */
     public static final int DAILY_XP_BOOST_MINUTES = 30;
 
     /**

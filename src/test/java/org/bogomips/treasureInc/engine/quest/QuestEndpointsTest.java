@@ -263,8 +263,10 @@ class QuestEndpointsTest {
                 assertEquals(scope, definition.scope());
                 assertEquals(definition.metric().key(), quest.get("metric").asText());
                 assertEquals(definition.goal(), quest.get("goal").asInt());
-                assertEquals(definition.money(), quest.at("/reward/money").asInt());
-                assertEquals(definition.items(), quest.at("/reward/items").asInt());
+                // the experience bonus takes the place of the usual reward
+                boolean boosted = quest.at("/reward/xpBoostMinutes").asInt() > 0;
+                assertEquals(boosted ? 0 : definition.money(), quest.at("/reward/money").asInt());
+                assertEquals(boosted ? 0 : definition.items(), quest.at("/reward/items").asInt());
                 assertEquals(0, quest.get("progress").asInt());
                 assertFalse(quest.get("completed").asBoolean());
                 assertFalse(quest.get("claimed").asBoolean());
@@ -393,6 +395,24 @@ class QuestEndpointsTest {
     }
 
     @Test
+    void theExperienceBonusTakesThePlaceOfTheUsualReward() throws Exception {
+        countEverything(1000);
+        for (JsonNode quest : quests().at("/daily/quests")) {
+            Definition usual = QuestCatalog.get(quest.get("id").asText());
+            boolean boosted = quest.at("/reward/xpBoostMinutes").asInt() > 0;
+            assertEquals(boosted ? 0 : usual.money(), quest.at("/reward/money").asInt());
+            assertEquals(boosted ? 0 : usual.items(), quest.at("/reward/items").asInt());
+            assertEquals(boosted ? 0 : usual.gems(), quest.at("/reward/gems").asInt());
+
+            int money = sessions.get(PUB) == null ? START_MONEY : sessions.get(PUB).user().money();
+            JsonNode r = claim(usual.id());
+            assertEquals(boosted ? 0 : usual.money(), r.at("/payload/reward/money").asInt());
+            assertEquals(boosted ? 0 : usual.items(), r.at("/payload/reward/items").size());
+            assertEquals(money + (boosted ? 0 : usual.money()), r.at("/payload/money").asInt());
+        }
+    }
+
+    @Test
     void claimingAQuestWithAnExperienceBonusUsesItAtOnceAndTheBonusesAddUpInTime() throws Exception {
         countEverything(1000);
         int minutes = 0;
@@ -419,7 +439,13 @@ class QuestEndpointsTest {
 
     @Test
     void claimingACompletedQuestGivesMoneyAndItemsOnce() throws Exception {
-        String id = quests().at("/daily/quests/1/id").asText();
+        // one of the quests with their usual reward
+        String id = null;
+        for (JsonNode quest : quests().at("/daily/quests")) {
+            if (quest.at("/reward/xpBoostMinutes").asInt() == 0) {
+                id = quest.get("id").asText();
+            }
+        }
         Definition definition = QuestCatalog.get(id);
         assertEquals(409, claim(id).get("status").asInt(), "not completed yet");
         assertEquals(START_MONEY, sessions.get(PUB).user().money());

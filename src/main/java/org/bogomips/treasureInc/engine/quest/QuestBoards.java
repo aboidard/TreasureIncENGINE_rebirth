@@ -179,6 +179,16 @@ public class QuestBoards implements QuestTracker {
             return QuestCatalog.get(id);
         }
 
+        /**
+         * The quest with what claiming it pays here, apart from the experience bonus: the bonus takes the place of
+         * the usual money, items and gems.
+         */
+        public Definition paid() {
+            Definition quest = quest();
+            return xpBoostMinutes <= 0 ? quest
+                    : new Definition(quest.id(), quest.scope(), quest.metric(), quest.goal(), 0, 0, 0);
+        }
+
         public boolean completed() {
             return progress >= quest().goal();
         }

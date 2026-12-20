@@ -74,7 +74,7 @@ public class QuestService {
                     return Uni.createFrom().item(ClaimResult.refused(entry.claimed()
                             ? ClaimResult.Status.ALREADY_CLAIMED : ClaimResult.Status.NOT_COMPLETED));
                 }
-                Definition quest = entry.quest();
+                Definition quest = entry.paid();
                 State claimed = state.claimed(questId);
                 // the quest is marked first: a failure afterwards cannot give its reward twice
                 return boards.saveLocked(publicKey, claimed)
@@ -129,7 +129,7 @@ public class QuestService {
         m.put("progress", entry.progress());
         m.put("completed", entry.completed());
         m.put("claimed", entry.claimed());
-        m.put("reward", reward(quest, entry.xpBoostMinutes()));
+        m.put("reward", reward(entry.paid(), entry.xpBoostMinutes()));
         return m;
     }
 
