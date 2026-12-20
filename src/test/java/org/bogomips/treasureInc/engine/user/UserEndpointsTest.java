@@ -5,8 +5,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import org.bogomips.treasureInc.engine.user.UserService.CachedSession;
+import org.bogomips.treasureInc.engine.boost.InMemoryXpBoosts;
+import org.bogomips.treasureInc.engine.boost.XpBoostService;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -81,7 +84,12 @@ class UserEndpointsTest {
         }
     };
 
-    private final UserEndpoints endpoints = new UserEndpoints(new UserService(repo, cache, noLock, 10000));
+    private final UserService userService = new UserService(repo, cache, noLock, 10000);
+    private final InMemoryXpBoosts xpBoosts = new InMemoryXpBoosts();
+    private final XpBoostService boosts = new XpBoostService(xpBoosts, userService, null, noLock, 1.5,
+            Duration.ofMinutes(30));
+    private final UserEndpoints endpoints = new UserEndpoints(userService, publicKey -> this.underWay.get(), boosts);
+    private Supplier<Uni<List<Map<String, Object>>>> underWay = () -> Uni.createFrom().item(List.of());
 
     private JsonNode login(String pub, String priv) throws Exception {
         JsonNode params = mapper.readTree("{\"user\":\"" + pub + "\",\"private_key\":\"" + priv + "\"}");
@@ -115,6 +123,32 @@ class UserEndpointsTest {
         JsonNode second = login(PUB, PRIV);
         assertEquals(200, second.get("status").asInt());
         assertEquals(1, dbLogins.get());
+    }
+
+    @Test
+    void loginTellsTheExpeditionsUnderWay() throws Exception {
+        assertEquals(0, login(PUB, PRIV).at("/payload/user/expeditions").size());
+        underWay = () -> Uni.createFrom().item(List.of(Map.of("expeditionId", "e1")));
+        assertEquals("e1", login(PUB, PRIV).at("/payload/user/expeditions/0/expeditionId").asText());
+        assertTrue(login(PUB, "bad").at("/payload/user").isMissingNode());
+    }
+
+    @Test
+    void expeditionsThatCannotBeReadDoNotKeepThePlayerOut() throws Exception {
+        underWay = () -> Uni.createFrom().failure(new IllegalStateException("corrupted"));
+        JsonNode n = login(PUB, PRIV);
+        assertEquals(200, n.get("status").asInt());
+        assertTrue(n.at("/payload/user/expeditions").isArray());
+    }
+
+    @Test
+    void loginTellsTheExperienceBonusUnderWay() throws Exception {
+        assertTrue(login(PUB, PRIV).at("/payload/xpBoost").isNull(), "no bonus");
+        boosts.extendLocked(PUB, Duration.ofMinutes(30)).await().indefinitely();
+        JsonNode r = login(PUB, PRIV);
+        assertEquals(1.5, r.at("/payload/xpBoost/factor").asDouble());
+        int remaining = r.at("/payload/xpBoost/remaining").asInt();
+        assertTrue(remaining > 1790 && remaining <= 1800, "about 30 minutes left: " + remaining);
     }
 
     @Test

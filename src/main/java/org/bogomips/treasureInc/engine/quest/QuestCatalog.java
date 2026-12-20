@@ -57,6 +57,9 @@ public final class QuestCatalog {
     public record Definition(String id, Scope scope, Metric metric, int goal, int money, int items, int gems) {
     }
 
+    /** The minutes of experience bonus of the one quest of each daily board whose reward it is (see QuestBoards). */
+    public static final int DAILY_XP_BOOST_MINUTES = 30;
+
     /**
      * The daily bonus: always the same, on every daily board, next to the quests drawn. It is completed with
      * {@code goal} of the other daily quests (engine.quests.daily-count must not be lower) and pays gems.

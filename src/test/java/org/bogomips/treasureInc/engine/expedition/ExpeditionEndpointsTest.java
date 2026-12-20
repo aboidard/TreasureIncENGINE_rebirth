@@ -2,6 +2,7 @@ package org.bogomips.treasureInc.engine.expedition;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import org.bogomips.treasureInc.engine.character.CharacterService;
@@ -10,7 +11,10 @@ import org.bogomips.treasureInc.engine.character.InMemoryCrews;
 import org.bogomips.treasureInc.engine.events.EventService;
 import org.bogomips.treasureInc.engine.events.GameEvent;
 import org.bogomips.treasureInc.engine.expedition.ExpeditionService.Expedition;
+import org.bogomips.treasureInc.engine.boost.InMemoryXpBoosts;
+import org.bogomips.treasureInc.engine.boost.XpBoostService;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
+import org.bogomips.treasureInc.engine.item.XpPotion;
 import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.item.ItemService.ItemList;
 import org.bogomips.treasureInc.engine.item.ItemService.SellResult;
@@ -220,9 +224,21 @@ class ExpeditionEndpointsTest {
 
         public Uni<Void> remove(String publicKey, String expeditionId) {
             stored.remove(expeditionId);
+            shownRuns.remove(expeditionId);
             return Uni.createFrom().voidItem();
         }
+
+        public Uni<Void> putRun(String publicKey, String expeditionId, Map<String, Object> shown) {
+            shownRuns.put(expeditionId, shown);
+            return Uni.createFrom().voidItem();
+        }
+
+        public Uni<Map<String, Map<String, Object>>> runs(String publicKey) {
+            return Uni.createFrom().item(Map.copyOf(shownRuns));
+        }
     };
+    /** What the client shows of the expeditions under way, by id. */
+    private final Map<String, Map<String, Object>> shownRuns = new HashMap<>();
 
     private final UserService users = new UserService(userRepo, userCache, lock, 10000);
     private final InMemoryCrews crews = new InMemoryCrews(PUB, 1);
@@ -296,10 +312,9 @@ class ExpeditionEndpointsTest {
         }
     };
 
-    private final ExpeditionEndpoints endpoints = new ExpeditionEndpoints(
-            new ExpeditionService(store, users, items, lock, rules, characters, ExpeditionRulesTest.NO_OBSTACLE, luck)
-                    .withEvents(events).withClock(clock),
-            rules, characters, events, users);
+    private final ExpeditionService service = new ExpeditionService(store, users, items, lock, rules, characters,
+            ExpeditionRulesTest.NO_OBSTACLE, luck).withEvents(events).withClock(clock);
+    private final ExpeditionEndpoints endpoints = new ExpeditionEndpoints(service, rules, characters, events, users);
 
     /** The launch event: once a day, 1000 gems, no item. */
     private static final GameEvent LAUNCH = new GameEvent("lancement", "Lancement", null, "lancement", 1, "lac", 10, 1000, 0,
@@ -441,6 +456,59 @@ class ExpeditionEndpointsTest {
         assertEquals("fulbubulg", raid.get("boss").asText());
         assertEquals("rare", raid.at("/rewards/minRarity").asText());
         assertTrue(raid.get("remainingToday").isNull(), "no daily limit");
+    }
+
+    /** What a login tells of the expeditions under way. */
+    private JsonNode underWay() {
+        return mapper.valueToTree(service.underWay(PUB).await().indefinitely());
+    }
+
+    @Test
+    void anExpeditionUnderWayIsToldAgainAsWhenItLeft() throws Exception {
+        assertEquals(0, underWay().size());
+        JsonNode sent = start("\"location\":\"Mordak\",\"difficulty\":3,\"character\":1");
+        assertEquals(200, sent.get("status").asInt(), sent.toString());
+        ObjectNode told = (ObjectNode) sent.get("payload").deepCopy();
+        told.remove("money");
+
+        JsonNode left = underWay();
+        assertEquals(1, left.size());
+        assertEquals(told.toString(), left.get(0).toString());
+        assertFalse(left.get(0).has("loot"), "the items of the chest stay secret");
+        // the floors last together as long as the expedition
+        JsonNode floors = left.get(0).get("floorsMs");
+        assertEquals(left.get(0).at("/run/floors").size(), floors.size());
+        long total = 0;
+        for (JsonNode floor : floors) {
+            assertTrue(floor.asLong() > 0);
+            total += floor.asLong();
+        }
+        Expedition expedition = stored.get(told.get("expeditionId").asText());
+        long nominal = java.time.Duration.between(Instant.parse(expedition.createdAt()),
+                Instant.parse(expedition.readyAt())).toMillis();
+        assertEquals(nominal, total, floors.size() + 1.0);
+
+        assertEquals(200, open(expedition.id()).get("status").asInt());
+        assertEquals(0, underWay().size(), "its chest is opened");
+        assertTrue(shownRuns.isEmpty());
+    }
+
+    @Test
+    void aRaidUnderWayIsToldAgainWithItsFight() throws Exception {
+        events.save(raid("gardakan", 1)).await().indefinitely();
+        armParty();
+        JsonNode sent = startRaid("gardakan", "[2,1,3]");
+        JsonNode left = underWay();
+        assertEquals(1, left.size());
+        assertEquals(sent.at("/payload/raid"), left.at("/0/raid"));
+        assertEquals("[2,1,3]", left.at("/0/characters").toString());
+        assertEquals(1, left.at("/0/floorsMs").size());
+    }
+
+    @Test
+    void anExpeditionOfAnOlderEngineIsLeftOutOfTheLogin() {
+        stored.put("old", new Expedition("old", "mordak", 1, 0, 2, "t", 1, 10, 1, 0, 0));
+        assertEquals(0, underWay().size());
     }
 
     @Test
@@ -1131,6 +1199,52 @@ class ExpeditionEndpointsTest {
         assertEquals(50, brok.get("xp").asInt());
         assertEquals(200, brok.get("xpNext").asInt());
         assertEquals(4, brok.at("/stats/con").asInt());
+    }
+
+    private ExpeditionEndpoints boosted(XpBoostService boosts, int potionChance) {
+        return new ExpeditionEndpoints(
+                new ExpeditionService(store, users, items, lock, rules, characters, ExpeditionRulesTest.NO_OBSTACLE,
+                        luck).withEvents(events).withClock(clock).withXpBoosts(boosts, potionChance),
+                rules, characters, events, users);
+    }
+
+    private XpBoostService xpBoosts() {
+        return new XpBoostService(new InMemoryXpBoosts(), users, items, lock, 1.5, Duration.ofMinutes(30))
+                .withClock(clock);
+    }
+
+    @Test
+    void theExperienceBonusWhenTheChestIsOpenedRaisesTheExperience() throws Exception {
+        XpBoostService boosts = xpBoosts();
+        ExpeditionEndpoints boosted = boosted(boosts, 0);
+        JsonNode sent = call(boosted.startExpedition(),
+                "\"private_key\":\"" + PRIV + "\",\"location\":\"mordak\",\"difficulty\":4,\"character\":1");
+        // the bonus counts when the chest is opened, not when the expedition is sent
+        boosts.extendLocked(PUB, Duration.ofHours(2)).await().indefinitely();
+        now = now.plus(Duration.ofHours(1));
+        JsonNode xp = call(boosted.generateItemsForUser(), "\"private_key\":\"" + PRIV + "\",\"expedition_id\":\""
+                + sent.at("/payload/expeditionId").asText() + "\"").at("/payload/xp");
+        assertEquals(60, xp.get("gained").asInt(), "40 x 1.5");
+        assertEquals(60, crews.cache.get(PUB).xp(1));
+    }
+
+    @Test
+    void anExpeditionDoneToItsEndMayBringBackAPotionOfExperience() throws Exception {
+        ExpeditionEndpoints boosted = boosted(xpBoosts(), 1000);
+        JsonNode sent = call(boosted.startExpedition(),
+                "\"private_key\":\"" + PRIV + "\",\"location\":\"mordak\",\"difficulty\":4,\"character\":1");
+        now = now.plus(Duration.ofHours(1));
+        JsonNode found = call(boosted.generateItemsForUser(), "\"private_key\":\"" + PRIV
+                + "\",\"expedition_id\":\"" + sent.at("/payload/expeditionId").asText() + "\"").at("/payload/items");
+        long potions = 0;
+        for (JsonNode item : found) {
+            if (XpPotion.NAME.equals(item.get("name").asText())) {
+                potions++;
+                assertEquals(XpPotion.GRAPHICS, item.get("graphics").asInt());
+                assertTrue(item.get("stats").isNull());
+            }
+        }
+        assertEquals(1, potions);
     }
 
     @Test

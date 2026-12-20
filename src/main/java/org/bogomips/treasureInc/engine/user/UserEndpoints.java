@@ -4,20 +4,34 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Inject;
+import org.bogomips.treasureInc.engine.boost.XpBoostService;
 import org.bogomips.treasureInc.engine.messaging.Protocol;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
 import org.bogomips.treasureInc.engine.user.UserService.KeyGenerationException;
 
+import org.jboss.logging.Logger;
+
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** User request types: validates params, calls {@link UserService} and shapes the reply. */
 @ApplicationScoped
 class UserEndpoints {
 
-    private final UserService users;
+    private static final Logger LOG = Logger.getLogger(UserEndpoints.class);
 
-    UserEndpoints(UserService users) {
+    private final UserService users;
+    private final UserService.UnderWay expeditions;
+    /** The experience bonus sent at login. */
+    private final XpBoostService boosts;
+
+    @Inject
+    UserEndpoints(UserService users, UserService.UnderWay expeditions, XpBoostService boosts) {
         this.users = users;
+        this.expeditions = expeditions;
+        this.boosts = boosts;
     }
 
     @Produces
@@ -44,8 +58,24 @@ class UserEndpoints {
         if (publicKey == null || privateKey == null) {
             return Uni.createFrom().item(Protocol.badRequest());
         }
-        return users.login(publicKey, privateKey).map(user -> user == null
-                ? Protocol.unauthorized()
-                : Protocol.reply(200, "OK", Map.of("user", user.toPublicMap())));
+        return users.login(publicKey, privateKey).flatMap(user -> user == null
+                ? Uni.createFrom().item(Protocol.unauthorized())
+                : underWay(publicKey).flatMap(left -> boosts.current(publicKey).map(boost -> {
+                    Map<String, Object> shown = user.toPublicMap();
+                    shown.put("expeditions", left);
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("user", shown);
+                    // the experience bonus under way, null without one: the client shows how long it still lasts
+                    payload.put("xpBoost", boosts.toMap(boost));
+                    return Protocol.reply(200, "OK", payload);
+                })));
+    }
+
+    /** The expeditions left under way; none when they cannot be read, which must not keep the player out. */
+    private Uni<List<Map<String, Object>>> underWay(String publicKey) {
+        return Uni.createFrom().deferred(() -> expeditions.underWay(publicKey)).onFailure().recoverWithItem(e -> {
+            LOG.warnf("Expeditions under way of %s not read: %s", publicKey, e.getMessage());
+            return List.of();
+        });
     }
 }

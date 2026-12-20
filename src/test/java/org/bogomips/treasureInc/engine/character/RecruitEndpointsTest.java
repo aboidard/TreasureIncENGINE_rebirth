@@ -294,7 +294,7 @@ class RecruitEndpointsTest {
 
     @Test
     void theRatesOfMasterpackAreThoseOfItsScript() throws Exception {
-        String sql = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/db/update_011_portals.sql"));
+        String sql = java.nio.file.Files.readString(java.nio.file.Path.of("src/main/resources/db/migration/V011__portals.sql"));
         java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\('masterpack1', (\\d+), (\\d+)\\)").matcher(sql);
         Map<Integer, Integer> inScript = new HashMap<>();
         while (m.find()) {

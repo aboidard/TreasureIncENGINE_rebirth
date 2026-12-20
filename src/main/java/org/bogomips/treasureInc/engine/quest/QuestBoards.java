@@ -100,7 +100,7 @@ public class QuestBoards implements QuestTracker {
     }
 
     private State refresh(State stored) {
-        return new State(refresh(stored == null ? null : stored.daily(), Scope.DAILY, dailyCount),
+        return new State(withOneXpBoost(refresh(stored == null ? null : stored.daily(), Scope.DAILY, dailyCount)),
                 refresh(stored == null ? null : stored.weekly(), Scope.WEEKLY, weeklyCount));
     }
 
@@ -111,6 +111,22 @@ public class QuestBoards implements QuestTracker {
         boolean valid = board != null && period.equals(board.period())
                 && board.quests().stream().allMatch(e -> QuestCatalog.get(e.id()) != null);
         return valid ? board : new Board(period, draw(scope, count));
+    }
+
+    /**
+     * The daily board with exactly one quest giving the experience bonus. A board just drawn, or stored before the
+     * bonus was drawn with it, has none: one of its quests is picked, among those not claimed yet if any is left.
+     */
+    private Board withOneXpBoost(Board board) {
+        if (board.quests().isEmpty() || board.quests().stream().filter(e -> e.xpBoostMinutes() > 0).count() == 1) {
+            return board;
+        }
+        List<Entry> open = board.quests().stream().filter(e -> !e.claimed()).toList();
+        List<Entry> among = open.isEmpty() ? board.quests() : open;
+        String chosen = among.get(random.nextInt(among.size())).id();
+        return new Board(board.period(), board.quests().stream()
+                .map(e -> e.withXpBoost(e.id().equals(chosen) ? QuestCatalog.DAILY_XP_BOOST_MINUTES : 0))
+                .toList(), board.bonusClaimed());
     }
 
     /** Quests of the scope picked at random, all different. */
@@ -129,7 +145,7 @@ public class QuestBoards implements QuestTracker {
             int amount = Math.max(0, amounts.getOrDefault(quest.metric(), 0));
             // the progress stops at the goal: it is what the client shows
             int progress = (int) Math.min(quest.goal(), (long) entry.progress() + amount);
-            return progress == entry.progress() ? entry : new Entry(entry.id(), progress, entry.claimed());
+            return progress == entry.progress() ? entry : new Entry(entry.id(), progress, entry.claimed(), entry.xpBoostMinutes());
         }).toList(), board.bonusClaimed());
     }
 
@@ -141,14 +157,36 @@ public class QuestBoards implements QuestTracker {
      * @param id       the id of its {@link Definition}
      * @param progress how many times its metric was counted so far, the goal at most
      * @param claimed  true once its reward was taken
+     * @param xpBoostMinutes how many minutes of experience bonus claiming it gives, used at once like a potion
+     *                       (0: none, which is also what a board stored without the field reads as)
      */
     public record Entry(
             @JsonProperty("id") String id,
             @JsonProperty("progress") int progress,
-            @JsonProperty("claimed") boolean claimed) {
+            @JsonProperty("claimed") boolean claimed,
+            @JsonProperty("xpBoostMinutes") int xpBoostMinutes) {
+
+        /** A quest that gives no experience bonus. */
+        public Entry(String id, int progress, boolean claimed) {
+            this(id, progress, claimed, 0);
+        }
+
+        Entry withXpBoost(int minutes) {
+            return new Entry(id, progress, claimed, minutes);
+        }
 
         public Definition quest() {
             return QuestCatalog.get(id);
+        }
+
+        /**
+         * The quest with what claiming it pays here, apart from the experience bonus: the bonus takes the place of
+         * the usual money, items and gems.
+         */
+        public Definition paid() {
+            Definition quest = quest();
+            return xpBoostMinutes <= 0 ? quest
+                    : new Definition(quest.id(), quest.scope(), quest.metric(), quest.goal(), 0, 0, 0);
         }
 
         public boolean completed() {
@@ -192,7 +230,7 @@ public class QuestBoards implements QuestTracker {
                 return new Board(period, quests, true);
             }
             return new Board(period, quests.stream()
-                    .map(e -> e.id().equals(id) ? new Entry(e.id(), e.progress(), true) : e).toList(), bonusClaimed);
+                    .map(e -> e.id().equals(id) ? new Entry(e.id(), e.progress(), true, e.xpBoostMinutes()) : e).toList(), bonusClaimed);
         }
     }
 

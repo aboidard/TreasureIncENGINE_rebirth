@@ -280,15 +280,32 @@ class ItemCatalog {
 
     /** An item of this rarity, otherwise made like {@link #generate(int)}. */
     public ItemInfo generate(int id, Rarity rarity) {
-        int price = (random.nextInt(1000) + 1000) * rarity.coef();
-        String now = Instant.now().toString();
+        int price = price(rarity);
         if (equipmentKinds.isEmpty() || random.nextDouble() * 100 >= equipableChance) {
+            String now = Instant.now().toString();
             // the sprites after those of the sheet are skins of equipment
             int sprite = random.nextInt(Math.min(graphicsCount, Equipment.SHEET_SPRITES));
             String[] name = itemName(nouns(rarity), rarity, random);
             return new ItemInfo(id, name[0], name[1], randomDescription(rarity, random), sprite, price,
                     rarity.value(), now, now, null);
         }
+        return equipment(id, rarity, price);
+    }
+
+    /** An equipment of this rarity, whatever the chance of one: what the shop sells. */
+    public ItemInfo generateEquipment(int id, Rarity rarity) {
+        if (equipmentKinds.isEmpty()) {
+            throw new IllegalStateException("the client has no sprite of equipment: see engine.items.graphics-count");
+        }
+        return equipment(id, rarity, price(rarity));
+    }
+
+    private int price(Rarity rarity) {
+        return (random.nextInt(1000) + 1000) * rarity.coef();
+    }
+
+    private ItemInfo equipment(int id, Rarity rarity, int price) {
+        String now = Instant.now().toString();
         Kind kind = equipmentKinds.get(random.nextInt(equipmentKinds.size()));
         List<Integer> sprites = equipmentSprites.get(kind);
         String[] name = itemName(kind.nouns, rarity, random);

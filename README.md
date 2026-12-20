@@ -47,10 +47,11 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | Type | Paramètres | Réponse (`payload`) |
 |---|---|---|
 | `createUser` | — | 201 `{user}` (clé privée renvoyée une seule fois ; `user.money` et `user.gems`) |
-| `login` | `user`, `private_key` | 200 `{user}` · 401 |
+| `login` | `user`, `private_key` | 200 `{user, xpBoost}`, avec `user.expeditions` : les expéditions en cours (voir plus bas) ; `xpBoost` : bonus d'expérience en cours, `null` sans bonus (voir « Bonus d'expérience ») · 401 |
 | `getItems` | `user`, `page` (dès 1), `limit` (≤ 100) | 200 `{items, page, limit, total}` · 404 |
 | `getPrivateItems` | idem + `private_key` | idem · 401 |
 | `sellItems` | `user`, `private_key`, `items: [{id}]` | 200 `{totalPrice, money}` · 401 · 404 |
+| `useItem` | `user`, `private_key`, `item` (id) | 200 `{item, xpBoost}` (id de l'objet consommé et bonus d'expérience ensuite ; voir « Bonus d'expérience ») · 401 · 404 (objet absent de l'inventaire) · 422 (objet non utilisable) |
 | `digCase` | `user`, `private_key`, `location`, `case_id`, `cost` (ignoré) | 200 `{rarity, money, cost}` (l’éclaireur du mode histoire) · 401 · 402 `{money}` · 403 `{reason: "case_hidden"}` ou `{reason: "location_closed"}` (case sous le brouillard) · 409 (plus aucun personnage disponible, ou `{reason: "case_busy"}` : une expédition explore la case) |
 | `startExpedition` | `user`, `private_key`, `location`, `difficulty`, `character`, `case_id` (obligatoire : voir « Mode histoire »), `treasure_map` (id d’une carte au trésor de l’inventaire, optionnel) | 200 `{expeditionId, character, money, itemCount, xp, run, region, case, treasureMap}` (voir « Obstacles et combats ») · 400 (`{reason: "case_required"}` sans case) · 401 · 402 `{money}` · 403 `{reason: "case_hidden"}` · 404 (personnage non recruté, ou `{reason: "map_not_found"}`) · 409 (personnage déjà en expédition, ou `{reason: "case_busy"}`) |
 | `generateItemsForUser` | `user`, `private_key`, `expedition_id` | 200 `{items, xp, floors, floorsCompleted, map}` (voir « Niveaux et expérience » et « Mode histoire » ; un objet dû à un bonus porte `origin`) · 401 · 404 |
@@ -63,10 +64,12 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `unequipItem` | `user`, `private_key`, `character`, `slot` | 200 `{characters}` · 401 · 404 · 409 |
 | `getForgeCosts` | — | 200 `{costs: {common, uncommon, rare, epic, legendary}}` (en or, voir « Forge ») |
 | `forgeItem` | `user`, `private_key`, `item` (id) | 200 `{item, money, cost}` · 401 · 402 `{money, cost}` · 404 (objet absent ou d'un autre joueur) · 409 (objet déjà équipable) |
+| `getShop` | `user`, `private_key` | 200 `{day, resetIn, money, gems, mystery, daily, maps}` (voir « Boutique ») · 401 |
+| `buyShopItem` | `user`, `private_key`, `shelf` (`potion` ; `mystery` ou `map`, avec `rarity` ; `daily`, avec `slot` et `day`) | 200 `{price, currency, item, money, gems, shop}` · 401 · 402 `{price, currency, balance}` · 404 (pas en vente) · 409 (les objets de ce jour ne sont plus là) · 410 (épuisé pour aujourd'hui) |
 | `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money`) |
 | `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut) | 200 `{draws, currency, gems ou money, characters}` · 401 · 402 `{currency, gems ou money}` (solde insuffisant) · 404 (portail inconnu ou désactivé) |
 | `getQuests` | `user`, `private_key` | 200 `{claimable, daily, weekly}` (voir « Quêtes ») · 401 |
-| `claimQuest` | `user`, `private_key`, `quest` (ou `daily_bonus`) | 200 `{quest, money, gems, reward: {money, gems, items}, quests}` · 401 · 404 (quête absente des tableaux du joueur) · 409 (quête non terminée ou déjà récupérée) |
+| `claimQuest` | `user`, `private_key`, `quest` (ou `daily_bonus`) | 200 `{quest, money, gems, reward: {money, gems, items, xpBoostMinutes}, quests, xpBoost}` · 401 · 404 (quête absente des tableaux du joueur) · 409 (quête non terminée ou déjà récupérée) |
 | `getGifts` | `user`, `private_key` | 200 `{count, gifts}` (voir « Boîte à cadeaux ») · 401 |
 | `claimGift` | `user`, `private_key`, `gift` (id) | 200 `{gift, title, money, gems, reward: {money, gems, items}, gifts}` · 401 · 404 (pas un cadeau du joueur) · 409 (déjà récupéré) · 410 (expiré) |
 | `getTutorial` | `user`, `private_key` | 200 `{step, done, character, floors, recruitCost}` (voir « Tutoriel ») · 401 |
@@ -323,12 +326,37 @@ Chaque personnage a un **niveau**, de 1 à 100, et gagne de l'**expérience** en
 ```
 
 `xp` est l'expérience acquise dans le niveau courant et `xpNext` ce que ce niveau demande (0 au niveau 100) ; ce sont les
-mêmes champs que ceux d'un personnage. `gained` est ce qui a réellement été gagné (0 au niveau 100).
+mêmes champs que ceux d'un personnage. `gained` est ce qui a réellement été gagné (0 au niveau 100), bonus d'expérience compris.
+
+### Bonus d'expérience
+
+Tant qu'un **bonus d'expérience** dure, les personnages gagnent `engine.xp-boost.factor` (× 1,5) fois l'expérience des
+expéditions dont le coffre est ouvert (arrondi à l'entier le plus proche). C'est l'ouverture du coffre qui compte, pas
+l'envoi. Le code est dans le paquet `boost` (`XpBoostService`).
+
+- **Potion d'XP.** Un objet ordinaire (sans stats), reconnu à son nom `item.xp_potion.name` (`XpPotion`), avec le sprite
+  de la potion dorée (74) et la rareté `rare`. `useItem` la consomme (retirée de Redis et de la base) et donne
+  `engine.xp-boost.potion-duration` (30 min) de bonus. Tout autre objet est refusé (422). Une expédition menée jusqu'au
+  dernier étage a `engine.xp-boost.potion-chance` (20 ‰) de chances d'en rapporter une dans son dernier coffre.
+- **Quêtes.** Chaque tableau quotidien a exactement une quête, tirée au hasard avec lui (jamais le `daily_bonus`),
+  dont la récompense habituelle est remplacée par 30 min de bonus (`reward` : `money`, `items` et `gems` à 0, `xpBoostMinutes` à 30), utilisé tout de suite quand la quête est récupérée. Elle compte pour le `daily_bonus` comme les autres. Un tableau
+  enregistré sans elle en reçoit une à sa lecture. Les quêtes hebdomadaires n'en donnent jamais.
+- **Pas de cumul.** Un deuxième bonus n'augmente pas le facteur : sa durée s'ajoute à ce qui reste.
+- **Stockage.** Seulement dans Redis, comme les quêtes : `treasure_inc.xp_boost.<publicKey>` = `<fin>|<depuis>` (ISO-8601),
+  qui expire à la fin du bonus. Rien à écrire en base.
+- **Client.** `login`, `useItem` et `claimQuest` renvoient `xpBoost` : `{factor, endsAt, remaining, duration}` (secondes
+  restantes, et secondes entre la dernière prolongation et la fin, quand la barre est pleine), ou `null` sans bonus.
 
 ### Obstacles et combats
 
 Le chemin d'un personnage dans une expédition est **entièrement décidé par le moteur à l'envoi** (`ExpeditionRun`) :
 `startExpedition` le renvoie dans `run`, et le client le rejoue sans rien calculer.
+
+**Reprise après un redémarrage du client.** À l'envoi, ce que le client montre d'une expédition (`run` ou `raid`,
+`timing`, `floorsMs` : durée de chaque étage sans toucher l'écran, en ms) est gardé à part, dans
+`treasure_inc.expedition_runs.<publicKey>`, jusqu'à l'ouverture du coffre. `login` le renvoie dans `user.expeditions`,
+une entrée par coffre non ouvert, avec les mêmes champs que la réponse à l'envoi (sans `money`). Le client reprend à
+l'étage qu'il avait atteint. Une expédition envoyée par un moteur plus ancien n'y figure pas.
 
 **Obstacles.** Chaque étage a `engine.expeditions.obstacles.spots` (2) emplacements. Chacun a `barricade-chance` (15 %)
 de chance de porter une barricade et `monster-chance` (15 %) de porter un monstre. Le coffre de fin d'étage a
@@ -582,6 +610,15 @@ Les **gemmes** sont la monnaie premium du jeu, à côté de l'or (`money`). Un j
   synchronisation les écrit dans `users.gems` (`Repository.updateBalance`).
 - `login` et `createUser` les renvoient dans `user.gems`.
 
+### Boutique
+Quatre étagères (`engine.shop`) : la potion d'XP et trois étagères avec leurs prix par rareté et sa monnaie (`currency` : `money`, l'or, ou `gems`) ; une rareté sans prix n'est pas en vente.
+
+- **Coffres mystère** (`mystery`) : un équipement de la rareté du coffre, inconnu avant l'achat, en quantité illimitée, au double du prix de la forge : 40 000, 100 000, 300 000 et 1 000 000 d'or, de commun à épique.
+- **Équipements du jour** (`daily`) : 6 équipements tirés pour chaque joueur à sa première visite du jour, vendus une fois chacun au prix de la forge. Chances (`weights`, en ‰) : 325, 100, 475, 100, 0, soit la moitié des chances habituelles des communs et peu communs reportée sur les rares et épiques ; au moins un est rare ou mieux (`guaranteed`). Le prix est fixé au tirage. Ils changent à minuit (`engine.quests.zone`), les invendus sont perdus. L'achat donne le jour affiché (`day`) : après minuit il est refusé (409) plutôt que de payer un autre objet.
+- **Cartes au trésor** (`maps`) : 100 000, 300 000 et 1 000 000 d'or, de peu commune à épique (la légendaire n'est pas vendue : un butin légendaire doit rester exceptionnel), `max-per-day` (1) de chaque rareté par jour. La réponse donne `left` (encore achetables aujourd'hui) et `owned` (possédées).
+- **Potion d'XP** (`potion`, réponse `potions: [{price, currency, graphics}]`) : 50 000 or (`engine.shop.potion.price`), en quantité illimitée. L'achat (`shelf` : `potion`) la met dans l'inventaire sans l'utiliser (voir « Bonus d'expérience »).
+- **Persistance** : `treasure_inc.shop.<publicKey>` dans Redis, écrit dans la table `user_shops` (`state` jsonb, une ligne par joueur) par la synchronisation. Migration : `V027__user_shops.sql`.
+
 ### Boîte à cadeaux
 
 Les cadeaux sont envoyés aux joueurs par les administrateurs (**Maestro**, `POST /admin/gifts`, qui relaie la requête
@@ -668,6 +705,7 @@ src/main/java/.../engine
 ├── combat      combats : le personnage en combat, les monstres, le déroulement d'un combat
 ├── expedition  expéditions : creusage, envoi, obstacles, coffres, règles, noms générés
 ├── quest       quêtes quotidiennes et hebdomadaires, super-bonus : catalogue, tableaux des joueurs, récompenses, handlers
+├── shop        boutique : coffres mystère, équipements du jour, cartes au trésor, persistance, handlers
 ├── gift        boîte à cadeaux : envoi (Maestro), récupération, persistance, handlers
 └── sync        synchronisation cache → base de données : planifiée, ou forcée par Maestro
 ```

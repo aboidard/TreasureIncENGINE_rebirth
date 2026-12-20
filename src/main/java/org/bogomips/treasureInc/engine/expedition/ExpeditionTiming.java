@@ -1,5 +1,7 @@
 package org.bogomips.treasureInc.engine.expedition;
 
+import java.util.List;
+
 /**
  * How long an expedition takes in the client, computed when it is sent from what happens on the way
  * ({@link ExpeditionRun}). On each floor the character walks to the chest, stopping at each obstacle for as long as
@@ -33,9 +35,18 @@ record ExpeditionTiming(long fastestMs, long nominalMs) {
     }
 
     static ExpeditionTiming of(ExpeditionRun run, ExpeditionConfig.Timing timing) {
+        return of(run.floors(), timing);
+    }
+
+    /** The time each floor of the run takes without touching the screen, in ms: the client resumes at the right one. */
+    static List<Long> floors(ExpeditionRun run, ExpeditionConfig.Timing timing) {
+        return run.floors().stream().map(floor -> of(List.of(floor), timing).nominalMs()).toList();
+    }
+
+    private static ExpeditionTiming of(List<ExpeditionRun.Floor> floors, ExpeditionConfig.Timing timing) {
         double walk = 0;
         long fixed = 0;
-        for (ExpeditionRun.Floor floor : run.floors()) {
+        for (ExpeditionRun.Floor floor : floors) {
             boolean died = false;
             int reached = 100;
             for (ExpeditionRun.Encounter encounter : floor.encounters()) {
