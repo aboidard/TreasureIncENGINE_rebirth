@@ -61,6 +61,10 @@ engine:
         uncommon: 100000
         rare: 300000
         epic: 1000000
+    # the potion of experience (XpPotion): as many as wanted, kept in the inventory until it is used
+    potion:
+      currency: money
+      price: 50000
     # how long the shop of a player read from the database stays in Redis; no expiry while a change waits for the sync
     cache-ttl-seconds: 300
   characters:

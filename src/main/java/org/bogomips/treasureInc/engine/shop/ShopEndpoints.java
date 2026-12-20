@@ -5,6 +5,7 @@ import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 import org.bogomips.treasureInc.engine.item.TreasureMaps;
+import org.bogomips.treasureInc.engine.item.XpPotion;
 import org.bogomips.treasureInc.engine.messaging.Protocol;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
 import org.bogomips.treasureInc.engine.shop.ShopService.Purchase;
@@ -27,7 +28,7 @@ class ShopEndpoints {
         this.shop = shop;
     }
 
-    /** The three shelves of the shop of the player, its equipments of the day drawn on the first look of a day. */
+    /** The shelves of the shop of the player, its equipments of the day drawn on the first look of a day. */
     @Produces
     RequestHandler getShop() {
         return RequestHandler.of("getShop", params -> {
@@ -42,7 +43,7 @@ class ShopEndpoints {
     }
 
     /**
-     * Buys from a shelf: "mystery" or "map" with a rarity, "daily" with the slot and the day of the shop the player
+     * Buys from a shelf: "potion", "mystery" or "map" with a rarity, "daily" with the slot and the day of the shop the player
      * saw. 402 when the balance is too low, 404 when the shop does not sell it, 409 when that day is over, 410 when it
      * is sold out for today.
      */
@@ -62,6 +63,7 @@ class ShopEndpoints {
             return Uni.createFrom().item(Protocol.badRequest());
         }
         Uni<Purchase> purchase = switch (shelf) {
+            case "potion" -> shop.buyPotion(publicKey, privateKey);
             case "mystery" -> rarity == null ? null : shop.buyMystery(publicKey, privateKey, rarity);
             case "map" -> rarity == null ? null : shop.buyMap(publicKey, privateKey, rarity);
             case "daily" -> day == null || slot == null || slot < 0 ? null
@@ -123,6 +125,8 @@ class ShopEndpoints {
             m.put("sold", offer.sold());
             daily.add(m);
         }
+        Map<String, Object> potion = price(config.potion().price(), config.potion().currency());
+        potion.put("graphics", XpPotion.GRAPHICS);
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("day", view.state().day());
         m.put("resetIn", view.resetIn());
@@ -131,6 +135,7 @@ class ShopEndpoints {
         m.put("mystery", mystery);
         m.put("daily", daily);
         m.put("maps", maps);
+        m.put("potions", List.of(potion));
         return m;
     }
 

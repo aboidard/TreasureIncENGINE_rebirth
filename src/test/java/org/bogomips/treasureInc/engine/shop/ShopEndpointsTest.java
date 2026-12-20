@@ -10,6 +10,7 @@ import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.item.ItemService.ItemList;
 import org.bogomips.treasureInc.engine.item.ItemService.SellResult;
 import org.bogomips.treasureInc.engine.item.TreasureMaps;
+import org.bogomips.treasureInc.engine.item.XpPotion;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
 import org.bogomips.treasureInc.engine.user.UserInfo;
 import org.bogomips.treasureInc.engine.user.UserService;
@@ -144,6 +145,12 @@ class ShopEndpointsTest {
                     }
                 };
             }
+            public Potion potion() {
+                return new Potion() {
+                    public Currency currency() { return Currency.MONEY; }
+                    public int price() { return 50000; }
+                };
+            }
             public long cacheTtlSeconds() { return 300; }
         };
     }
@@ -251,6 +258,24 @@ class ShopEndpointsTest {
         assertEquals(3, inventory().size());
         assertEquals(404, status(buy("\"shelf\":\"mystery\",\"rarity\":\"legendary\"")));
         assertEquals(404, status(buy("\"shelf\":\"map\",\"rarity\":\"legendary\"")));
+    }
+
+    @Test
+    void buysPotionsOfExperienceWithoutLimit() throws Exception {
+        JsonNode shelf = shop().get("potions");
+        assertEquals(1, shelf.size());
+        assertEquals(50000, shelf.at("/0/price").asInt());
+        assertEquals("money", shelf.at("/0/currency").asText());
+        assertEquals(74, shelf.at("/0/graphics").asInt());
+        for (int i = 1; i <= 2; i++) {
+            JsonNode bought = buy("\"shelf\":\"potion\"");
+            assertEquals(200, status(bought));
+            assertEquals("item.xp_potion.name", bought.at("/payload/item/name").asText());
+            assertEquals(MONEY - i * 50000, bought.at("/payload/money").asInt());
+        }
+        assertEquals(2, inventory().size());
+        assertTrue(XpPotion.isPotion(inventory().get(0)), "it can be used from the inventory");
+        assertNotEquals(inventory().get(0).id(), inventory().get(1).id());
     }
 
     @Test

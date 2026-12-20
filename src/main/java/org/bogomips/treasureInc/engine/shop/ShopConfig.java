@@ -21,6 +21,8 @@ public interface ShopConfig {
 
     Maps maps();
 
+    Potion potion();
+
     /** How long a shop read from the database stays in Redis; no expiry while a change waits for the sync. */
     @WithDefault("300")
     long cacheTtlSeconds();
@@ -48,6 +50,15 @@ public interface ShopConfig {
         String guaranteed();
 
         Map<String, Integer> prices();
+    }
+
+    /** The potion of experience (XpPotion): as many as wanted. */
+    interface Potion {
+        @WithDefault("money")
+        Currency currency();
+
+        @WithDefault("50000")
+        int price();
     }
 
     interface Maps {

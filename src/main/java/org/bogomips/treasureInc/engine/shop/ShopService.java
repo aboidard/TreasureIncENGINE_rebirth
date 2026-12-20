@@ -6,6 +6,7 @@ import jakarta.inject.Inject;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.item.TreasureMaps;
+import org.bogomips.treasureInc.engine.item.XpPotion;
 import org.bogomips.treasureInc.engine.user.UserInfo;
 import org.bogomips.treasureInc.engine.user.UserService;
 import org.bogomips.treasureInc.engine.user.UserService.Currency;
@@ -25,7 +26,7 @@ import java.util.function.Supplier;
 
 /**
  * The shop: mystery chests (an equipment of a known rarity, as many as wanted), a few equipments drawn for each player
- * every day, each sold once, and treasure maps, so many of each rarity a day. The first look at the shop of a new day
+ * every day, each sold once, treasure maps, so many of each rarity a day, and the potion of experience. The first look at the shop of a new day
  * draws its equipments; those of the day before are lost. Everything runs under the user's lock.
  */
 @ApplicationScoped
@@ -104,6 +105,12 @@ public class ShopService {
                     : Order.of(price, config.maps().currency(),
                             () -> TreasureMaps.of(rarity, Instant.now().toString()), state.withMap(rarity));
         });
+    }
+
+    /** Buys a potion of experience: it goes to the inventory, where it is used. */
+    public Uni<Purchase> buyPotion(String publicKey, String privateKey) {
+        return buy(publicKey, privateKey, state -> Order.of(config.potion().price(), config.potion().currency(),
+                () -> XpPotion.of(Instant.now().toString()), state));
     }
 
     private Uni<Purchase> buy(String publicKey, String privateKey, Function<ShopState, Order> choice) {
@@ -188,6 +195,9 @@ public class ShopService {
                 throw new IllegalArgumentException("engine.shop.maps: there is no treasure map of rarity " + rarity);
             }
         });
+        if (config.potion().price() < 1) {
+            throw new IllegalArgumentException("engine.shop.potion.price: wrong price " + config.potion().price());
+        }
         ShopConfig.Daily daily = config.daily();
         List<Integer> weights = daily.weights();
         if (weights.size() != RARITIES.size() || weights.stream().anyMatch(w -> w < 0)
