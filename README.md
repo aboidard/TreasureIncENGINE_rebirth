@@ -47,10 +47,11 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | Type | Paramètres | Réponse (`payload`) |
 |---|---|---|
 | `createUser` | — | 201 `{user}` (clé privée renvoyée une seule fois ; `user.money` et `user.gems`) |
-| `login` | `user`, `private_key` | 200 `{user}` · 401 |
+| `login` | `user`, `private_key` | 200 `{user, xpBoost}` (`xpBoost` : bonus d'expérience en cours, `null` sans bonus ; voir « Bonus d'expérience ») · 401 |
 | `getItems` | `user`, `page` (dès 1), `limit` (≤ 100) | 200 `{items, page, limit, total}` · 404 |
 | `getPrivateItems` | idem + `private_key` | idem · 401 |
 | `sellItems` | `user`, `private_key`, `items: [{id}]` | 200 `{totalPrice, money}` · 401 · 404 |
+| `useItem` | `user`, `private_key`, `item` (id) | 200 `{item, xpBoost}` (id de l'objet consommé et bonus d'expérience ensuite ; voir « Bonus d'expérience ») · 401 · 404 (objet absent de l'inventaire) · 422 (objet non utilisable) |
 | `digCase` | `user`, `private_key`, `location`, `case_id`, `cost` (ignoré) | 200 `{rarity, money, cost}` (l’éclaireur du mode histoire) · 401 · 402 `{money}` · 403 `{reason: "case_hidden"}` ou `{reason: "location_closed"}` (case sous le brouillard) · 409 (plus aucun personnage disponible, ou `{reason: "case_busy"}` : une expédition explore la case) |
 | `startExpedition` | `user`, `private_key`, `location`, `difficulty`, `character`, `case_id` (obligatoire : voir « Mode histoire »), `treasure_map` (id d’une carte au trésor de l’inventaire, optionnel) | 200 `{expeditionId, character, money, itemCount, xp, run, region, case, treasureMap}` (voir « Obstacles et combats ») · 400 (`{reason: "case_required"}` sans case) · 401 · 402 `{money}` · 403 `{reason: "case_hidden"}` · 404 (personnage non recruté, ou `{reason: "map_not_found"}`) · 409 (personnage déjà en expédition, ou `{reason: "case_busy"}`) |
 | `generateItemsForUser` | `user`, `private_key`, `expedition_id` | 200 `{items, xp, floors, floorsCompleted, map}` (voir « Niveaux et expérience » et « Mode histoire » ; un objet dû à un bonus porte `origin`) · 401 · 404 |
@@ -66,7 +67,7 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money`) |
 | `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut) | 200 `{draws, currency, gems ou money, characters}` · 401 · 402 `{currency, gems ou money}` (solde insuffisant) · 404 (portail inconnu ou désactivé) |
 | `getQuests` | `user`, `private_key` | 200 `{claimable, daily, weekly}` (voir « Quêtes ») · 401 |
-| `claimQuest` | `user`, `private_key`, `quest` (ou `daily_bonus`) | 200 `{quest, money, gems, reward: {money, gems, items}, quests}` · 401 · 404 (quête absente des tableaux du joueur) · 409 (quête non terminée ou déjà récupérée) |
+| `claimQuest` | `user`, `private_key`, `quest` (ou `daily_bonus`) | 200 `{quest, money, gems, reward: {money, gems, items, xpBoostMinutes}, quests, xpBoost}` · 401 · 404 (quête absente des tableaux du joueur) · 409 (quête non terminée ou déjà récupérée) |
 | `getGifts` | `user`, `private_key` | 200 `{count, gifts}` (voir « Boîte à cadeaux ») · 401 |
 | `claimGift` | `user`, `private_key`, `gift` (id) | 200 `{gift, title, money, gems, reward: {money, gems, items}, gifts}` · 401 · 404 (pas un cadeau du joueur) · 409 (déjà récupéré) · 410 (expiré) |
 | `getTutorial` | `user`, `private_key` | 200 `{step, done, character, floors, recruitCost}` (voir « Tutoriel ») · 401 |
@@ -323,7 +324,25 @@ Chaque personnage a un **niveau**, de 1 à 100, et gagne de l'**expérience** en
 ```
 
 `xp` est l'expérience acquise dans le niveau courant et `xpNext` ce que ce niveau demande (0 au niveau 100) ; ce sont les
-mêmes champs que ceux d'un personnage. `gained` est ce qui a réellement été gagné (0 au niveau 100).
+mêmes champs que ceux d'un personnage. `gained` est ce qui a réellement été gagné (0 au niveau 100), bonus d'expérience compris.
+
+### Bonus d'expérience
+
+Tant qu'un **bonus d'expérience** dure, les personnages gagnent `engine.xp-boost.factor` (× 1,5) fois l'expérience des
+expéditions dont le coffre est ouvert (arrondi à l'entier le plus proche). C'est l'ouverture du coffre qui compte, pas
+l'envoi. Le code est dans le paquet `boost` (`XpBoostService`).
+
+- **Potion d'XP.** Un objet ordinaire (sans stats), reconnu à son nom `item.xp_potion.name` (`XpPotion`), avec le sprite
+  de la potion dorée (74) et la rareté `rare`. `useItem` la consomme (retirée de Redis et de la base) et donne
+  `engine.xp-boost.potion-duration` (30 min) de bonus. Tout autre objet est refusé (422). Une expédition menée jusqu'au
+  dernier étage a `engine.xp-boost.potion-chance` (20 ‰) de chances d'en rapporter une dans son dernier coffre.
+- **Quêtes.** Les quêtes quotidiennes de combat (`floors`, `clears`, `monsters`) donnent 30 min de bonus
+  (`reward.xpBoostMinutes`), utilisé tout de suite quand la quête est récupérée.
+- **Pas de cumul.** Un deuxième bonus n'augmente pas le facteur : sa durée s'ajoute à ce qui reste.
+- **Stockage.** Seulement dans Redis, comme les quêtes : `treasure_inc.xp_boost.<publicKey>` = `<fin>|<depuis>` (ISO-8601),
+  qui expire à la fin du bonus. Rien à écrire en base.
+- **Client.** `login`, `useItem` et `claimQuest` renvoient `xpBoost` : `{factor, endsAt, remaining, duration}` (secondes
+  restantes, et secondes entre la dernière prolongation et la fin, quand la barre est pleine), ou `null` sans bonus.
 
 ### Obstacles et combats
 

@@ -10,7 +10,10 @@ import org.bogomips.treasureInc.engine.character.InMemoryCrews;
 import org.bogomips.treasureInc.engine.events.EventService;
 import org.bogomips.treasureInc.engine.events.GameEvent;
 import org.bogomips.treasureInc.engine.expedition.ExpeditionService.Expedition;
+import org.bogomips.treasureInc.engine.boost.InMemoryXpBoosts;
+import org.bogomips.treasureInc.engine.boost.XpBoostService;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
+import org.bogomips.treasureInc.engine.item.XpPotion;
 import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.item.ItemService.ItemList;
 import org.bogomips.treasureInc.engine.item.ItemService.SellResult;
@@ -1131,6 +1134,52 @@ class ExpeditionEndpointsTest {
         assertEquals(50, brok.get("xp").asInt());
         assertEquals(200, brok.get("xpNext").asInt());
         assertEquals(4, brok.at("/stats/con").asInt());
+    }
+
+    private ExpeditionEndpoints boosted(XpBoostService boosts, int potionChance) {
+        return new ExpeditionEndpoints(
+                new ExpeditionService(store, users, items, lock, rules, characters, ExpeditionRulesTest.NO_OBSTACLE,
+                        luck).withEvents(events).withClock(clock).withXpBoosts(boosts, potionChance),
+                rules, characters, events, users);
+    }
+
+    private XpBoostService xpBoosts() {
+        return new XpBoostService(new InMemoryXpBoosts(), users, items, lock, 1.5, Duration.ofMinutes(30))
+                .withClock(clock);
+    }
+
+    @Test
+    void theExperienceBonusWhenTheChestIsOpenedRaisesTheExperience() throws Exception {
+        XpBoostService boosts = xpBoosts();
+        ExpeditionEndpoints boosted = boosted(boosts, 0);
+        JsonNode sent = call(boosted.startExpedition(),
+                "\"private_key\":\"" + PRIV + "\",\"location\":\"mordak\",\"difficulty\":4,\"character\":1");
+        // the bonus counts when the chest is opened, not when the expedition is sent
+        boosts.extendLocked(PUB, Duration.ofHours(2)).await().indefinitely();
+        now = now.plus(Duration.ofHours(1));
+        JsonNode xp = call(boosted.generateItemsForUser(), "\"private_key\":\"" + PRIV + "\",\"expedition_id\":\""
+                + sent.at("/payload/expeditionId").asText() + "\"").at("/payload/xp");
+        assertEquals(60, xp.get("gained").asInt(), "40 x 1.5");
+        assertEquals(60, crews.cache.get(PUB).xp(1));
+    }
+
+    @Test
+    void anExpeditionDoneToItsEndMayBringBackAPotionOfExperience() throws Exception {
+        ExpeditionEndpoints boosted = boosted(xpBoosts(), 1000);
+        JsonNode sent = call(boosted.startExpedition(),
+                "\"private_key\":\"" + PRIV + "\",\"location\":\"mordak\",\"difficulty\":4,\"character\":1");
+        now = now.plus(Duration.ofHours(1));
+        JsonNode found = call(boosted.generateItemsForUser(), "\"private_key\":\"" + PRIV
+                + "\",\"expedition_id\":\"" + sent.at("/payload/expeditionId").asText() + "\"").at("/payload/items");
+        long potions = 0;
+        for (JsonNode item : found) {
+            if (XpPotion.NAME.equals(item.get("name").asText())) {
+                potions++;
+                assertEquals(XpPotion.GRAPHICS, item.get("graphics").asInt());
+                assertTrue(item.get("stats").isNull());
+            }
+        }
+        assertEquals(1, potions);
     }
 
     @Test

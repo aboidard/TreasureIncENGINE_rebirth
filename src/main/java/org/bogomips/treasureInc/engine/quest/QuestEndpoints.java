@@ -64,12 +64,15 @@ class QuestEndpoints {
                 reward.put("money", result.quest().money());
                 reward.put("gems", result.quest().gems());
                 reward.put("items", result.items().stream().map(ItemInfo::toMap).toList());
+                reward.put("xpBoostMinutes", result.quest().xpBoostMinutes());
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("quest", result.quest().id());
                 payload.put("money", result.money());
                 payload.put("gems", result.gems());
                 payload.put("reward", reward);
                 payload.put("quests", quests.toMap(result.state()));
+                // the experience bonus of the user afterwards (null without one)
+                payload.put("xpBoost", quests.toMap(result.xpBoost()));
                 yield Protocol.reply(200, "OK", payload);
             }
         });
