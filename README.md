@@ -338,8 +338,9 @@ l'envoi. Le code est dans le paquet `boost` (`XpBoostService`).
   de la potion dorée (74) et la rareté `rare`. `useItem` la consomme (retirée de Redis et de la base) et donne
   `engine.xp-boost.potion-duration` (30 min) de bonus. Tout autre objet est refusé (422). Une expédition menée jusqu'au
   dernier étage a `engine.xp-boost.potion-chance` (20 ‰) de chances d'en rapporter une dans son dernier coffre.
-- **Quêtes.** Les quêtes quotidiennes de combat (`floors`, `clears`, `monsters`) donnent 30 min de bonus
-  (`reward.xpBoostMinutes`), utilisé tout de suite quand la quête est récupérée.
+- **Quêtes.** Chaque tableau quotidien a exactement une quête, tirée au hasard avec lui (jamais le `daily_bonus`),
+  qui donne 30 min de bonus (`reward.xpBoostMinutes`), utilisé tout de suite quand la quête est récupérée. Un tableau
+  enregistré sans elle en reçoit une à sa lecture. Les quêtes hebdomadaires n'en donnent jamais.
 - **Pas de cumul.** Un deuxième bonus n'augmente pas le facteur : sa durée s'ajoute à ce qui reste.
 - **Stockage.** Seulement dans Redis, comme les quêtes : `treasure_inc.xp_boost.<publicKey>` = `<fin>|<depuis>` (ISO-8601),
   qui expire à la fin du bonus. Rien à écrire en base.

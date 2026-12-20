@@ -53,24 +53,11 @@ public final class QuestCatalog {
      * @param money what claiming the quest pays
      * @param items how many items claiming the quest gives
      * @param gems  how many gems claiming the quest gives
-     * @param xpBoostMinutes how many minutes of experience bonus claiming the quest gives (0: none), used at once
-     *                       like a potion of experience (see XpBoostService)
      */
-    public record Definition(String id, Scope scope, Metric metric, int goal, int money, int items, int gems,
-                             int xpBoostMinutes) {
-
-        /** A quest that gives no experience bonus. */
-        public Definition(String id, Scope scope, Metric metric, int goal, int money, int items, int gems) {
-            this(id, scope, metric, goal, money, items, gems, 0);
-        }
-
-        /** The same quest giving this experience bonus. */
-        Definition withXpBoost(int minutes) {
-            return new Definition(id, scope, metric, goal, money, items, gems, minutes);
-        }
+    public record Definition(String id, Scope scope, Metric metric, int goal, int money, int items, int gems) {
     }
 
-    /** The minutes of experience bonus of the daily quests that give one (the fights: floors, clears, monsters). */
+    /** The minutes of experience bonus of the one quest of each daily board that gives it (see QuestBoards). */
     public static final int DAILY_XP_BOOST_MINUTES = 30;
 
     /**
@@ -81,9 +68,9 @@ public final class QuestCatalog {
 
     private static final List<Definition> ALL = List.of(
             daily(Metric.EXPEDITIONS, 5, 1500, 2),
-            daily(Metric.FLOORS, 25, 1500, 2).withXpBoost(DAILY_XP_BOOST_MINUTES),
-            daily(Metric.CLEARS, 3, 2000, 2).withXpBoost(DAILY_XP_BOOST_MINUTES),
-            daily(Metric.MONSTERS, 20, 2500, 3).withXpBoost(DAILY_XP_BOOST_MINUTES),
+            daily(Metric.FLOORS, 25, 1500, 2),
+            daily(Metric.CLEARS, 3, 2000, 2),
+            daily(Metric.MONSTERS, 20, 2500, 3),
             daily(Metric.ITEMS, 100, 2500, 3),
             daily(Metric.EQUIPMENT, 2, 2000, 2),
             daily(Metric.RECRUITS, 20, 5000, 3),

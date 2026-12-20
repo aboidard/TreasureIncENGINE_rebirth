@@ -64,7 +64,7 @@ class QuestEndpoints {
                 reward.put("money", result.quest().money());
                 reward.put("gems", result.quest().gems());
                 reward.put("items", result.items().stream().map(ItemInfo::toMap).toList());
-                reward.put("xpBoostMinutes", result.quest().xpBoostMinutes());
+                reward.put("xpBoostMinutes", result.xpBoostMinutes());
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("quest", result.quest().id());
                 payload.put("money", result.money());

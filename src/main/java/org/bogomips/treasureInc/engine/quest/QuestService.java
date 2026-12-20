@@ -80,20 +80,21 @@ public class QuestService {
                 return boards.saveLocked(publicKey, claimed)
                         .flatMap(v -> users.credit(publicKey, quest.money(), quest.gems(), true))
                         .flatMap(paid -> items.generateLocked(publicKey, privateKey, quest.items())
-                                .flatMap(given -> xpBoostLocked(publicKey, quest)
+                                .flatMap(given -> xpBoostLocked(publicKey, entry.xpBoostMinutes())
                                         .map(boost -> new ClaimResult(ClaimResult.Status.OK, quest, paid.money(),
-                                                paid.gems(), given, claimed, boost))));
+                                                paid.gems(), given, claimed, boost,
+                                                entry.xpBoostMinutes()))));
             });
         }));
     }
 
     /** The experience bonus of the quest, used at once: the bonus of the user afterwards (null without one). */
-    private Uni<XpBoost> xpBoostLocked(String publicKey, Definition quest) {
+    private Uni<XpBoost> xpBoostLocked(String publicKey, int minutes) {
         if (boosts == null) {
             return Uni.createFrom().nullItem();
         }
-        return quest.xpBoostMinutes() <= 0 ? boosts.current(publicKey)
-                : boosts.extendLocked(publicKey, Duration.ofMinutes(quest.xpBoostMinutes()));
+        return minutes <= 0 ? boosts.current(publicKey)
+                : boosts.extendLocked(publicKey, Duration.ofMinutes(minutes));
     }
 
     /**
@@ -128,16 +129,16 @@ public class QuestService {
         m.put("progress", entry.progress());
         m.put("completed", entry.completed());
         m.put("claimed", entry.claimed());
-        m.put("reward", reward(quest));
+        m.put("reward", reward(quest, entry.xpBoostMinutes()));
         return m;
     }
 
-    static Map<String, Object> reward(Definition quest) {
+    static Map<String, Object> reward(Definition quest, int xpBoostMinutes) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("money", quest.money());
         m.put("items", quest.items());
         m.put("gems", quest.gems());
-        m.put("xpBoostMinutes", quest.xpBoostMinutes());
+        m.put("xpBoostMinutes", xpBoostMinutes);
         return m;
     }
 
@@ -149,12 +150,12 @@ public class QuestService {
      * without one).
      */
     public record ClaimResult(Status status, Definition quest, int money, int gems, List<ItemInfo> items,
-                              State state, XpBoost xpBoost) {
+                              State state, XpBoost xpBoost, int xpBoostMinutes) {
 
         public enum Status { OK, UNAUTHORIZED, NOT_FOUND, NOT_COMPLETED, ALREADY_CLAIMED }
 
         static ClaimResult refused(Status status) {
-            return new ClaimResult(status, null, 0, 0, List.of(), null, null);
+            return new ClaimResult(status, null, 0, 0, List.of(), null, null, 0);
         }
     }
 }
