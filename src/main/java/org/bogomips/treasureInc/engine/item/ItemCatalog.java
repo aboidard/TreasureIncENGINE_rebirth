@@ -20,6 +20,9 @@ import java.util.regex.Pattern;
  */
 class ItemCatalog {
 
+    /** The level of the items generated, unless the caller asks for another (a raid, say). */
+    static final int DEFAULT_LEVEL = ItemInfo.DEFAULT_LEVEL;
+
     public enum Rarity {
         COMMON("common", 1),
         UNCOMMON("uncommon", 2),
@@ -280,6 +283,11 @@ class ItemCatalog {
 
     /** An item of this rarity, otherwise made like {@link #generate(int)}. */
     public ItemInfo generate(int id, Rarity rarity) {
+        return generate(id, rarity, DEFAULT_LEVEL);
+    }
+
+    /** An item of this rarity and level: the stats of an equipment are those of the level (see ItemStatsTable). */
+    public ItemInfo generate(int id, Rarity rarity, int level) {
         int price = price(rarity);
         if (equipmentKinds.isEmpty() || random.nextDouble() * 100 >= equipableChance) {
             String now = Instant.now().toString();
@@ -287,31 +295,36 @@ class ItemCatalog {
             int sprite = random.nextInt(Math.min(graphicsCount, Equipment.SHEET_SPRITES));
             String[] name = itemName(nouns(rarity), rarity, random);
             return new ItemInfo(id, name[0], name[1], randomDescription(rarity, random), sprite, price,
-                    rarity.value(), now, now, null);
+                    rarity.value(), now, now, null, level);
         }
-        return equipment(id, rarity, price);
+        return equipment(id, rarity, price, level);
     }
 
     /** An equipment of this rarity, whatever the chance of one: what the shop sells. */
     public ItemInfo generateEquipment(int id, Rarity rarity) {
+        return generateEquipment(id, rarity, DEFAULT_LEVEL);
+    }
+
+    /** An equipment of this rarity and level. */
+    public ItemInfo generateEquipment(int id, Rarity rarity, int level) {
         if (equipmentKinds.isEmpty()) {
             throw new IllegalStateException("the client has no sprite of equipment: see engine.items.graphics-count");
         }
-        return equipment(id, rarity, price(rarity));
+        return equipment(id, rarity, price(rarity), level);
     }
 
     private int price(Rarity rarity) {
         return (random.nextInt(1000) + 1000) * rarity.coef();
     }
 
-    private ItemInfo equipment(int id, Rarity rarity, int price) {
+    private ItemInfo equipment(int id, Rarity rarity, int price, int level) {
         String now = Instant.now().toString();
         Kind kind = equipmentKinds.get(random.nextInt(equipmentKinds.size()));
         List<Integer> sprites = equipmentSprites.get(kind);
         String[] name = itemName(kind.nouns, rarity, random);
         return new ItemInfo(id, name[0], name[1], randomDescription(rarity, random),
                 sprites.get(random.nextInt(sprites.size())), price, rarity.value(), now, now,
-                Equipment.randomStats(kind, rarity, random));
+                Equipment.randomStats(kind, rarity, level, random), level);
     }
 
     /**
@@ -334,7 +347,7 @@ class ItemCatalog {
                 : new String[] {item.name(), item.adjective()};
         return new ItemInfo(item.id(), name[0], name[1], item.description(),
                 item.graphics(), item.price(), item.rarity(), item.createdAt(), Instant.now().toString(),
-                Equipment.randomStats(kind, rarity, random));
+                Equipment.randomStats(kind, rarity, item.level(), random), item.level());
     }
 
     /**
@@ -356,7 +369,7 @@ class ItemCatalog {
                 .orElse(nouns(rarity));
         String[] name = itemName(nouns, rarity, random);
         return new ItemInfo(item.id(), name[0], name[1], randomDescription(rarity, random), item.graphics(),
-                item.price(), item.rarity(), item.createdAt(), item.updatedAt(), item.stats());
+                item.price(), item.rarity(), item.createdAt(), item.updatedAt(), item.stats(), item.level());
     }
 
     /** Whether a text of an item is a key of strings.csv (see {@link ItemInfo}). */
