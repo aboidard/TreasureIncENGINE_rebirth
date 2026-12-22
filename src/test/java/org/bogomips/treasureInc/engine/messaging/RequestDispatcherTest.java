@@ -38,7 +38,7 @@ class RequestDispatcherTest {
                 "getSettings", "setMaintenance", "setMinClientVersion", "getEvents", "startEventExpedition", "startRaid",
                 "listEvents", "saveEvent", "deleteEvent", "getForgeCosts", "forgeItem", "listPortals", "savePortal",
                 "deletePortal", "listGameCharacters", "saveGameCharacter", "getTutorial", "setTutorialStep",
-                "startTutorialExpedition", "tutorialRecruit", "getShop", "buyShopItem", "useItem"),
+                "startTutorialExpedition", "tutorialRecruit", "getShop", "buyShopItem", "useItem", "startMine", "finishMine"),
                 dispatcher.knownTypes());
     }
 

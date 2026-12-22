@@ -203,6 +203,43 @@ engine:
     # how often every engine instance reads the settings (maintenance, oldest client version) again from Redis:
     # a change made from Maestro on one instance reaches the others within this time
     refresh: 5s
+  mine:
+    # the mine, a match 3 played in the client (see the README, « La mine »). location: the location whose chances of
+    # rarity its chests have (one item a chest)
+    location: mordak
+    # how long a game under way waits to be brought back, and its outcome is kept for a client that asks again
+    ttl: 24h
+    bill:
+      # the boat hired to bring the loot home, in gold. An item costs about 20 % of what it sells for (1000..1999 x 1,
+      # 2, 5, 20 or 100), a unit of material material; all this times the rate, in percent, of the smallest boat that
+      # carries the load (item-load for an item, 1 for a unit of material). Even in the biggest boat a common item
+      # costs less (660) than the least it sells for
+      items:
+        common: 300
+        uncommon: 600
+        rare: 1200
+        epic: 2400
+        legendary: 4800
+      material: 5
+      item-load: 10
+      # name: known by the client (match3.boat.<name>); only the last one has no max-load
+      boats:
+        - { name: rowboat, max-load: 50, rate: 100 }
+        - { name: sloop, max-load: 120, rate: 130 }
+        - { name: brig, max-load: 250, rate: 170 }
+        - { name: galleon, rate: 220 }
+    limits:
+      # what a player cannot go beyond in the time the engine measured (plus margin-seconds): it only stops impossible
+      # numbers. A good player finds about 1 unit of material a second; the client leaves 3 seconds between two
+      # meetings, the walk to them not counted
+      margin-seconds: 10
+      materials-per-second: 10
+      materials-margin: 100
+      encounter-seconds: 3
+      encounters-margin: 2
+  materials:
+    # how long the materials read from the database stay in Redis; no expiry while a change waits for the sync
+    cache-ttl-seconds: 300
   sync:
     # how often the scheduler looks at the logged users
     check-interval: 30s

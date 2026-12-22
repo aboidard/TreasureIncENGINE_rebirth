@@ -47,7 +47,7 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | Type | Paramètres | Réponse (`payload`) |
 |---|---|---|
 | `createUser` | — | 201 `{user}` (clé privée renvoyée une seule fois ; `user.money` et `user.gems`) |
-| `login` | `user`, `private_key` | 200 `{user, xpBoost}`, avec `user.expeditions` : les expéditions en cours (voir plus bas) ; `xpBoost` : bonus d'expérience en cours, `null` sans bonus (voir « Bonus d'expérience ») · 401 |
+| `login` | `user`, `private_key` | 200 `{user, xpBoost}`, avec `user.expeditions` : les expéditions en cours (voir plus bas) et `user.materials` : `{ore, plant}` (voir « La mine ») ; `xpBoost` : bonus d'expérience en cours, `null` sans bonus (voir « Bonus d'expérience ») · 401 |
 | `getItems` | `user`, `page` (dès 1), `limit` (≤ 100) | 200 `{items, page, limit, total}` · 404 |
 | `getPrivateItems` | idem + `private_key` | idem · 401 |
 | `sellItems` | `user`, `private_key`, `items: [{id}]` | 200 `{totalPrice, money}` · 401 · 404 |
@@ -66,6 +66,8 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `forgeItem` | `user`, `private_key`, `item` (id) | 200 `{item, money, cost}` · 401 · 402 `{money, cost}` · 404 (objet absent ou d'un autre joueur) · 409 (objet déjà équipable) |
 | `getShop` | `user`, `private_key` | 200 `{day, resetIn, money, gems, mystery, daily, maps}` (voir « Boutique ») · 401 |
 | `buyShopItem` | `user`, `private_key`, `shelf` (`potion` ; `mystery` ou `map`, avec `rarity` ; `daily`, avec `slot` et `day`) | 200 `{price, currency, item, money, gems, shop}` · 401 · 402 `{price, currency, balance}` · 404 (pas en vente) · 409 (les objets de ce jour ne sont plus là) · 410 (épuisé pour aujourd'hui) |
+| `startMine` | `user`, `private_key`, `character` | 200 `{mine, character}` (voir « La mine ») · 400 · 401 · 404 (personnage non recruté) · 409 (personnage en expédition) |
+| `finishMine` | `user`, `private_key`, `mine`, `plants`, `ore`, `monsters`, `chests` | 200 `{items, ore, plant, monsters, chests, bill, fullPrice, left, money, materials}` · 400 · 401 · 404 (pas la dernière partie du joueur) |
 | `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money`) |
 | `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut) | 200 `{draws, currency, gems ou money, characters}` · 401 · 402 `{currency, gems ou money}` (solde insuffisant) · 404 (portail inconnu ou désactivé) |
 | `getQuests` | `user`, `private_key` | 200 `{claimable, daily, weekly}` (voir « Quêtes ») · 401 |
@@ -618,6 +620,31 @@ Quatre étagères (`engine.shop`) : la potion d'XP et trois étagères avec leur
 - **Cartes au trésor** (`maps`) : 100 000, 300 000 et 1 000 000 d'or, de peu commune à épique (la légendaire n'est pas vendue : un butin légendaire doit rester exceptionnel), `max-per-day` (1) de chaque rareté par jour. La réponse donne `left` (encore achetables aujourd'hui) et `owned` (possédées).
 - **Potion d'XP** (`potion`, réponse `potions: [{price, currency, graphics}]`) : 50 000 or (`engine.shop.potion.price`), en quantité illimitée. L'achat (`shelf` : `potion`) la met dans l'inventaire sans l'utiliser (voir « Bonus d'expérience »).
 - **Persistance** : `treasure_inc.shop.<publicKey>` dans Redis, écrit dans la table `user_shops` (`state` jsonb, une ligne par joueur) par la synchronisation. Migration : `V027__user_shops.sql`.
+
+### La mine
+Un match 3 joué dans le client par un personnage disponible (`mine`, réglages `engine.mine`). Le départ est gratuit ; le moteur ne suit pas la partie : il note son début, et règle le retour.
+
+- **Une partie à la fois** (`startMine`) : elle vit dans Redis (`treasure_inc.mine.<publicKey>`, 24 h). Une nouvelle partie remplace l'ancienne, qui est perdue. Le personnage n'est pas bloqué pour autant.
+- **Le retour** (`finishMine`) : mort ou rentré, le joueur garde ce qu'il a trouvé. Le moteur tire un objet par coffre, avec les chances de `engine.mine.location` (Mordak). Une partie ne se rend qu'une fois : redemandée (réponse perdue), elle redonne le même résultat avec les soldes du moment, et rien de plus.
+- **Bornes** (`limits`) : les quantités du client ne sont pas contrôlées, sauf ce que le temps écoulé, mesuré par le moteur, rend impossible. Elles sont alors réduites, pas refusées : 10 unités de matière par seconde + 100, une rencontre (monstre ou coffre) toutes les 3 s + 2, sur le temps écoulé + 10 s.
+- **Facture** (`bill`) : la location du bateau qui rapporte le butin.
+
+```
+total = (somme des prix des objets + matières × 5) × tarif du bateau
+```
+
+| | commun | peu commun | rare | épique | légendaire | unité de matière |
+|---|---|---|---|---|---|---|
+| Prix | 300 | 600 | 1 200 | 2 400 | 4 800 | 5 |
+
+| Bateau | barque | sloop | brick | galion |
+|---|---|---|---|---|
+| Charge maximale (objet : 10, matière : 1) | 50 | 120 | 250 | sans limite |
+| Tarif | 100 % | 130 % | 170 % | 220 % |
+
+  3 communs et 40 matières : charge 70, sloop, (900 + 200) × 1,3 = **1 430 or**, pour environ 4 500 or d'objets. Même au plus gros tarif, un objet coûte moins (commun : 660) que son prix de vente le plus bas (1 000).
+- **Or insuffisant** : le joueur repart avec ce qu'il peut payer : les objets du plus rare au plus commun (un objet trop cher est laissé, un moins cher peut passer), puis les matières, minerai et plantes en proportion. `left` dit ce qui reste sur place, `fullPrice` ce qu'aurait coûté le tout. Le solde n'est jamais négatif.
+- **Matières** (`material`) : des compteurs par joueur (`ore`, `plant`), pas des objets. Redis `treasure_inc.materials.<publicKey>`, écrits dans la table `user_materials` (`counts` jsonb) par la synchronisation ; `login` les renvoie. Migration : `V029__user_materials.sql`. Ajouter une matière : une clé dans `Materials.KINDS`.
 
 ### Boîte à cadeaux
 
