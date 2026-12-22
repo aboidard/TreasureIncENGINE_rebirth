@@ -146,7 +146,7 @@ class MineEndpointsTest {
     private static MineConfig.Bill bill(List<MineConfig.Boat> boats) {
         return new MineConfig.Bill() {
             public Map<String, Integer> items() {
-                return Map.of("common", 300, "uncommon", 600, "rare", 1200, "epic", 2400, "legendary", 4800);
+                return Map.of("common", 1000, "uncommon", 2000, "rare", 5000, "epic", 20000, "legendary", 100000);
             }
             public int material() { return 5; }
             public int itemLoad() { return 10; }
@@ -160,8 +160,8 @@ class MineEndpointsTest {
             public int depthSeconds() { return 60; }
             public Duration ttl() { return Duration.ofHours(24); }
             public Bill bill() {
-                return MineEndpointsTest.bill(List.of(boat("rowboat", 50, 100), boat("sloop", 120, 130),
-                        boat("brig", 250, 170), boat("galleon", null, 220)));
+                return MineEndpointsTest.bill(List.of(boat("rowboat", 50, 100), boat("sloop", 120, 110),
+                        boat("brig", 250, 120), boat("galleon", null, 130)));
             }
             public Limits limits() {
                 return new Limits() {
@@ -204,15 +204,14 @@ class MineEndpointsTest {
     void theBillGrowsWithTheLootAndTheBoat() {
         MineBill bill = new MineBill(config().bill());
         assertEquals(new MineBill.Price("rowboat", 100, 0, 0), bill.price(List.of(), 0));
-        assertEquals(new MineBill.Price("rowboat", 100, 350, 350), bill.price(List.of(item("common")), 10));
+        assertEquals(new MineBill.Price("rowboat", 100, 1050, 1050), bill.price(List.of(item("common")), 10));
         // 3 items and 40 units: a load of 70
-        assertEquals(new MineBill.Price("sloop", 130, 1100, 1430),
+        assertEquals(new MineBill.Price("sloop", 110, 3200, 3520),
                 bill.price(List.of(item("common"), item("common"), item("common")), 40));
         assertEquals("sloop", bill.price(List.of(), 120).boat());
         assertEquals("brig", bill.price(List.of(), 121).boat());
         assertEquals("galleon", bill.price(List.of(), 251).boat());
-        // each rarity doubles the price
-        assertEquals(4800, bill.price(List.of(item("legendary")), 0).total());
+        assertEquals(100_000, bill.price(List.of(item("legendary")), 0).total());
         long last = 0;
         for (int units = 1; units < 400; units++) {
             long total = bill.price(List.of(), units).total();
@@ -222,18 +221,34 @@ class MineEndpointsTest {
     }
 
     @Test
+    void sellingTheItemsBarelyPaysTheBoat() {
+        MineBill bill = new MineBill(config().bill());
+        // what an item sells for on average: 1500 times its rarity
+        Map<String, Integer> sold = Map.of("common", 1500, "uncommon", 3000, "rare", 7500, "epic", 30_000,
+                "legendary", 150_000);
+        sold.forEach((rarity, value) -> {
+            for (int others : List.of(0, 60, 150, 300)) {
+                // the item alone, in each of the boats
+                double part = (bill.price(List.of(item(rarity)), others).total()
+                        - bill.price(List.of(), others).total()) / (double) value;
+                assertTrue(part >= 0.6 && part < 1, rarity + " with " + others + " units: " + part);
+            }
+        });
+    }
+
+    @Test
     void theBestItemsComeFirstWhenTheGoldIsShort() {
         MineBill bill = new MineBill(config().bill());
         MineBill.Share share = bill.affordable(
-                List.of(item("common"), item("rare"), item("common"), item("uncommon")), 30, 10, 2150);
+                List.of(item("common"), item("rare"), item("common"), item("uncommon")), 30, 10, 8050);
         assertEquals(List.of("rare", "uncommon", "common"), share.items().stream().map(ItemInfo::rarity).toList());
         assertEquals(List.of("common"), share.left().stream().map(ItemInfo::rarity).toList());
         // 50 left: 10 units, ore and plants in the proportion of what was found
         assertEquals(8, share.ore());
         assertEquals(2, share.plants());
-        assertEquals(2150, share.price().total());
+        assertEquals(8050, share.price().total());
         // an item too dear is left, a cheaper one is taken
-        MineBill.Share poor = bill.affordable(List.of(item("epic"), item("common")), 0, 0, 300);
+        MineBill.Share poor = bill.affordable(List.of(item("epic"), item("common")), 0, 0, 1000);
         assertEquals(List.of("common"), poor.items().stream().map(ItemInfo::rarity).toList());
     }
 
@@ -279,14 +294,14 @@ class MineEndpointsTest {
         assertEquals(25, payload.get("ore").asInt());
         assertEquals(15, payload.get("plant").asInt());
         assertEquals("sloop", payload.at("/bill/boat").asText());
-        assertEquals(1100, payload.at("/bill/subtotal").asInt());
-        assertEquals(1430, payload.at("/bill/total").asInt());
-        assertEquals(1430, payload.get("fullPrice").asInt());
-        assertEquals(900, payload.at("/bill/lines/0/total").asInt());
+        assertEquals(3200, payload.at("/bill/subtotal").asInt());
+        assertEquals(3520, payload.at("/bill/total").asInt());
+        assertEquals(3520, payload.get("fullPrice").asInt());
+        assertEquals(3000, payload.at("/bill/lines/0/total").asInt());
         assertEquals(0, payload.at("/left/items").size());
-        assertEquals(98_570, payload.get("money").asInt());
+        assertEquals(96_480, payload.get("money").asInt());
         assertEquals("{\"ore\":25,\"plant\":15}", payload.get("materials").toString());
-        assertEquals(98_570, balance());
+        assertEquals(96_480, balance());
         assertEquals(3, itemLists.get(PUB).items().size());
         assertTrue(sessions.get(PUB).dirty());
     }
@@ -299,12 +314,12 @@ class MineEndpointsTest {
         // the client did not get the answer, and asks again (or tries to get more)
         JsonNode second = finish(game, 500, 500, 6, 9);
         assertEquals(first, second);
-        assertEquals(98_570, balance());
+        assertEquals(96_480, balance());
         assertEquals(3, itemLists.get(PUB).items().size());
         assertEquals(25, cached.get(PUB).materials().of(Materials.ORE));
         // the balances are those of now
         users.credit(PUB, 1000, true).await().indefinitely();
-        assertEquals(99_570, finish(game, 0, 0, 0, 0).at("/payload/money").asInt());
+        assertEquals(97_480, finish(game, 0, 0, 0, 0).at("/payload/money").asInt());
     }
 
     @Test
@@ -319,7 +334,7 @@ class MineEndpointsTest {
 
     @Test
     void leavesWhatThePlayerCannotPayFor() throws Exception {
-        money = 700;
+        money = 2100;
         String game = start();
         now = now.plusSeconds(120);
         JsonNode payload = finish(game, 0, 100, 6, 3).get("payload");
@@ -329,7 +344,7 @@ class MineEndpointsTest {
         assertEquals(80, payload.at("/left/ore").asInt());
         assertEquals(0, payload.get("money").asInt());
         // 3 items and 100 units: a load of 130 takes a brig
-        assertEquals((900 + 500) * 170 / 100, payload.get("fullPrice").asInt());
+        assertEquals((3000 + 500) * 120 / 100, payload.get("fullPrice").asInt());
         assertEquals(0, balance());
 
         // with no gold at all, everything stays there
@@ -389,8 +404,8 @@ class MineEndpointsTest {
         JsonNode payload = call(endpoints.startMine(), AUTH + ",\"character\":1").get("payload");
         assertEquals(3, payload.get("depths").asInt());
         assertEquals("{\"itemLoad\":10,\"boats\":[{\"name\":\"rowboat\",\"maxLoad\":50,\"rate\":100},"
-                + "{\"name\":\"sloop\",\"maxLoad\":120,\"rate\":130},{\"name\":\"brig\",\"maxLoad\":250,\"rate\":170},"
-                + "{\"name\":\"galleon\",\"rate\":220}]}", payload.get("cargo").toString());
+                + "{\"name\":\"sloop\",\"maxLoad\":120,\"rate\":110},{\"name\":\"brig\",\"maxLoad\":250,\"rate\":120},"
+                + "{\"name\":\"galleon\",\"rate\":130}]}", payload.get("cargo").toString());
     }
 
     @Test

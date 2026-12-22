@@ -637,14 +637,14 @@ total = (somme des prix des objets + matières × 5) × tarif du bateau
 
 | | commun | peu commun | rare | épique | légendaire | unité de matière |
 |---|---|---|---|---|---|---|
-| Prix | 300 | 600 | 1 200 | 2 400 | 4 800 | 5 |
+| Prix | 1 000 | 2 000 | 5 000 | 20 000 | 100 000 | 5 |
 
 | Bateau | barque | sloop | brick | galion |
 |---|---|---|---|---|
 | Charge maximale (objet : 10, matière : 1) | 50 | 120 | 250 | sans limite |
-| Tarif | 100 % | 130 % | 170 % | 220 % |
+| Tarif | 100 % | 110 % | 120 % | 130 % |
 
-  3 communs et 40 matières : charge 70, sloop, (900 + 200) × 1,3 = **1 430 or**, pour environ 4 500 or d'objets. Même au plus gros tarif, un objet coûte moins (commun : 660) que son prix de vente le plus bas (1 000).
+  3 communs et 40 matières : charge 70, sloop, (3 000 + 200) × 1,1 = **3 520 or**, pour environ 4 500 or d'objets. La vente des objets doit à peine rembourser le bateau : un objet coûte son prix de vente le plus bas, avant le tarif du bateau, et une sortie, matières comprises, environ 80 à 90 % de ses objets. C'est une moyenne : le prix de vente étant tiré entre 1 000 et 1 999 (× la rareté), une sortie malchanceuse peut coûter un peu plus qu'elle ne rapporte.
 - **Or insuffisant** : le joueur repart avec ce qu'il peut payer : les objets du plus rare au plus commun (un objet trop cher est laissé, un moins cher peut passer), puis les matières, minerai et plantes en proportion. `left` dit ce qui reste sur place, `fullPrice` ce qu'aurait coûté le tout. Le solde n'est jamais négatif.
 - **Matières** (`material`) : des compteurs par joueur (`ore`, `plant`), pas des objets. Redis `treasure_inc.materials.<publicKey>`, écrits dans la table `user_materials` (`counts` jsonb) par la synchronisation ; `login` les renvoie. Migration : `V029__user_materials.sql`. Ajouter une matière : une clé dans `Materials.KINDS`.
 

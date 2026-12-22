@@ -212,24 +212,25 @@ engine:
     # how long a game under way waits to be brought back, and its outcome is kept for a client that asks again
     ttl: 24h
     bill:
-      # the boat hired to bring the loot home, in gold. An item costs about 20 % of what it sells for (1000..1999 x 1,
-      # 2, 5, 20 or 100), a unit of material material; all this times the rate, in percent, of the smallest boat that
-      # carries the load (item-load for an item, 1 for a unit of material). Even in the biggest boat a common item
-      # costs less (660) than the least it sells for
+      # the boat hired to bring the loot home, in gold. Selling the items should barely pay it back: an item costs the
+      # least it sells for (1000..1999 x 1, 2, 5, 20 or 100), a unit of material material; all this times the rate, in
+      # percent, of the smallest boat that carries the load (item-load for an item, 1 for a unit of material). With the
+      # materials, a trip costs about 80 to 90 % of its items on average; with items that sell badly, it may cost a little more
+      # than they are worth
       items:
-        common: 300
-        uncommon: 600
-        rare: 1200
-        epic: 2400
-        legendary: 4800
+        common: 1000
+        uncommon: 2000
+        rare: 5000
+        epic: 20000
+        legendary: 100000
       material: 5
       item-load: 10
       # name: known by the client (match3.boat.<name>); only the last one has no max-load
       boats:
         - { name: rowboat, max-load: 50, rate: 100 }
-        - { name: sloop, max-load: 120, rate: 130 }
-        - { name: brig, max-load: 250, rate: 170 }
-        - { name: galleon, rate: 220 }
+        - { name: sloop, max-load: 120, rate: 110 }
+        - { name: brig, max-load: 250, rate: 120 }
+        - { name: galleon, rate: 130 }
     limits:
       # what a player cannot go beyond in the time the engine measured (plus margin-seconds): it only stops impossible
       # numbers. A good player finds about 1 unit of material a second; the client leaves 3 seconds between two
