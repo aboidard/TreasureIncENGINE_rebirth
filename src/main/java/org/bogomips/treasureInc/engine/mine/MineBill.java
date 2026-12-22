@@ -43,6 +43,23 @@ class MineBill {
         this.config = config;
     }
 
+    /** What the client needs to show, during the game, the boat it would take: the boats and the room of an item. */
+    Map<String, Object> cargo() {
+        List<Object> boats = new ArrayList<>();
+        for (MineConfig.Boat boat : config.boats()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", boat.name());
+            // the last one has none
+            boat.maxLoad().ifPresent(max -> m.put("maxLoad", max));
+            m.put("rate", boat.rate());
+            boats.add(m);
+        }
+        Map<String, Object> cargo = new LinkedHashMap<>();
+        cargo.put("itemLoad", config.itemLoad());
+        cargo.put("boats", boats);
+        return cargo;
+    }
+
     /** The price of bringing back these items and so many units of material. */
     Price price(List<ItemInfo> items, int materials) {
         long load = (long) items.size() * config.itemLoad() + materials;

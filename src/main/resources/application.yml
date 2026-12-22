@@ -204,9 +204,11 @@ engine:
     # a change made from Maestro on one instance reaches the others within this time
     refresh: 5s
   mine:
-    # the mine, a match 3 played in the client (see the README, « La mine »). location: the location whose chances of
-    # rarity its chests have (one item a chest)
-    location: mordak
+    # the mine, a match 3 played in the client (see the README, « La mine »). locations: the locations whose chances
+    # of rarity its chests have (one item a chest), by depth: the first depth-seconds, the next ones, then the last
+    # location for the rest of the game. depth-seconds: the minute after which the client makes the game harder
+    locations: [mordak, gardakan, ondrakar]
+    depth-seconds: 60
     # how long a game under way waits to be brought back, and its outcome is kept for a client that asks again
     ttl: 24h
     bill:

@@ -12,9 +12,15 @@ import java.util.Optional;
 @ConfigMapping(prefix = "engine.mine")
 public interface MineConfig {
 
-    /** The location of engine.expeditions.locations whose chances of rarity its chests have. */
-    @WithDefault("mordak")
-    String location();
+    /**
+     * The locations of engine.expeditions.locations whose chances of rarity the chests have, by depth: the first one
+     * for the chests of the first depth-seconds of the game, and so on; the last one for all those after.
+     */
+    List<String> locations();
+
+    /** How long the game stays at each depth, in seconds: the minute of the client (Match3Panel.levelSeconds). */
+    @WithDefault("60")
+    int depthSeconds();
 
     /** How long a game not brought back is kept, and the outcome of the last one (to answer a client that asks again). */
     @WithDefault("24h")

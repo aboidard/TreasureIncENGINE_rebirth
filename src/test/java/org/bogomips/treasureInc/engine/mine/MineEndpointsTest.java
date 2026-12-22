@@ -39,7 +39,9 @@ class MineEndpointsTest {
 
     private static final String PUB = "12345678900";
     private static final String AUTH = "\"user\":\"" + PUB + "\",\"private_key\":\"secret\"";
-    private static final List<Integer> ONLY_COMMON = List.of(1000, 0, 0, 0, 0);
+    /** A rarity for each depth, so that an item tells where its chest was. */
+    private static final List<List<Integer>> LOOTS = List.of(
+            List.of(1000, 0, 0, 0, 0), List.of(0, 1000, 0, 0, 0), List.of(0, 0, 1000, 0, 0));
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final Map<String, CachedSession> sessions = new HashMap<>();
@@ -128,7 +130,7 @@ class MineEndpointsTest {
     };
 
     private final MineService service = new MineService(store, users, items, materials,
-            new CharacterService(crews, items, users, lock, activity), activity, lock, config(), ONLY_COMMON, clock);
+            new CharacterService(crews, items, users, lock, activity), activity, lock, config(), LOOTS, clock);
     private final MineEndpoints endpoints = new MineEndpoints(service);
 
     // ---- the values of application.yml
@@ -154,7 +156,8 @@ class MineEndpointsTest {
 
     private static MineConfig config() {
         return new MineConfig() {
-            public String location() { return "mordak"; }
+            public List<String> locations() { return List.of("mordak", "gardakan", "ondrakar"); }
+            public int depthSeconds() { return 60; }
             public Duration ttl() { return Duration.ofHours(24); }
             public Bill bill() {
                 return MineEndpointsTest.bill(List.of(boat("rowboat", 50, 100), boat("sloop", 120, 130),
@@ -352,20 +355,86 @@ class MineEndpointsTest {
 
     @Test
     void cutsWhatTheTimeMakesImpossible() throws Exception {
-        MineService.Found minute = service.possible(new MineService.Found(60, 60, 8, 6), Duration.ofSeconds(60));
-        assertEquals(new MineService.Found(60, 60, 8, 6), minute, "a very fast player loses nothing");
+        MineService.Found minute = service.possible(new MineService.Found(60, 60, 8, 6, List.of(6, 0, 0)), Duration.ofSeconds(60));
+        assertEquals(new MineService.Found(60, 60, 8, 6, List.of(6, 0, 0)), minute, "a very fast player loses nothing");
         // 70 seconds with the margin: 800 units, 25 meetings
-        assertEquals(new MineService.Found(0, 800, 0, 25), service.possible(
-                new MineService.Found(Integer.MAX_VALUE, Integer.MAX_VALUE, 1000, 1000), Duration.ofSeconds(60)));
+        assertEquals(new MineService.Found(0, 800, 0, 25, List.of(25, 0, 0)), service.possible(
+                new MineService.Found(Integer.MAX_VALUE, Integer.MAX_VALUE, 1000, 1000, List.of()), Duration.ofSeconds(60)));
         // a clock that goes back
-        assertEquals(new MineService.Found(0, 200, 0, 5), service.possible(
-                new MineService.Found(1, 5000, 9, 9), Duration.ofSeconds(-30)));
+        assertEquals(new MineService.Found(0, 200, 0, 5, List.of(5, 0, 0)), service.possible(
+                new MineService.Found(1, 5000, 9, 9, List.of(3, 3, 3)), Duration.ofSeconds(-30)));
         money = 2_000_000_000;
         String game = start();
         JsonNode payload = finish(game, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE)
                 .get("payload");
         assertEquals(5, payload.get("items").size());
         assertEquals(200, payload.get("ore").asInt() + payload.get("plant").asInt());
+    }
+
+    // ---- the depth of the chests
+
+    private List<Integer> depths(int seconds, int chests, Integer... claimed) {
+        return service.possible(new MineService.Found(0, 0, 0, chests, List.of(claimed)), Duration.ofSeconds(seconds))
+                .chestDepths();
+    }
+
+    private static List<String> rarities(JsonNode payload) {
+        List<String> rarities = new ArrayList<>();
+        payload.get("items").forEach(item -> rarities.add(item.get("rarity").asText()));
+        return rarities;
+    }
+
+    @Test
+    void theStartTellsTheBoatsAndTheDepths() throws Exception {
+        JsonNode payload = call(endpoints.startMine(), AUTH + ",\"character\":1").get("payload");
+        assertEquals(3, payload.get("depths").asInt());
+        assertEquals("{\"itemLoad\":10,\"boats\":[{\"name\":\"rowboat\",\"maxLoad\":50,\"rate\":100},"
+                + "{\"name\":\"sloop\",\"maxLoad\":120,\"rate\":130},{\"name\":\"brig\",\"maxLoad\":250,\"rate\":170},"
+                + "{\"name\":\"galleon\",\"rate\":220}]}", payload.get("cargo").toString());
+    }
+
+    @Test
+    void eachChestHasTheChancesOfItsDepth() throws Exception {
+        String game = start();
+        now = now.plusSeconds(200);
+        // the client counts by minute: the fourth one is as deep as the third
+        JsonNode payload = call(endpoints.finishMine(), AUTH + ",\"mine\":\"" + game
+                + "\",\"chests\":7,\"chestDepths\":[2,1,3,1]").get("payload");
+        assertEquals(List.of("common", "common", "rare", "rare", "rare", "rare", "uncommon"),
+                rarities(payload).stream().sorted().toList());
+        // an older client, or a game kept by it
+        String old = start();
+        now = now.plusSeconds(200);
+        assertEquals(List.of("common", "common"), rarities(finish(old, 0, 0, 0, 2).get("payload")));
+    }
+
+    @Test
+    void aChestIsNotDeeperThanTheTimeAllows() {
+        assertEquals(List.of(1, 2, 3), depths(150, 6, 1, 2, 3));
+        // 40 seconds: only the first minute; 100 seconds: not yet the third one
+        assertEquals(List.of(6, 0, 0), depths(40, 6, 1, 2, 3));
+        assertEquals(List.of(1, 5, 0), depths(100, 6, 1, 2, 3));
+        // a chest opened as soon as the depth starts is kept: the client is never ahead of the engine
+        assertEquals(List.of(0, 1, 0), depths(60, 1, 0, 1, 0));
+        assertEquals(List.of(0, 0, 1), depths(120, 1, 0, 0, 1));
+        // 5 seconds in the third minute (15 with the margin): 7 meetings there, the others were above
+        assertEquals(List.of(0, 13, 7), depths(125, 20, 0, 0, 20));
+        // the total is what counts, whatever the shares say
+        assertEquals(List.of(2, 0, 0), depths(300, 2));
+        assertEquals(List.of(3, 1, 0), depths(300, 4, 0, 1));
+        assertEquals(List.of(0, 0, 2), depths(300, 2, 5, 5, 5));
+        assertEquals(List.of(0, 0, 9), depths(300, 9, 0, 0, Integer.MAX_VALUE, Integer.MAX_VALUE));
+    }
+
+    @Test
+    void refusesWrongDepths() throws Exception {
+        String game = start();
+        for (String wrong : List.of("3", "[-1]", "[1.5]", "[\"1\"]", "{}")) {
+            assertEquals(400, call(endpoints.finishMine(), AUTH + ",\"mine\":\"" + game + "\",\"chests\":1,"
+                    + "\"chestDepths\":" + wrong).get("status").asInt());
+        }
+        assertEquals(200, call(endpoints.finishMine(), AUTH + ",\"mine\":\"" + game + "\",\"chests\":1,"
+                + "\"chestDepths\":null").get("status").asInt());
     }
 
     @Test

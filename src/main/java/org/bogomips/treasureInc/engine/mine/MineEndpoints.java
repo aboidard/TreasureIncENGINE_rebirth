@@ -7,6 +7,9 @@ import jakarta.enterprise.inject.Produces;
 import org.bogomips.treasureInc.engine.messaging.Protocol;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** The mine (the match 3): a game starts ({@code startMine}), then is brought back ({@code finishMine}). */
@@ -33,8 +36,14 @@ class MineEndpoints {
                 case UNAUTHORIZED -> Protocol.unauthorized();
                 case NOT_FOUND -> Protocol.reply(404, "Unknown character");
                 case BUSY -> Protocol.reply(409, "This character is already on an expedition");
-                case OK -> Protocol.reply(200, "OK", Map.of("mine", start.game().id(),
-                        "character", start.game().character()));
+                case OK -> {
+                    Map<String, Object> payload = new LinkedHashMap<>();
+                    payload.put("mine", start.game().id());
+                    payload.put("character", start.game().character());
+                    payload.put("depths", mine.depths());
+                    payload.put("cargo", mine.cargo());
+                    yield Protocol.reply(200, "OK", payload);
+                }
             });
         });
     }
@@ -50,11 +59,13 @@ class MineEndpoints {
             Integer ore = count(params, "ore");
             Integer monsters = count(params, "monsters");
             Integer chests = count(params, "chests");
+            List<Integer> chestDepths = counts(params, "chestDepths");
             if (publicKey == null || privateKey == null || game == null || plants == null || ore == null
-                    || monsters == null || chests == null) {
+                    || monsters == null || chests == null || chestDepths == null) {
                 return Uni.createFrom().item(Protocol.badRequest());
             }
-            return mine.finish(publicKey, privateKey, game, new MineService.Found(plants, ore, monsters, chests))
+            return mine.finish(publicKey, privateKey, game, new MineService.Found(plants, ore, monsters, chests,
+                            chestDepths))
                     .map(finish -> switch (finish.status()) {
                         case UNAUTHORIZED -> Protocol.unauthorized();
                         case NOT_FOUND, BUSY -> Protocol.reply(404, "Unknown game");
@@ -67,5 +78,24 @@ class MineEndpoints {
     private static Integer count(JsonNode params, String field) {
         Integer count = Protocol.integer(params, field, 0);
         return count == null || count < 0 ? null : count;
+    }
+
+    /** A list of counts, empty when absent; null when it is not a list of positive integers. */
+    private static List<Integer> counts(JsonNode params, String field) {
+        JsonNode list = params.get(field);
+        if (list == null || list.isNull()) {
+            return List.of();
+        }
+        if (!list.isArray()) {
+            return null;
+        }
+        List<Integer> counts = new ArrayList<>();
+        for (JsonNode n : list) {
+            if (!n.isIntegralNumber() || !n.canConvertToInt() || n.intValue() < 0) {
+                return null;
+            }
+            counts.add(n.intValue());
+        }
+        return counts;
     }
 }

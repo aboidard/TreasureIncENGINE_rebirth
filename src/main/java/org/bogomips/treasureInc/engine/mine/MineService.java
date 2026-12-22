@@ -15,14 +15,17 @@ import org.bogomips.treasureInc.engine.user.UserService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.IntStream;
 
 /**
  * The mine: a match 3 played in the client, for free, by a character that is not on an expedition. The engine notes
- * when a game starts; when the client brings it back, it draws the items of the chests, asks the price of the boat
+ * when a game starts; when the client brings it back, it draws the items of the chests (better ones deeper: a depth
+ * is a minute of the game, with the chances of a location of the expeditions), asks the price of the boat
  * (see {@link MineBill}) and gives what the player can pay for. The game itself is not checked, but for what the time
  * elapsed makes impossible ({@link MineConfig.Limits}).
  * <p>
@@ -42,7 +45,8 @@ class MineService {
     private final UserService.Lock lock;
     private final MineConfig.Limits limits;
     private final MineBill bill;
-    private final List<Integer> loot;
+    private final List<List<Integer>> loots;
+    private final int depthSeconds;
     private final Clock clock;
 
     @Inject
@@ -50,13 +54,16 @@ class MineService {
                 CharacterService characters, CharacterService.Activity activity, UserService.Lock lock,
                 MineConfig config, ExpeditionConfig expeditions) {
         this(store, users, items, materials, characters, activity, lock, config,
-                expeditions.locations().get(config.location()).loot(), Clock.systemUTC());
+                config.locations().stream().map(location -> loot(expeditions, location)).toList(), Clock.systemUTC());
     }
 
-    /** @param loot the chances of each rarity in the chests, in per mille from common to legendary */
+    /**
+     * @param loots the chances of each rarity in the chests, in per mille from common to legendary, for each depth from
+     *              the first minute
+     */
     MineService(Store store, UserService users, ItemService items, MaterialStore materials,
                 CharacterService characters, CharacterService.Activity activity, UserService.Lock lock,
-                MineConfig config, List<Integer> loot, Clock clock) {
+                MineConfig config, List<List<Integer>> loots, Clock clock) {
         this.store = store;
         this.users = users;
         this.items = items;
@@ -66,11 +73,33 @@ class MineService {
         this.lock = lock;
         this.limits = config.limits();
         this.bill = new MineBill(config.bill());
-        this.loot = loot;
+        this.loots = loots;
+        this.depthSeconds = config.depthSeconds();
         this.clock = clock;
         if (limits.encounterSeconds() < 1) {
             throw new IllegalArgumentException("engine.mine.limits.encounter-seconds must be at least 1");
         }
+        if (loots.isEmpty() || depthSeconds < 1) {
+            throw new IllegalArgumentException("engine.mine: at least one location, and depth-seconds of at least 1");
+        }
+    }
+
+    private static List<Integer> loot(ExpeditionConfig expeditions, String location) {
+        ExpeditionConfig.Location known = expeditions.locations().get(location);
+        if (known == null) {
+            throw new IllegalArgumentException("engine.mine.locations: unknown location " + location);
+        }
+        return known.loot();
+    }
+
+    /** The number of depths: the chests get better until the last one. */
+    int depths() {
+        return loots.size();
+    }
+
+    /** The boats and the room of an item, for the client (see {@link MineBill#cargo}). */
+    Map<String, Object> cargo() {
+        return bill.cargo();
     }
 
     /** Starts a game; the one under way, if any, is lost. */
@@ -120,7 +149,10 @@ class MineService {
     private Uni<Finish> settle(UserInfo user, String privateKey, MineGame game, Found claimed) {
         String publicKey = user.publicKey();
         Found found = possible(claimed, Duration.between(Instant.parse(game.startedAt()), clock.instant()));
-        List<ItemInfo> drawn = items.roll(found.chests(), loot);
+        List<ItemInfo> drawn = new ArrayList<>();
+        for (int depth = 0; depth < loots.size(); depth++) {
+            drawn.addAll(items.roll(found.chestDepths().get(depth), loots.get(depth)));
+        }
         MineBill.Share share = bill.affordable(drawn, found.ore(), found.plants(), user.money());
         // never more than the balance: it fits in an int
         int cost = (int) share.price().total();
@@ -164,18 +196,51 @@ class MineService {
     Found possible(Found claimed, Duration elapsed) {
         long seconds = Math.max(0, elapsed.toSeconds()) + limits.marginSeconds();
         int units = (int) Math.min(MAX_UNITS, seconds * limits.materialsPerSecond() + limits.materialsMargin());
-        int meetings = (int) Math.min(MAX_UNITS, seconds / limits.encounterSeconds() + limits.encountersMargin());
+        int meetings = meetings(seconds);
         int ore = Math.min(claimed.ore(), units);
         int plants = Math.min(claimed.plants(), units - ore);
         int chests = Math.min(claimed.chests(), meetings);
-        return new Found(plants, ore, Math.min(claimed.monsters(), meetings - chests), chests);
+        return new Found(plants, ore, Math.min(claimed.monsters(), meetings - chests), chests,
+                depths(claimed.chestDepths(), chests, seconds));
+    }
+
+    private int meetings(long seconds) {
+        return (int) Math.min(MAX_UNITS, seconds / limits.encounterSeconds() + limits.encountersMargin());
+    }
+
+    /**
+     * These chests shared between the depths as the client says, one count for each depth. From the deepest one, those
+     * that the time spent there makes impossible go up to the depth above; the chests the client says nothing of (an
+     * older one) are at the first depth.
+     */
+    private List<Integer> depths(List<Integer> claimed, int chests, long seconds) {
+        int last = loots.size() - 1;
+        int[] counts = new int[loots.size()];
+        int taken = 0;
+        long wanted = 0;
+        for (int depth = last; depth > 0; depth--) {
+            // the client may count further than the last depth
+            wanted += depth == last ? claimed.stream().skip(last).mapToLong(Integer::longValue).sum()
+                    : depth < claimed.size() ? claimed.get(depth) : 0;
+            long there = seconds - (long) depth * depthSeconds;
+            long possible = there < 0 ? 0 : Math.min(chests, meetings(there));
+            counts[depth] = (int) Math.max(0, Math.min(wanted, possible) - taken);
+            taken += counts[depth];
+        }
+        counts[0] = chests - taken;
+        return IntStream.of(counts).boxed().toList();
     }
 
     /** Far above what a game kept 24 hours allows: only there to stay within an int. */
     private static final int MAX_UNITS = 100_000_000;
 
-    /** What the player found in the mine, as counted by the client. */
-    record Found(int plants, int ore, int monsters, int chests) {
+    /**
+     * What the player found in the mine, as counted by the client.
+     *
+     * @param chestDepths how many of the chests were opened at each depth, from the first minute; empty when the client
+     *                    does not say (all at the first depth)
+     */
+    record Found(int plants, int ore, int monsters, int chests, List<Integer> chestDepths) {
     }
 
     /** NOT_FOUND: a character the player does not have, or a game that is not its last one. */
