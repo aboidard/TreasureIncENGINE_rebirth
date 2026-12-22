@@ -26,6 +26,29 @@ engine:
       rare: 150000
       epic: 500000
       legendary: 2000000
+    # what the forge also asks, in ingots and cloth (see the README, « Forge »): ten ore make an ingot, ten plants a
+    # cloth, in 7 grades (ore_1..ore_7, the rarer the higher). rarities: the grade and the number asked of the
+    # material of a kind (kinds: its share of the count, in percent; both-from: from this rarity on every kind asks
+    # for both, the one it does not use at secondary-percent of the count)
+    recipes:
+      rarities:
+        common: { ingot-grade: 1, cloth-grade: 1, count: 2 }
+        uncommon: { ingot-grade: 2, cloth-grade: 2, count: 4 }
+        rare: { ingot-grade: 4, cloth-grade: 4, count: 6 }
+        epic: { ingot-grade: 5, cloth-grade: 5, count: 8 }
+        legendary: { ingot-grade: 7, cloth-grade: 7, count: 10 }
+      kinds:
+        sword: { ingot: 100, cloth: 0 }
+        shield: { ingot: 100, cloth: 0 }
+        helmet: { ingot: 100, cloth: 0 }
+        armor: { ingot: 100, cloth: 50 }
+        boots: { ingot: 0, cloth: 100 }
+        gloves: { ingot: 0, cloth: 100 }
+        ring: { ingot: 50, cloth: 0 }
+        amulet: { ingot: 50, cloth: 0 }
+        talisman: { ingot: 0, cloth: 50 }
+      both-from: epic
+      secondary-percent: 50
   shop:
     # the shop (see the README, « Boutique »). The prices of a shelf are in its currency: money (the gold) or gems; a
     # rarity without a price is not sold
@@ -231,6 +254,12 @@ engine:
         - { name: sloop, max-load: 120, rate: 115 }
         - { name: brig, max-load: 250, rate: 130 }
         - { name: galleon, rate: 150 }
+    # which ore and plants a game brings back: weights, not percent. The client counts ore and plants, the engine draws
+    # the kind of each unit paid for. 7 ores (ore_1 copper... ore_7 adamantium) and 14 plants, two for each of the 7
+    # grades of cloth, each one rarer than the one before
+    drops:
+      ore: [400, 260, 160, 95, 55, 30, 15]
+      plants: [180, 160, 130, 110, 90, 75, 60, 50, 40, 30, 25, 20, 15, 10]
     limits:
       # what a player cannot go beyond in the time the engine measured (plus margin-seconds): it only stops impossible
       # numbers. A good player finds about 1 unit of material a second; the client leaves 3 seconds between two

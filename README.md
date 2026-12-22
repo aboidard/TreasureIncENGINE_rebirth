@@ -47,7 +47,7 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | Type | Paramètres | Réponse (`payload`) |
 |---|---|---|
 | `createUser` | — | 201 `{user}` (clé privée renvoyée une seule fois ; `user.money` et `user.gems`) |
-| `login` | `user`, `private_key` | 200 `{user, xpBoost}`, avec `user.expeditions` : les expéditions en cours (voir plus bas) et `user.materials` : `{ore, plant}` (voir « La mine ») ; `xpBoost` : bonus d'expérience en cours, `null` sans bonus (voir « Bonus d'expérience ») · 401 |
+| `login` | `user`, `private_key` | 200 `{user, xpBoost}`, avec `user.expeditions` : les expéditions en cours (voir plus bas) et `user.materials` : `{ore_1: 12, plant_3: 0...}` (voir « Matières ») ; `xpBoost` : bonus d'expérience en cours, `null` sans bonus (voir « Bonus d'expérience ») · 401 |
 | `getItems` | `user`, `page` (dès 1), `limit` (≤ 100) | 200 `{items, page, limit, total}` · 404 |
 | `getPrivateItems` | idem + `private_key` | idem · 401 |
 | `sellItems` | `user`, `private_key`, `items: [{id}]` | 200 `{totalPrice, money}` · 401 · 404 |
@@ -62,12 +62,13 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `getCharacters` | `user`, `private_key` | 200 `{characters}` · 401 |
 | `equipItem` | `user`, `private_key`, `character`, `slot`, `item` | 200 `{characters}` · 400 (mauvais slot) · 401 · 404 (objet absent ou personnage non recruté) · 409 (personnage en expédition) |
 | `unequipItem` | `user`, `private_key`, `character`, `slot` | 200 `{characters}` · 401 · 404 · 409 |
-| `getForgeCosts` | — | 200 `{costs: {common, uncommon, rare, epic, legendary}}` (en or, voir « Forge ») |
-| `forgeItem` | `user`, `private_key`, `item` (id) | 200 `{item, money, cost}` · 401 · 402 `{money, cost}` · 404 (objet absent ou d'un autre joueur) · 409 (objet déjà équipable) |
+| `getForgeCosts` | — | 200 `{costs: {common, uncommon, rare, epic, legendary}, sprites, kinds: {<sprite>: "helmet"}, recipes: {helmet: {common: {ingot_1: 2}}}, refining}` (voir « Forge ») |
+| `forgeItem` | `user`, `private_key`, `item` (id) | 200 `{item, money, cost, materials}` (`materials` : ce qui a été pris) · 401 · 402 `{money, cost}` · 412 `{missing: {ingot_4: 1}}` (matières manquantes) · 404 (objet absent ou d'un autre joueur) · 409 (objet déjà équipable) |
+| `refineMaterial` | `user`, `private_key`, `material` (`ore_N` ou `plant_N`), `count` (unités à fabriquer, 1 par défaut) | 200 `{made, count, materials}` · 400 · 401 · 402 `{materials, needed}` (pas assez de matière) · 422 (matière qui ne se transforme pas) |
 | `getShop` | `user`, `private_key` | 200 `{day, resetIn, money, gems, mystery, daily, maps}` (voir « Boutique ») · 401 |
 | `buyShopItem` | `user`, `private_key`, `shelf` (`potion` ; `mystery` ou `map`, avec `rarity` ; `daily`, avec `slot` et `day`) | 200 `{price, currency, item, money, gems, shop}` · 401 · 402 `{price, currency, balance}` · 404 (pas en vente) · 409 (les objets de ce jour ne sont plus là) · 410 (épuisé pour aujourd'hui) |
 | `startMine` | `user`, `private_key`, `character` | 200 `{mine, character, depths, cargo: {itemLoad, boats: [{name, maxLoad, rate}]}}` (voir « La mine ») · 400 · 401 · 404 (personnage non recruté) · 409 (personnage en expédition) |
-| `finishMine` | `user`, `private_key`, `mine`, `plants`, `ore`, `monsters`, `chests`, `chestDepths` (facultatif) | 200 `{items, ore, plant, monsters, chests, bill, fullPrice, left, money, materials}` · 400 · 401 · 404 (pas la dernière partie du joueur) |
+| `finishMine` | `user`, `private_key`, `mine`, `plants`, `ore`, `monsters`, `chests`, `chestDepths` (facultatif) | 200 `{items, ore, plant, loot, monsters, chests, bill, fullPrice, left, money, materials}` (`ore` et `plant` : totaux, `loot` : le détail par matière) · 400 · 401 · 404 (pas la dernière partie du joueur) |
 | `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money`) |
 | `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut) | 200 `{draws, currency, gems ou money, characters}` · 401 · 402 `{currency, gems ou money}` (solde insuffisant) · 404 (portail inconnu ou désactivé) |
 | `getQuests` | `user`, `private_key` | 200 `{claimable, daily, weekly}` (voir « Quêtes ») · 401 |
@@ -274,6 +275,23 @@ commun 1-5, peu commun 4-10, rare 8-18, épique 15-30, légendaire 30-50.
   Chaque palier coûte de 10 à 20 fois la valeur de l'objet : vendre le butin et forger l'objet choisi reste un vrai
   sacrifice, et un équipement légendaire forgé (caractéristique 30-50, une compétence assurée) reste un objectif de long
   terme. Le client lit la grille avec `getForgeCosts` : il n'a aucun prix en dur.
+- **Matières** (`engine.forge.recipes`, `ForgeRecipes`), en plus de l'or. La rareté donne la qualité et la quantité, la
+  famille donne la matière. À partir d'épique (`both-from`), chaque famille demande les deux : celle qu'elle n'utilise
+  pas s'ajoute, à `secondary-percent` de la quantité.
+
+| Rareté | Qualité | Quantité | Casque | Bottes | Armure |
+|---|---|---|---|---|---|
+| commun | 1 | 2 | 2 lingots | 2 tissus | 2 lingots, 1 tissu |
+| peu commun | 2 | 4 | 4 lingots | 4 tissus | 4 lingots, 2 tissus |
+| rare | 4 | 6 | 6 lingots | 6 tissus | 6 lingots, 3 tissus |
+| épique | 5 | 8 | 8 lingots, 4 tissus | 8 tissus, 4 lingots | 8 lingots, 4 tissus |
+| légendaire | 7 | 10 | 10 lingots, 5 tissus | 10 tissus, 5 lingots | 10 lingots, 5 tissus |
+
+  Épée et bouclier comme le casque, gants comme les bottes ; anneau et amulette demandent la moitié des lingots,
+  talisman la moitié du tissu. S'il manque une matière : 412, et rien n'est pris, ni or ni matière.
+- **Lingots et tissu** (`refineMaterial`, `Refinery`) : 10 `ore_N` donnent 1 `ingot_N`, 10 `plant_N` donnent 1 tissu,
+  sans or. Les 14 plantes vont par deux : `plant_1` et `plant_2` donnent `cloth_1`, `plant_13` et `plant_14` `cloth_7`. Les
+  deux plantes d'une paire ne se mélangent pas dans une même fabrication.
 - **Règles.** Sous le verrou du joueur : 401 mauvaise clé, 404 objet absent de ses objets, 409 objet déjà équipable
   (un objet porté l'est forcément), 402 `{money, cost}` si l'or manque (rien n'est pris). Sinon l'or est retiré de la
   session, l'objet est remplacé dans la liste Redis et noté dans `modifiedIds` : la synchronisation l'écrit en base
@@ -646,7 +664,7 @@ total = (somme des prix des objets + matières × 30) × tarif du bateau
 
   3 communs et 40 matières : charge 70, sloop, (1 500 + 1 200) × 1,15 = **3 105 or**, pour environ 4 500 or d'objets. La vente des objets doit à peine rembourser le bateau : un objet coûte un tiers de son prix de vente moyen, avant le tarif du bateau, les matières (qui ne se vendent pas) font le reste, et une sortie ordinaire (une matière par seconde) environ 75 à 90 % de ses objets. C'est une moyenne : le prix de vente étant tiré entre 1 000 et 1 999 (× la rareté), une sortie malchanceuse, ou chargée en matières, peut coûter plus qu'elle ne rapporte.
 - **Or insuffisant** : le joueur repart avec ce qu'il peut payer : les objets du plus rare au plus commun (un objet trop cher est laissé, un moins cher peut passer), puis les matières, minerai et plantes en proportion. `left` dit ce qui reste sur place, `fullPrice` ce qu'aurait coûté le tout. Le solde n'est jamais négatif.
-- **Matières** (`material`) : des compteurs par joueur (`ore`, `plant`), pas des objets. Redis `treasure_inc.materials.<publicKey>`, écrits dans la table `user_materials` (`counts` jsonb) par la synchronisation ; `login` les renvoie. Migration : `V029__user_materials.sql`. Ajouter une matière : une clé dans `Materials.KINDS`.
+- **Matières** (`material`) : des compteurs par joueur, pas des objets : `ore_1` à `ore_7`, `plant_1` à `plant_14`, `ingot_1` à `ingot_7`, `cloth_1` à `cloth_7`, du plus commun au plus rare. Le client ne compte que du minerai et des plantes : au paiement, le moteur tire la sorte de chaque unité ramenée (`MineDrops`, poids `engine.mine.drops`, environ 40 % pour `ore_1` et 1,5 % pour `ore_7`). Les anciennes clés `ore` et `plant` sont lues comme `ore_1` et `plant_1`. Redis `treasure_inc.materials.<publicKey>`, écrits dans la table `user_materials` (`counts` jsonb) par la synchronisation ; `login` les renvoie. Migration : `V029__user_materials.sql`. Ajouter une matière : une clé dans `Materials.KINDS`.
 
 ### Boîte à cadeaux
 

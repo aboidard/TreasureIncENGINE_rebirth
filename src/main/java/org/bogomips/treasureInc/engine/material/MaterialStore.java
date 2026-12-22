@@ -51,6 +51,24 @@ public class MaterialStore {
         });
     }
 
+    /**
+     * Exchanges materials of a logged player: takes some and gives others in one write (the forge makes ingots of ore).
+     * Emits the materials then, or null, changing nothing, when there are not enough of what is taken. Call it inside
+     * the user's lock.
+     */
+    public Uni<Materials> exchangeLocked(String publicKey, int userId, Map<String, Integer> taken,
+                                         Map<String, Integer> given) {
+        return getLocked(publicKey, userId).flatMap(before -> {
+            if (!before.has(taken)) {
+                return Uni.createFrom().nullItem();
+            }
+            Materials after = before.minus(taken).plus(given);
+            return after.equals(before) ? Uni.createFrom().item(before)
+                    : cache.persist(publicKey, new Entry(after, true)).flatMap(v -> users.markDirty(publicKey))
+                            .replaceWith(after);
+        });
+    }
+
     /** Writes the materials to the database if they changed since the last call. */
     public Uni<Void> sync(String publicKey, int userId) {
         return cache.get(publicKey).flatMap(entry -> {

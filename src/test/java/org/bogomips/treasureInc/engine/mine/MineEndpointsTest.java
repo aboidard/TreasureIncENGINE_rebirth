@@ -130,7 +130,7 @@ class MineEndpointsTest {
     };
 
     private final MineService service = new MineService(store, users, items, materials,
-            new CharacterService(crews, items, users, lock, activity), activity, lock, config(), LOOTS, clock);
+            new CharacterService(crews, items, users, lock, activity), activity, lock, config(), LOOTS, clock, new java.util.Random(7));
     private final MineEndpoints endpoints = new MineEndpoints(service);
 
     // ---- the values of application.yml
@@ -162,6 +162,14 @@ class MineEndpointsTest {
             public Bill bill() {
                 return MineEndpointsTest.bill(List.of(boat("rowboat", 50, 100), boat("sloop", 120, 115),
                         boat("brig", 250, 130), boat("galleon", null, 150)));
+            }
+            public Drops drops() {
+                return new Drops() {
+                    public List<Integer> ore() { return List.of(400, 260, 160, 95, 55, 30, 15); }
+                    public List<Integer> plants() {
+                        return List.of(180, 160, 130, 110, 90, 75, 60, 50, 40, 30, 25, 20, 15, 10);
+                    }
+                };
             }
             public Limits limits() {
                 return new Limits() {
@@ -308,7 +316,12 @@ class MineEndpointsTest {
         assertEquals(1500, payload.at("/bill/lines/0/total").asInt());
         assertEquals(0, payload.at("/left/items").size());
         assertEquals(96_895, payload.get("money").asInt());
-        assertEquals("{\"ore\":25,\"plant\":15}", payload.get("materials").toString());
+        // the kinds are drawn: the totals are those paid for
+        assertEquals(25, ores(cached.get(PUB).materials()));
+        assertEquals(15, plants(cached.get(PUB).materials()));
+        assertEquals(25, sum(payload.get("loot"), "ore_"));
+        assertEquals(15, sum(payload.get("loot"), "plant_"));
+        assertEquals(25, sum(payload.get("materials"), "ore_"));
         assertEquals(96_895, balance());
         assertEquals(3, itemLists.get(PUB).items().size());
         assertTrue(sessions.get(PUB).dirty());
@@ -324,7 +337,7 @@ class MineEndpointsTest {
         assertEquals(first, second);
         assertEquals(96_895, balance());
         assertEquals(3, itemLists.get(PUB).items().size());
-        assertEquals(25, cached.get(PUB).materials().of(Materials.ORE));
+        assertEquals(25, ores(cached.get(PUB).materials()));
         // the balances are those of now
         users.credit(PUB, 1000, true).await().indefinitely();
         assertEquals(97_895, finish(game, 0, 0, 0, 0).at("/payload/money").asInt());
@@ -364,7 +377,7 @@ class MineEndpointsTest {
         assertEquals(10, nothing.at("/left/plant").asInt());
         assertEquals(0, nothing.at("/bill/total").asInt());
         assertEquals(0, balance());
-        assertEquals(16, nothing.at("/materials/ore").asInt());
+        assertEquals(16, sum(nothing.at("/materials"), "ore_"));
     }
 
     @Test
@@ -482,28 +495,108 @@ class MineEndpointsTest {
 
     // ---- the materials
 
+    private static int ores(Materials m) {
+        return Materials.KINDS.stream().filter(k -> k.startsWith("ore_")).mapToInt(m::of).sum();
+    }
+
+    private static int plants(Materials m) {
+        return Materials.KINDS.stream().filter(k -> k.startsWith("plant_")).mapToInt(m::of).sum();
+    }
+
+    /** The units of the materials whose key starts so, in a map of materials as JSON. */
+    private static int sum(JsonNode materials, String prefix) {
+        int sum = 0;
+        for (var fields = materials.fields(); fields.hasNext(); ) {
+            var field = fields.next();
+            if (field.getKey().startsWith(prefix)) {
+                sum += field.getValue().asInt();
+            }
+        }
+        return sum;
+    }
+
     @Test
     void theMaterialsReachTheDatabase() throws Exception {
-        saved.put(1, new Materials(Map.of(Materials.ORE, 5)));
+        saved.put(1, new Materials(Map.of(Materials.ore(1), 5)));
         String game = start();
         now = now.plusSeconds(120);
-        assertEquals("{\"ore\":15,\"plant\":4}", finish(game, 4, 10, 0, 0).at("/payload/materials").toString());
+        JsonNode materialsOfPlayer = finish(game, 4, 10, 0, 0).at("/payload/materials");
+        assertEquals(15, sum(materialsOfPlayer, "ore_"));
+        assertEquals(4, sum(materialsOfPlayer, "plant_"));
         assertTrue(cached.get(PUB).dirty());
-        assertEquals(5, saved.get(1).of(Materials.ORE), "written later");
+        assertEquals(5, saved.get(1).of(Materials.ore(1)), "written later");
         materials.sync(PUB, 1).await().indefinitely();
-        assertEquals(new Materials(Map.of(Materials.ORE, 15, Materials.PLANT, 4)), saved.get(1));
+        assertEquals(cached.get(PUB).materials(), saved.get(1));
+        assertEquals(15, ores(saved.get(1)));
         assertFalse(cached.get(PUB).dirty());
         // read again once it left Redis
         materials.evict(PUB).await().indefinitely();
-        assertEquals(15, materials.current(PUB, 1).await().indefinitely().of(Materials.ORE));
+        assertEquals(15, ores(materials.current(PUB, 1).await().indefinitely()));
+    }
+
+    @Test
+    void theRarerTheKindTheLessOftenItComes() throws Exception {
+        MineDrops drops = new MineDrops(List.of(400, 260, 160, 95, 55, 30, 15),
+                List.of(180, 160, 130, 110, 90, 75, 60, 50, 40, 30, 25, 20, 15, 10), new java.util.Random(3));
+        Map<String, Integer> drawn = drops.roll(10_000, 10_000);
+        assertEquals(10_000, drawn.entrySet().stream().filter(e -> e.getKey().startsWith("ore_"))
+                .mapToInt(Map.Entry::getValue).sum());
+        assertTrue(drawn.get("ore_1") > drawn.get("ore_2") && drawn.get("ore_2") > drawn.get("ore_3")
+                && drawn.get("ore_3") > drawn.get("ore_4") && drawn.get("ore_6") > drawn.get("ore_7"), drawn.toString());
+        assertTrue(drawn.get("plant_1") > drawn.get("plant_14") * 5, drawn.toString());
+        assertThrows(IllegalArgumentException.class, () -> new MineDrops(List.of(1), List.of(1), new java.util.Random()));
+    }
+
+    // ---- the refinery of the forge
+
+    private final org.bogomips.treasureInc.engine.material.Refinery refinery =
+            new org.bogomips.treasureInc.engine.material.Refinery(users, materials, lock);
+
+    @Test
+    void tenOreMakeAnIngotOfTheSameGradeAndTenPlantsOfAGradeACloth() {
+        saved.put(1, new Materials(Map.of(Materials.ore(3), 25, Materials.plant(9), 40, Materials.plant(10), 10)));
+
+        var ingots = refinery.refine(PUB, "secret", "ore_3", 2).await().indefinitely();
+        assertEquals(org.bogomips.treasureInc.engine.material.Refinery.Status.OK, ingots.status());
+        assertEquals("ingot_3", ingots.made());
+        assertEquals(2, ingots.materials().of("ingot_3"));
+        assertEquals(5, ingots.materials().of("ore_3"));
+
+        // plants 9 and 10 are both of grade 5
+        var cloth = refinery.refine(PUB, "secret", "plant_10", 1).await().indefinitely();
+        assertEquals("cloth_5", cloth.made());
+        assertEquals(0, cloth.materials().of("plant_10"));
+        assertEquals(1, cloth.materials().of("cloth_5"));
+        assertTrue(cached.get(PUB).dirty(), "written to the database by the next synchronization");
+    }
+
+    @Test
+    void theRefineryRefusesWhatCannotBeRefinedOrIsNotOwned() {
+        saved.put(1, new Materials(Map.of(Materials.ore(1), 9, Materials.ingot(1), 50)));
+        var status = org.bogomips.treasureInc.engine.material.Refinery.Status.class;
+        assertEquals(status.getEnumConstants()[3], refinery.refine(PUB, "secret", "ore_1", 1).await().indefinitely().status(),
+                "9 ore are one too few");
+        assertEquals(9, materials.current(PUB, 1).await().indefinitely().of("ore_1"), "nothing was taken");
+        assertEquals(status.getEnumConstants()[2], refinery.refine(PUB, "secret", "ingot_1", 1).await().indefinitely().status());
+        assertEquals(status.getEnumConstants()[2], refinery.refine(PUB, "secret", "gold", 1).await().indefinitely().status());
+        assertEquals(status.getEnumConstants()[2], refinery.refine(PUB, "secret", "ore_1", 0).await().indefinitely().status());
+        assertEquals(status.getEnumConstants()[1], refinery.refine(PUB, "wrong", "ore_1", 1).await().indefinitely().status());
     }
 
     @Test
     void aCounterDoesNotOverflow() {
-        Materials rich = new Materials(Map.of(Materials.ORE, Integer.MAX_VALUE - 1));
-        assertEquals(Integer.MAX_VALUE, rich.plus(Map.of(Materials.ORE, 10)).of(Materials.ORE));
+        Materials rich = new Materials(Map.of(Materials.ore(1), Integer.MAX_VALUE - 1));
+        assertEquals(Integer.MAX_VALUE, rich.plus(Map.of(Materials.ore(1), 10)).of(Materials.ore(1)));
         assertThrows(IllegalArgumentException.class, () -> rich.plus(Map.of("gold", 1)));
-        assertThrows(IllegalArgumentException.class, () -> rich.plus(Map.of(Materials.ORE, -1)));
-        assertEquals("{ore=0, plant=0}", Materials.NONE.toMap().toString());
+        assertThrows(IllegalArgumentException.class, () -> rich.plus(Map.of(Materials.ore(1), -1)));
+        assertEquals(Materials.KINDS.size(), Materials.NONE.toMap().size());
+    }
+
+    @Test
+    void theCountersOfTheFirstVersionAreTheFirstOreAndPlant() {
+        Materials old = new Materials(Map.of("ore", 12, "plant", 3, "ore_1", 2));
+        assertEquals(14, old.of("ore_1"));
+        assertEquals(3, old.of("plant_1"));
+        assertEquals(0, old.of("ore"));
     }
 }

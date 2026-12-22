@@ -100,11 +100,13 @@ class UserEndpointsTest {
 
     @Test
     void loginGivesTheMaterials() throws Exception {
-        assertEquals("{\"ore\":0,\"plant\":0}", login(PUB, PRIV).at("/payload/user/materials").toString());
+        JsonNode none = login(PUB, PRIV).at("/payload/user/materials");
+        assertEquals(Materials.KINDS.size(), none.size());
+        assertEquals(0, none.get("ore_1").asInt());
         Map<String, MaterialStore.Entry> cached = new HashMap<>();
         endpoints.materials = new MaterialStore(new MaterialStore.Repository() {
             public Uni<Materials> load(int userId) {
-                return Uni.createFrom().item(new Materials(Map.of(Materials.ORE, 12)));
+                return Uni.createFrom().item(new Materials(Map.of(Materials.ore(1), 12)));
             }
             public Uni<Void> save(int userId, Materials m) { return Uni.createFrom().voidItem(); }
         }, new MaterialStore.Cache() {
@@ -113,7 +115,7 @@ class UserEndpointsTest {
             public Uni<Void> persist(String pk, MaterialStore.Entry e) { return put(pk, e); }
             public Uni<Void> evict(String pk) { return Uni.createFrom().voidItem(); }
         }, userService, noLock);
-        assertEquals("{\"ore\":12,\"plant\":0}", login(PUB, PRIV).at("/payload/user/materials").toString());
+        assertEquals(12, login(PUB, PRIV).at("/payload/user/materials/ore_1").asInt());
     }
 
     @Test

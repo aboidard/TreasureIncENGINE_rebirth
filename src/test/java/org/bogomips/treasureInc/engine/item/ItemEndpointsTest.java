@@ -646,6 +646,38 @@ class ItemEndpointsTest {
         assertNull(dbItems.get(1).stats(), "the database is only written by the synchronization");
     }
 
+    /** Ingredients kept in a field: ring items of rarity rare ask 3 ingot_4. */
+    private org.bogomips.treasureInc.engine.material.Materials owned = org.bogomips.treasureInc.engine.material.Materials.NONE;
+
+    private final ItemService.Ingredients ingredients = new ItemService.Ingredients() {
+        public Map<String, Integer> recipe(ItemInfo item) { return Map.of("ingot_4", 3); }
+        public io.smallrye.mutiny.Uni<Map<String, Integer>> missing(UserInfo user, Map<String, Integer> recipe) {
+            return io.smallrye.mutiny.Uni.createFrom().item(owned.missing(recipe));
+        }
+        public io.smallrye.mutiny.Uni<Void> take(UserInfo user, Map<String, Integer> recipe) {
+            owned = owned.minus(recipe);
+            return io.smallrye.mutiny.Uni.createFrom().voidItem();
+        }
+    };
+
+    @Test
+    void theForgeAlsoAsksForTheMaterialsOfTheRecipeBeforeAnyGold() throws Exception {
+        loggedInWith(12000);
+        owned = new org.bogomips.treasureInc.engine.material.Materials(Map.of("ingot_4", 2));
+        var result = service.forge(PUB, PRIV, 2, forgeCosts, ingredients).await().indefinitely();
+
+        assertEquals(ItemService.ForgeResult.Status.MISSING_MATERIALS, result.status());
+        assertEquals(Map.of("ingot_4", 1), result.materials(), "one ingot is missing");
+        assertEquals(12000, users.get(PUB).user().money(), "no gold was taken");
+        assertTrue(itemCache.get(PUB) == null || itemCache.get(PUB).modifiedIds().isEmpty());
+
+        owned = new org.bogomips.treasureInc.engine.material.Materials(Map.of("ingot_4", 5));
+        var done = service.forge(PUB, PRIV, 2, forgeCosts, ingredients).await().indefinitely();
+        assertEquals(ItemService.ForgeResult.Status.OK, done.status());
+        assertEquals(2, owned.of("ingot_4"), "the ingots are taken with the gold");
+        assertEquals(7000, users.get(PUB).user().money());
+    }
+
     @Test
     void theForgedItemIsEquipableAndShownWithItsStats() throws Exception {
         loggedInWith(12000);

@@ -8,7 +8,6 @@ import org.bogomips.treasureInc.engine.expedition.ExpeditionConfig;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.material.MaterialStore;
-import org.bogomips.treasureInc.engine.material.Materials;
 import org.bogomips.treasureInc.engine.user.UserInfo;
 import org.bogomips.treasureInc.engine.user.UserService;
 
@@ -20,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.random.RandomGenerator;
 import java.util.stream.IntStream;
 
 /**
@@ -45,6 +45,7 @@ class MineService {
     private final UserService.Lock lock;
     private final MineConfig.Limits limits;
     private final MineBill bill;
+    private final MineDrops drops;
     private final List<List<Integer>> loots;
     private final int depthSeconds;
     private final Clock clock;
@@ -54,7 +55,8 @@ class MineService {
                 CharacterService characters, CharacterService.Activity activity, UserService.Lock lock,
                 MineConfig config, ExpeditionConfig expeditions) {
         this(store, users, items, materials, characters, activity, lock, config,
-                config.locations().stream().map(location -> loot(expeditions, location)).toList(), Clock.systemUTC());
+                config.locations().stream().map(location -> loot(expeditions, location)).toList(), Clock.systemUTC(),
+                RandomGenerator.getDefault());
     }
 
     /**
@@ -63,7 +65,7 @@ class MineService {
      */
     MineService(Store store, UserService users, ItemService items, MaterialStore materials,
                 CharacterService characters, CharacterService.Activity activity, UserService.Lock lock,
-                MineConfig config, List<List<Integer>> loots, Clock clock) {
+                MineConfig config, List<List<Integer>> loots, Clock clock, RandomGenerator random) {
         this.store = store;
         this.users = users;
         this.items = items;
@@ -73,6 +75,7 @@ class MineService {
         this.lock = lock;
         this.limits = config.limits();
         this.bill = new MineBill(config.bill());
+        this.drops = new MineDrops(config.drops().ore(), config.drops().plants(), random);
         this.loots = loots;
         this.depthSeconds = config.depthSeconds();
         this.clock = clock;
@@ -161,15 +164,19 @@ class MineService {
             case NOT_ENOUGH_MONEY -> Uni.createFrom().failure(
                     new IllegalStateException("the bill of the mine is over the balance of " + publicKey));
             case OK -> items.storeLocked(publicKey, privateKey, share.items())
-                    .flatMap(given -> materials.addLocked(publicKey, user.id(),
-                                    Map.of(Materials.ORE, share.ore(), Materials.PLANT, share.plants()))
+                    .flatMap(given -> {
+                        // the kinds of ore and plants are drawn for what the player pays to bring home
+                        Map<String, Integer> loot = drops.roll(share.ore(), share.plants());
+                        return materials.addLocked(publicKey, user.id(), loot)
                             .flatMap(owned -> {
                                 Map<String, Object> outcome = outcome(found, drawn, share, given);
+                                outcome.put("loot", loot);
                                 outcome.put("money", spent.money());
                                 outcome.put("materials", owned.toMap());
                                 return store.put(publicKey, game.withOutcome(outcome))
                                         .replaceWith(new Finish(Status.OK, outcome));
-                            }));
+                            });
+                    });
         });
     }
 
@@ -177,12 +184,13 @@ class MineService {
                                         List<ItemInfo> given) {
         Map<String, Object> left = new LinkedHashMap<>();
         left.put("items", share.left().stream().map(ItemInfo::toMap).toList());
-        left.put(Materials.ORE, found.ore() - share.ore());
-        left.put(Materials.PLANT, found.plants() - share.plants());
+        left.put("ore", found.ore() - share.ore());
+        left.put("plant", found.plants() - share.plants());
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("items", given.stream().map(ItemInfo::toMap).toList());
-        m.put(Materials.ORE, share.ore());
-        m.put(Materials.PLANT, share.plants());
+        // the totals: what each kind is is in "loot"
+        m.put("ore", share.ore());
+        m.put("plant", share.plants());
         m.put("monsters", found.monsters());
         m.put("chests", found.chests());
         m.put("bill", bill.toMap(share));

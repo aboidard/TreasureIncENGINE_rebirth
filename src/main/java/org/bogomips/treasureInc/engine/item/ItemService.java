@@ -6,6 +6,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
 import org.bogomips.treasureInc.engine.quest.QuestTracker;
+import org.bogomips.treasureInc.engine.user.UserInfo;
 import org.bogomips.treasureInc.engine.user.UserService;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
@@ -360,6 +361,15 @@ public class ItemService {
      * already there, or an item still pending).
      */
     public Uni<ForgeResult> forge(String publicKey, String privateKey, int itemId, ForgeCosts costs) {
+        return forge(publicKey, privateKey, itemId, costs, Ingredients.NONE);
+    }
+
+    /**
+     * Same, and the item also asks for the materials of its recipe (see {@link ForgeRecipes}): checked before any
+     * gold is taken (MISSING_MATERIALS, with what is missing), taken together with the gold.
+     */
+    public Uni<ForgeResult> forge(String publicKey, String privateKey, int itemId, ForgeCosts costs,
+                                  Ingredients ingredients) {
         return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> {
             if (user == null) {
                 return Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.UNAUTHORIZED));
@@ -379,29 +389,72 @@ public class ItemService {
                     return Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.NOT_FORGEABLE));
                 }
                 int cost = costs.of(ItemCatalog.Rarity.fromValue(item.rarity()));
-                return users.spendLocked(publicKey, privateKey, cost).flatMap(spent -> switch (spent.status()) {
-                    case UNAUTHORIZED -> Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.UNAUTHORIZED));
-                    case NOT_ENOUGH_MONEY -> Uni.createFrom().item(
-                            new ForgeResult(ForgeResult.Status.NOT_ENOUGH_MONEY, null, spent.money(), cost));
-                    case OK -> {
-                        ItemInfo forged = catalog.forge(item);
-                        // no expiry: the list is the only copy of the change until the synchronization
-                        yield itemCache.persist(publicKey, list.withModified(forged))
-                                .flatMap(v -> users.markDirty(publicKey))
-                                .replaceWith(new ForgeResult(ForgeResult.Status.OK, forged, spent.money(), cost));
+                Map<String, Integer> recipe = ingredients.recipe(item);
+                return ingredients.missing(user, recipe).flatMap(missing -> {
+                    if (!missing.isEmpty()) {
+                        return Uni.createFrom().item(new ForgeResult(ForgeResult.Status.MISSING_MATERIALS, null,
+                                user.money(), cost, missing));
                     }
+                    return users.spendLocked(publicKey, privateKey, cost).flatMap(spent -> switch (spent.status()) {
+                        case UNAUTHORIZED -> Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.UNAUTHORIZED));
+                        case NOT_ENOUGH_MONEY -> Uni.createFrom().item(new ForgeResult(
+                                ForgeResult.Status.NOT_ENOUGH_MONEY, null, spent.money(), cost, recipe));
+                        case OK -> {
+                            ItemInfo forged = catalog.forge(item);
+                            // no expiry: the list is the only copy of the change until the synchronization
+                            yield ingredients.take(user, recipe)
+                                    .flatMap(v -> itemCache.persist(publicKey, list.withModified(forged)))
+                                    .flatMap(v -> users.markDirty(publicKey))
+                                    .replaceWith(new ForgeResult(ForgeResult.Status.OK, forged, spent.money(), cost,
+                                            recipe));
+                        }
+                    });
                 });
             });
         }));
     }
 
-    /** Outcome of {@link #forge}: the forged item and the balance afterwards; cost is what the forge asks. */
-    public record ForgeResult(Status status, ItemInfo item, int money, int cost) {
+    /**
+     * What an item needs besides gold to be forged. {@link #recipe} says what, {@link #missing} what the user lacks of
+     * it (nothing: it has everything), {@link #take} takes it; both are called inside the user's lock.
+     */
+    public interface Ingredients {
 
-        public enum Status { OK, UNAUTHORIZED, NOT_FOUND, ALREADY_EQUIPABLE, NOT_FORGEABLE, NOT_ENOUGH_MONEY }
+        Ingredients NONE = new Ingredients() {
+            @Override
+            public Map<String, Integer> recipe(ItemInfo item) {
+                return Map.of();
+            }
+
+            @Override
+            public Uni<Map<String, Integer>> missing(UserInfo user, Map<String, Integer> recipe) {
+                return Uni.createFrom().item(Map.of());
+            }
+
+            @Override
+            public Uni<Void> take(UserInfo user, Map<String, Integer> recipe) {
+                return Uni.createFrom().voidItem();
+            }
+        };
+
+        Map<String, Integer> recipe(ItemInfo item);
+
+        Uni<Map<String, Integer>> missing(UserInfo user, Map<String, Integer> recipe);
+
+        Uni<Void> take(UserInfo user, Map<String, Integer> recipe);
+    }
+
+    /**
+     * Outcome of {@link #forge}: the forged item and the balance afterwards; cost is what the forge asks in gold.
+     * materials is the recipe taken, or what is missing of it for MISSING_MATERIALS.
+     */
+    public record ForgeResult(Status status, ItemInfo item, int money, int cost, Map<String, Integer> materials) {
+
+        public enum Status { OK, UNAUTHORIZED, NOT_FOUND, ALREADY_EQUIPABLE, NOT_FORGEABLE, NOT_ENOUGH_MONEY,
+            MISSING_MATERIALS }
 
         public static ForgeResult of(Status status) {
-            return new ForgeResult(status, null, 0, 0);
+            return new ForgeResult(status, null, 0, 0, Map.of());
         }
     }
 

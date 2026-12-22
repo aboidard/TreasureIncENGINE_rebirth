@@ -28,7 +28,22 @@ public interface MineConfig {
 
     Bill bill();
 
+    /** Which ore and which plants the mine brings back. */
+    Drops drops();
+
     Limits limits();
+
+    /**
+     * The chances of each kind of material, as weights (not percent): the first ore and the first plant are the most
+     * common, each one after is rarer.
+     */
+    interface Drops {
+        /** One weight for each of the 7 ores. */
+        List<Integer> ore();
+
+        /** One weight for each of the 14 plants, two for each grade of cloth. */
+        List<Integer> plants();
+    }
 
     /** The boat that brings the loot home. */
     interface Bill {
