@@ -6,6 +6,8 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Produces;
 import jakarta.inject.Inject;
 import org.bogomips.treasureInc.engine.boost.XpBoostService;
+import org.bogomips.treasureInc.engine.material.MaterialStore;
+import org.bogomips.treasureInc.engine.material.Materials;
 import org.bogomips.treasureInc.engine.messaging.Protocol;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
 import org.bogomips.treasureInc.engine.user.UserService.KeyGenerationException;
@@ -26,6 +28,9 @@ class UserEndpoints {
     private final UserService.UnderWay expeditions;
     /** The experience bonus sent at login. */
     private final XpBoostService boosts;
+    /** The ore and the plants sent at login; null in the tests that keep none. */
+    @Inject
+    MaterialStore materials;
 
     @Inject
     UserEndpoints(UserService users, UserService.UnderWay expeditions, XpBoostService boosts) {
@@ -60,15 +65,26 @@ class UserEndpoints {
         }
         return users.login(publicKey, privateKey).flatMap(user -> user == null
                 ? Uni.createFrom().item(Protocol.unauthorized())
-                : underWay(publicKey).flatMap(left -> boosts.current(publicKey).map(boost -> {
+                : underWay(publicKey).flatMap(left -> materials(user).flatMap(owned -> boosts.current(publicKey).map(boost -> {
                     Map<String, Object> shown = user.toPublicMap();
                     shown.put("expeditions", left);
+                    shown.put("materials", owned.toMap());
                     Map<String, Object> payload = new LinkedHashMap<>();
                     payload.put("user", shown);
                     // the experience bonus under way, null without one: the client shows how long it still lasts
                     payload.put("xpBoost", boosts.toMap(boost));
                     return Protocol.reply(200, "OK", payload);
-                })));
+                }))));
+    }
+
+    /** The materials of the player; none when they cannot be read, which must not keep the player out. */
+    private Uni<Materials> materials(UserInfo user) {
+        return materials == null ? Uni.createFrom().item(Materials.NONE)
+                : Uni.createFrom().deferred(() -> materials.current(user.publicKey(), user.id()))
+                        .onFailure().recoverWithItem(e -> {
+                            LOG.warnf("Materials of %s not read: %s", user.publicKey(), e.getMessage());
+                            return Materials.NONE;
+                        });
     }
 
     /** The expeditions left under way; none when they cannot be read, which must not keep the player out. */

@@ -53,6 +53,7 @@ class PanacheItemRepository implements ItemService.Repository {
             e.price = i.price();
             e.rarity = i.rarity();
             e.stats = i.stats();
+            e.level = i.level();
             e.userId = userId;
             e.createdAt = now;
             e.updatedAt = now;
@@ -89,6 +90,7 @@ class PanacheItemRepository implements ItemService.Repository {
                     row.price = item.price();
                     row.rarity = item.rarity();
                     row.stats = item.stats();
+                    row.level = item.level();
                     row.updatedAt = now;
                 }))
                 .replaceWithVoid());

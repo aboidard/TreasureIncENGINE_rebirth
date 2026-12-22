@@ -21,23 +21,40 @@ public record ItemInfo(
         @JsonProperty("rarity") String rarity,
         @JsonProperty("createdat") String createdAt,
         @JsonProperty("updatedat") String updatedAt,
-        @JsonProperty("stats") Map<String, Object> stats) {
+        @JsonProperty("stats") Map<String, Object> stats,
+        @JsonProperty("level") int level) {
+
+    /** The level of the items drawn today; the client never sees the level (see {@link #toMap}). */
+    public static final int DEFAULT_LEVEL = 1;
+
+    /** An item without a level (one stored before the levels) is of level 1. */
+    public ItemInfo {
+        if (level < 1) {
+            level = DEFAULT_LEVEL;
+        }
+    }
+
+    /** Item of level 1. */
+    public ItemInfo(int id, String name, String adjective, String description, Integer graphics, Integer price,
+                    String rarity, String createdAt, String updatedAt, Map<String, Object> stats) {
+        this(id, name, adjective, description, graphics, price, rarity, createdAt, updatedAt, stats, DEFAULT_LEVEL);
+    }
 
     /** Item with no adjective and no stats. */
     public ItemInfo(int id, String name, String description, Integer graphics, Integer price, String rarity,
                     String createdAt, String updatedAt) {
-        this(id, name, null, description, graphics, price, rarity, createdAt, updatedAt, null);
+        this(id, name, null, description, graphics, price, rarity, createdAt, updatedAt, null, DEFAULT_LEVEL);
     }
 
     /** Item with no adjective. */
     public ItemInfo(int id, String name, String description, Integer graphics, Integer price, String rarity,
                     String createdAt, String updatedAt, Map<String, Object> stats) {
-        this(id, name, null, description, graphics, price, rarity, createdAt, updatedAt, stats);
+        this(id, name, null, description, graphics, price, rarity, createdAt, updatedAt, stats, DEFAULT_LEVEL);
     }
 
     /** The same item with another id: an item drawn before it had one (see ItemService#roll). */
     public ItemInfo withId(int id) {
-        return new ItemInfo(id, name, adjective, description, graphics, price, rarity, createdAt, updatedAt, stats);
+        return new ItemInfo(id, name, adjective, description, graphics, price, rarity, createdAt, updatedAt, stats, level);
     }
 
     /** An item is equipable when it has stats (see {@link Equipment}). */
@@ -57,6 +74,7 @@ public record ItemInfo(
         m.put("createdat", createdAt);
         m.put("updatedat", updatedAt);
         m.put("stats", stats);
+        // the level stays in the engine: it is not sent
         return m;
     }
 }

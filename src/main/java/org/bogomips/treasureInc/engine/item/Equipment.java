@@ -422,10 +422,6 @@ public final class Equipment {
         return graphics == null ? null : FORGEABLE.get(graphics);
     }
 
-    // chances, in percent, of the optional stats of a generated equipment
-    private static final int EXTRA_LUCK_CHANCE = 20;
-    private static final int SECOND_SKILL_CHANCE = 20;
-
     private Equipment() {
     }
 
@@ -453,50 +449,40 @@ public final class Equipment {
                 .sorted().distinct().toList();
     }
 
-    /** Chance, in percent, that an equipment of this rarity carries a skill: the rarer, the more often. */
+    /** Chance, in percent, that a level 1 equipment of this rarity carries a skill: the rarer, the more often. */
     static int skillChance(Rarity rarity) {
-        return switch (rarity) {
-            case COMMON -> 10;
-            case UNCOMMON -> 20;
-            case RARE -> 35;
-            case EPIC -> 60;
-            case LEGENDARY -> 100;
-        };
+        return ItemStatsTable.of(Kind.SWORD, rarity, ItemCatalog.DEFAULT_LEVEL).skillChance();
+    }
+
+    /** Random stats for an item of the default level (see {@link #randomStats(Kind, Rarity, int, RandomGenerator)}). */
+    static Map<String, Object> randomStats(Kind kind, Rarity rarity, RandomGenerator random) {
+        return randomStats(kind, rarity, ItemCatalog.DEFAULT_LEVEL, random);
     }
 
     /**
-     * Random stats for an item of this kind: the kind's stat, whose value grows with the rarity, and sometimes
-     * some luck and one or two of the skills its kind can carry.
+     * Random stats for an item of this kind, rarity and level: the kind's stat, and sometimes some luck and one or
+     * two of the skills its kind can carry. The numbers are those of {@link ItemStatsTable} (item-stats.csv).
      */
-    static Map<String, Object> randomStats(Kind kind, Rarity rarity, RandomGenerator random) {
+    static Map<String, Object> randomStats(Kind kind, Rarity rarity, int level, RandomGenerator random) {
+        ItemStatsTable.Row row = ItemStatsTable.of(kind, rarity, level);
         Map<String, Object> stats = new LinkedHashMap<>();
         stats.put(SLOT, kind.slot.number());
-        int value = mainValue(rarity, random);
+        int value = between(row.min(), row.max(), random);
         stats.put(kind.stat, value);
-        if (!LUCK.equals(kind.stat) && random.nextInt(100) < EXTRA_LUCK_CHANCE) {
+        if (!LUCK.equals(kind.stat) && random.nextInt(100) < row.luckChance()) {
             stats.put(LUCK, 1 + random.nextInt(Math.max(1, value / 3)));
         }
-        if (random.nextInt(100) < skillChance(rarity)) {
+        if (random.nextInt(100) < row.skillChance()) {
             // an item is given the first level of its skills
             List<Skill.Family> skills = kind.skills();
             int first = random.nextInt(skills.size());
             stats.put(SKILL_PREFIX + 1, skills.get(first).first().id());
-            if (skills.size() > 1 && random.nextInt(100) < SECOND_SKILL_CHANCE) {
+            if (skills.size() > 1 && random.nextInt(100) < row.secondSkillChance()) {
                 stats.put(SKILL_PREFIX + 2,
                         skills.get((first + 1 + random.nextInt(skills.size() - 1)) % skills.size()).first().id());
             }
         }
         return stats;
-    }
-
-    private static int mainValue(Rarity rarity, RandomGenerator random) {
-        return switch (rarity) {
-            case COMMON -> between(1, 5, random);
-            case UNCOMMON -> between(4, 10, random);
-            case RARE -> between(8, 18, random);
-            case EPIC -> between(15, 30, random);
-            case LEGENDARY -> between(30, 50, random);
-        };
     }
 
     private static int between(int min, int max, RandomGenerator random) {

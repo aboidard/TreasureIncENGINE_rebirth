@@ -52,8 +52,11 @@ public class Item extends PanacheEntityBase {
     @JdbcTypeCode(SqlTypes.JSON)
     public Map<String, Object> stats;
 
+    /** Hidden from the client: what stats the item was drawn with (see ItemStatsTable). 1 for every item so far. */
+    public Integer level;
+
     public ItemInfo toInfo() {
-        return new ItemInfo(id, name, adjective, ItemCatalog.descriptionKey(description, rarity), graphics, price, rarity, iso(createdAt), iso(updatedAt), stats);
+        return new ItemInfo(id, name, adjective, ItemCatalog.descriptionKey(description, rarity), graphics, price, rarity, iso(createdAt), iso(updatedAt), stats, level == null ? ItemInfo.DEFAULT_LEVEL : level);
     }
 
     private static String iso(LocalDateTime t) {

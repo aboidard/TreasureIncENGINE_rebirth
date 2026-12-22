@@ -7,6 +7,8 @@ import io.smallrye.mutiny.Uni;
 import org.bogomips.treasureInc.engine.user.UserService.CachedSession;
 import org.bogomips.treasureInc.engine.boost.InMemoryXpBoosts;
 import org.bogomips.treasureInc.engine.boost.XpBoostService;
+import org.bogomips.treasureInc.engine.material.MaterialStore;
+import org.bogomips.treasureInc.engine.material.Materials;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -94,6 +96,26 @@ class UserEndpointsTest {
     private JsonNode login(String pub, String priv) throws Exception {
         JsonNode params = mapper.readTree("{\"user\":\"" + pub + "\",\"private_key\":\"" + priv + "\"}");
         return mapper.valueToTree(endpoints.login().handle(params).await().indefinitely());
+    }
+
+    @Test
+    void loginGivesTheMaterials() throws Exception {
+        JsonNode none = login(PUB, PRIV).at("/payload/user/materials");
+        assertEquals(Materials.KINDS.size(), none.size());
+        assertEquals(0, none.get("ore_1").asInt());
+        Map<String, MaterialStore.Entry> cached = new HashMap<>();
+        endpoints.materials = new MaterialStore(new MaterialStore.Repository() {
+            public Uni<Materials> load(int userId) {
+                return Uni.createFrom().item(new Materials(Map.of(Materials.ore(1), 12)));
+            }
+            public Uni<Void> save(int userId, Materials m) { return Uni.createFrom().voidItem(); }
+        }, new MaterialStore.Cache() {
+            public Uni<MaterialStore.Entry> get(String pk) { return Uni.createFrom().item(cached.get(pk)); }
+            public Uni<Void> put(String pk, MaterialStore.Entry e) { cached.put(pk, e); return Uni.createFrom().voidItem(); }
+            public Uni<Void> persist(String pk, MaterialStore.Entry e) { return put(pk, e); }
+            public Uni<Void> evict(String pk) { return Uni.createFrom().voidItem(); }
+        }, userService, noLock);
+        assertEquals(12, login(PUB, PRIV).at("/payload/user/materials/ore_1").asInt());
     }
 
     @Test

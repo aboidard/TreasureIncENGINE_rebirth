@@ -26,6 +26,29 @@ engine:
       rare: 150000
       epic: 500000
       legendary: 2000000
+    # what the forge also asks, in ingots and cloth (see the README, « Forge »): ten ore make an ingot, ten plants a
+    # cloth, in 7 grades (ore_1..ore_7, the rarer the higher). rarities: the grade and the number asked of the
+    # material of a kind (kinds: its share of the count, in percent; both-from: from this rarity on every kind asks
+    # for both, the one it does not use at secondary-percent of the count)
+    recipes:
+      rarities:
+        common: { ingot-grade: 1, cloth-grade: 1, count: 2 }
+        uncommon: { ingot-grade: 2, cloth-grade: 2, count: 4 }
+        rare: { ingot-grade: 4, cloth-grade: 4, count: 6 }
+        epic: { ingot-grade: 5, cloth-grade: 5, count: 8 }
+        legendary: { ingot-grade: 7, cloth-grade: 7, count: 10 }
+      kinds:
+        sword: { ingot: 100, cloth: 0 }
+        shield: { ingot: 100, cloth: 0 }
+        helmet: { ingot: 100, cloth: 0 }
+        armor: { ingot: 100, cloth: 50 }
+        boots: { ingot: 0, cloth: 100 }
+        gloves: { ingot: 0, cloth: 100 }
+        ring: { ingot: 50, cloth: 0 }
+        amulet: { ingot: 50, cloth: 0 }
+        talisman: { ingot: 0, cloth: 50 }
+      both-from: epic
+      secondary-percent: 50
   shop:
     # the shop (see the README, « Boutique »). The prices of a shelf are in its currency: money (the gold) or gems; a
     # rarity without a price is not sold
@@ -203,6 +226,52 @@ engine:
     # how often every engine instance reads the settings (maintenance, oldest client version) again from Redis:
     # a change made from Maestro on one instance reaches the others within this time
     refresh: 5s
+  mine:
+    # the mine, a match 3 played in the client (see the README, « La mine »). locations: the locations whose chances
+    # of rarity its chests have (one item a chest), by depth: the first depth-seconds, the next ones, then the last
+    # location for the rest of the game. depth-seconds: the minute after which the client makes the game harder
+    locations: [mordak, gardakan, ondrakar]
+    depth-seconds: 60
+    # how long a game under way waits to be brought back, and its outcome is kept for a client that asks again
+    ttl: 24h
+    bill:
+      # the boat hired to bring the loot home, in gold. Selling the items should barely pay it back: an item costs a third
+      # of what it sells for on average (1000..1999 x 1, 2, 5, 20 or 100), a unit of material, which is not sold, material;
+      # all this times the rate, in percent, of the smallest boat that carries the load (item-load for an item, 1 for a
+      # unit of material). A typical trip (a unit of material a second) costs 75 to 90 % of its items; with many materials
+      # or items that sell badly, it costs more than they are worth
+      items:
+        common: 500
+        uncommon: 1000
+        rare: 2500
+        epic: 10000
+        legendary: 50000
+      material: 30
+      item-load: 10
+      # name: known by the client (match3.boat.<name>); only the last one has no max-load
+      boats:
+        - { name: rowboat, max-load: 50, rate: 100 }
+        - { name: sloop, max-load: 120, rate: 115 }
+        - { name: brig, max-load: 250, rate: 130 }
+        - { name: galleon, rate: 150 }
+    # which ore and plants a game brings back: weights, not percent. The client counts ore and plants, the engine draws
+    # the kind of each unit paid for. 7 ores (ore_1 copper... ore_7 adamantium) and 14 plants, two for each of the 7
+    # grades of cloth, each one rarer than the one before
+    drops:
+      ore: [400, 260, 160, 95, 55, 30, 15]
+      plants: [180, 160, 130, 110, 90, 75, 60, 50, 40, 30, 25, 20, 15, 10]
+    limits:
+      # what a player cannot go beyond in the time the engine measured (plus margin-seconds): it only stops impossible
+      # numbers. A good player finds about 1 unit of material a second; the client leaves 3 seconds between two
+      # meetings, the walk to them not counted
+      margin-seconds: 10
+      materials-per-second: 10
+      materials-margin: 100
+      encounter-seconds: 3
+      encounters-margin: 2
+  materials:
+    # how long the materials read from the database stay in Redis; no expiry while a change waits for the sync
+    cache-ttl-seconds: 300
   sync:
     # how often the scheduler looks at the logged users
     check-interval: 30s
@@ -218,7 +287,7 @@ engine:
 quarkus:
   application:
     name: engine
-    version: 1.7.0
+    version: 1.8.0
   redis:
     # every Redis command takes a connection of this pool: with the defaults of Quarkus (6 connections, 24 commands
     # waiting), a burst of requests fails with ConnectionPoolTooBusyException and the API gets no reply
