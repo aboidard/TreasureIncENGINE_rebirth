@@ -82,9 +82,10 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `healthcheck` | — | `{name, status, data, checks: [{name, status}]}` (checks de readiness : base, Redis) |
 | `forceSync` | — | 200 `{startedAt, durationMs, syncedUsers, errors}` (administration, voir « Synchronisation forcée ») |
 | `sendGift` | `title`, `reward`, `players` (optionnel), `expiresInDays` (optionnel) | 200 `{batch, sent}` · 400 avec la raison (administration, voir « Boîte à cadeaux ») |
-| `getSettings` | — | 200 `{maintenance: {enabled, active, reason, reasonEn, start, end}, minClientVersion, updatedAt}` (administration, voir « Maintenance et version du client ») |
+| `getSettings` | — | 200 `{maintenance: {enabled, active, reason, reasonEn, start, end}, minClientVersion, testClientVersion, updatedAt}` (administration, voir « Maintenance et version du client ») |
 | `setMaintenance` | `enabled`, `reason` (obligatoire pour activer), `reasonEn` (anglais, facultatif), `start`, `end` (ISO-8601, optionnels) | 200 les réglages · 400 avec la raison (administration) |
 | `setMinClientVersion` | `version` (ex. `0.22`) | 200 les réglages · 400 (administration) |
+| `setTestClientVersion` | `version` (ex. `0.32` ; vide : aucune) | 200 les réglages · 400 si elle n'est pas plus récente que `minClientVersion` (administration) |
 | `listPortals` | — | 200 `{portals, characters, rankRates, multi}` (administration, voir « Recrutement ») |
 | `savePortal` | `code`, `name`, `image`, `cost`, `currency`, `enabled`, `sortOrder`, `characters: [{num, rate}]` | 200 le portail · 400 avec la raison (administration) |
 | `deletePortal` | `code` | 200 `{code}` · 404 (administration) |
@@ -719,7 +720,7 @@ chaque cadeau) et le nombre de joueurs qui l'ont reçu (`sent`) ; une requête i
 ### Maintenance et version du client
 
 Les réglages du jeu sont changés depuis Maestro (onglet « Maintenance » de l'admin) par les requêtes d'administration
-`getSettings`, `setMaintenance` et `setMinClientVersion` (envoyées par Maestro seul, sur le canal Redis des requêtes).
+`getSettings`, `setMaintenance`, `setMinClientVersion` et `setTestClientVersion` (envoyées par Maestro seul, sur le canal Redis des requêtes).
 
 - **Stockage** : la table `app_settings` (une seule ligne, `V006__settings.sql`) les garde ; le moteur les recopie
   dans la clé Redis `treasure_inc.settings` (JSON, sans expiration), que **l'API lit directement** : elle connaît donc la
@@ -732,6 +733,10 @@ Les réglages du jeu sont changés depuis Maestro (onglet « Maintenance » de l
   (`RequestHandler.admin` : `healthcheck`, `forceSync`, `sendGift`, réglages) restent servies.
 - **Version minimale du client** (`minClientVersion`, `0` : toutes) : l'API la donne dans son `/healthcheck` ; le
   client Unity compare son `Application.version` et refuse la connexion en invitant à mettre l'application à jour.
+- **Version en test interne** (`testClientVersion`, null : aucune ; `V030__test_client_version.sql`) : l'API la donne aussi
+  dans son `/healthcheck`. Au démarrage, le client lit toujours celui de la production ; s'il a exactement cette
+  version, il joue sur le serveur de DEV. Le même build passe ainsi du test interne au test ouvert : vider le réglage,
+  puis promouvoir.
 
 ### Observabilité
 - Logs structurés `clé=valeur` (lisibles et exploitables dans Kibana), JSON en production, **masquage automatique** des champs sensibles et troncature des charges volumineuses.

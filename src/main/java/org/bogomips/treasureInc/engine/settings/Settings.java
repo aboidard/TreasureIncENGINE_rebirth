@@ -9,19 +9,21 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * The settings of the game, changed from Maestro: the maintenance and the oldest version of the Unity client allowed
- * to play. Kept in the database (table app_settings), mirrored in Redis for the API (see {@link SettingsService}).
+ * The settings of the game, changed from Maestro: the maintenance, the oldest version of the Unity client allowed
+ * to play and the version under internal test. Kept in the database (table app_settings), mirrored in Redis for the API (see {@link SettingsService}).
  *
  * @param maintenance      the maintenance planned or under way
  * @param minClientVersion the oldest version of the Unity client that may log in, e.g. "0.22" ("0": any version)
+ * @param testClientVersion the version of the Unity client under internal test on the Play Store, which plays on the DEV
+ *                         server; null when none. Only the settings of production are read by the client
  * @param updatedAt        the last change; null before the first one
  */
-public record Settings(Maintenance maintenance, String minClientVersion, Instant updatedAt) {
+public record Settings(Maintenance maintenance, String minClientVersion, String testClientVersion, Instant updatedAt) {
 
     /** Numbers separated by dots, as Application.version of Unity: "1", "0.22", "1.4.2". */
     public static final Pattern VERSION = Pattern.compile("\\d{1,6}(\\.\\d{1,6}){0,3}");
     public static final int MAX_REASON = 500;
-    public static final Settings DEFAULT = new Settings(Maintenance.OFF, "0", null);
+    public static final Settings DEFAULT = new Settings(Maintenance.OFF, "0", null, null);
 
     /**
      * The maintenance switch. While {@code enabled}, the requests of the game are refused from {@code start} (now
@@ -122,11 +124,30 @@ public record Settings(Maintenance maintenance, String minClientVersion, Instant
     }
 
     public Settings withMaintenance(Maintenance m, Instant at) {
-        return new Settings(m, minClientVersion, at);
+        return new Settings(m, minClientVersion, testClientVersion, at);
     }
 
     public Settings withMinClientVersion(String version, Instant at) {
-        return new Settings(maintenance, version, at);
+        return new Settings(maintenance, version, testClientVersion, at);
+    }
+
+    /** @param version null when no version is under test */
+    public Settings withTestClientVersion(String version, Instant at) {
+        return new Settings(maintenance, minClientVersion, version, at);
+    }
+
+    /** Compares two versions like the client does: "0.9" &lt; "0.22"; a missing number counts as 0 ("1" = "1.0"). */
+    public static int compareVersions(String a, String b) {
+        String[] pa = a.split("\\.");
+        String[] pb = b.split("\\.");
+        for (int i = 0; i < Math.max(pa.length, pb.length); i++) {
+            int order = Integer.compare(i < pa.length ? Integer.parseInt(pa[i]) : 0,
+                    i < pb.length ? Integer.parseInt(pb[i]) : 0);
+            if (order != 0) {
+                return order;
+            }
+        }
+        return 0;
     }
 
     /** The payload of the settings requests and the JSON mirrored in Redis. */
@@ -134,6 +155,7 @@ public record Settings(Maintenance maintenance, String minClientVersion, Instant
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("maintenance", maintenance.toMap(now));
         m.put("minClientVersion", minClientVersion);
+        m.put("testClientVersion", testClientVersion);
         m.put("updatedAt", iso(updatedAt));
         return m;
     }
@@ -147,7 +169,7 @@ public record Settings(Maintenance maintenance, String minClientVersion, Instant
                 : Maintenance.OFF;
         String version = textOrNull(node, "minClientVersion");
         return new Settings(maintenance, version == null ? DEFAULT.minClientVersion() : version,
-                instantOrNull(node, "updatedAt"));
+                textOrNull(node, "testClientVersion"), instantOrNull(node, "updatedAt"));
     }
 
     private static String textOrNull(JsonNode node, String field) {

@@ -44,6 +44,12 @@ class MaintenanceDispatchTest {
             stored = stored.withMinClientVersion(version, at);
             return Uni.createFrom().item(stored);
         }
+
+        @Override
+        public Uni<Settings> saveTestClientVersion(String version, Instant at) {
+            stored = stored.withTestClientVersion(version, at);
+            return Uni.createFrom().item(stored);
+        }
     }, new SettingsService.Mirror() {
         @Override
         public Uni<Settings> read() {

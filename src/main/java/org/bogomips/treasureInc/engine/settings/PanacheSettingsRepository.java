@@ -34,6 +34,11 @@ class PanacheSettingsRepository implements SettingsService.Repository {
         return update(at, row -> row.minClientVersion = version);
     }
 
+    @Override
+    public Uni<Settings> saveTestClientVersion(String version, Instant at) {
+        return update(at, row -> row.testClientVersion = version);
+    }
+
     /** Locks the row (created when missing) so that two changes made at once are both kept. */
     private Uni<Settings> update(Instant at, Consumer<AppSettings> change) {
         return Panache.withTransaction(() -> AppSettings.<AppSettings>findById(AppSettings.ID, LockModeType.PESSIMISTIC_WRITE)

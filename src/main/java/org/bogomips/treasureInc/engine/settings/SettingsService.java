@@ -14,9 +14,10 @@ import org.jboss.logging.Logger;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Objects;
 
 /**
- * The settings of the game (maintenance, oldest client version), changed from Maestro.
+ * The settings of the game (maintenance, oldest client version, client version under test), changed from Maestro.
  * <p>
  * The database (table app_settings) keeps them; Redis mirrors them ({@link Mirror}) so that the API reads them without
  * the engine, which may be stopped during a maintenance. Every engine instance keeps a copy in memory, read on every
@@ -38,6 +39,9 @@ public class SettingsService {
 
         /** Stores the oldest client version and answers the settings as stored. */
         Uni<Settings> saveMinClientVersion(String version, Instant at);
+
+        /** Stores the client version under internal test (null: none) and answers the settings as stored. */
+        Uni<Settings> saveTestClientVersion(String version, Instant at);
     }
 
     /** The copy of the settings in Redis, read by the API. */
@@ -100,12 +104,19 @@ public class SettingsService {
         return repository.saveMinClientVersion(version, clock.instant()).call(mirror::write).invoke(this::remember);
     }
 
+    /** @param version null when no version is under test any more */
+    public Uni<Settings> setTestClientVersion(String version) {
+        return repository.saveTestClientVersion(version, clock.instant()).call(mirror::write).invoke(this::remember);
+    }
+
     private void remember(Settings s) {
         Settings before = current;
         current = s;
-        if (!s.maintenance().equals(before.maintenance()) || !s.minClientVersion().equals(before.minClientVersion())) {
-            LOG.infof("event=settings_changed maintenance=%s active=%s minClientVersion=%s",
-                    s.maintenance(), s.maintenance().active(clock.instant()), s.minClientVersion());
+        if (!s.maintenance().equals(before.maintenance()) || !s.minClientVersion().equals(before.minClientVersion())
+                || !Objects.equals(s.testClientVersion(), before.testClientVersion())) {
+            LOG.infof("event=settings_changed maintenance=%s active=%s minClientVersion=%s testClientVersion=%s",
+                    s.maintenance(), s.maintenance().active(clock.instant()), s.minClientVersion(),
+                    s.testClientVersion());
         }
     }
 
