@@ -41,6 +41,10 @@ public class AppSettings extends PanacheEntityBase {
     @Column(name = "minclientversion")
     public String minClientVersion;
 
+    /** Null: no version under internal test. */
+    @Column(name = "testclientversion")
+    public String testClientVersion;
+
     @Column(name = "updatedat")
     public LocalDateTime updatedAt;
 
@@ -56,7 +60,7 @@ public class AppSettings extends PanacheEntityBase {
         Maintenance m = new Maintenance(Boolean.TRUE.equals(maintenance), maintenanceReason, instant(maintenanceStart),
                 instant(maintenanceEnd), maintenanceReasonEn);
         return new Settings(m, minClientVersion == null ? Settings.DEFAULT.minClientVersion() : minClientVersion,
-                instant(updatedAt));
+                testClientVersion, instant(updatedAt));
     }
 
     static LocalDateTime utc(Instant t) {

@@ -40,6 +40,12 @@ class SettingsEndpointsTest {
             stored = stored.withMinClientVersion(version, at);
             return Uni.createFrom().item(stored);
         }
+
+        @Override
+        public Uni<Settings> saveTestClientVersion(String version, Instant at) {
+            stored = stored.withTestClientVersion(version, at);
+            return Uni.createFrom().item(stored);
+        }
     };
 
     private final SettingsService.Mirror mirror = new SettingsService.Mirror() {
@@ -67,6 +73,7 @@ class SettingsEndpointsTest {
         assertTrue(endpoints.getSettings().admin());
         assertTrue(endpoints.setMaintenance().admin());
         assertTrue(endpoints.setMinClientVersion().admin());
+        assertTrue(endpoints.setTestClientVersion().admin());
     }
 
     @Test
@@ -137,6 +144,29 @@ class SettingsEndpointsTest {
     }
 
     @Test
+    void testClientVersion() throws Exception {
+        stored = stored.withMinClientVersion("0.9", NOW);
+        JsonNode out = call(endpoints.setTestClientVersion(), "{\"version\":\" 0.32 \"}");
+        assertEquals(200, out.get("status").asInt());
+        assertEquals("0.32", out.at("/payload/testClientVersion").asText());
+        assertEquals("0.32", mirrored.testClientVersion());
+        assertEquals("0.9", mirrored.minClientVersion());
+        // the versions of the players in production are refused
+        for (String params : new String[]{"{}", "{\"version\":\"v1\"}", "{\"version\":32}", "{\"version\":\"0.9\"}",
+                "{\"version\":\"0.9.0\"}", "{\"version\":\"0.8\"}"}) {
+            assertEquals(400, call(endpoints.setTestClientVersion(), params).get("status").asInt(), params);
+        }
+        assertEquals("0.32", stored.testClientVersion());
+        for (String none : new String[]{"{\"version\":\"\"}", "{\"version\":null}"}) {
+            stored = stored.withTestClientVersion("0.32", NOW);
+            out = call(endpoints.setTestClientVersion(), none);
+            assertEquals(200, out.get("status").asInt());
+            assertTrue(out.at("/payload/testClientVersion").isNull());
+            assertNull(mirrored.testClientVersion());
+        }
+    }
+
+    @Test
     void refreshReadsRedisThenTheDatabase() throws Exception {
         stored = stored.withMinClientVersion("1.0", NOW);
         JsonNode out = call(endpoints.getSettings(), "{}");
@@ -151,7 +181,7 @@ class SettingsEndpointsTest {
 
     @Test
     void theRedisJsonIsReadBack() {
-        Settings s = new Settings(new Maintenance(true, "r", Instant.parse("2026-11-22T20:00:00Z"), null), "0.22", NOW);
+        Settings s = new Settings(new Maintenance(true, "r", Instant.parse("2026-11-22T20:00:00Z"), null), "0.22", "0.23", NOW);
         assertEquals(s, Settings.fromJson(mapper.valueToTree(s.toMap(NOW))));
         assertEquals(Settings.DEFAULT, Settings.fromJson(mapper.createObjectNode()));
     }

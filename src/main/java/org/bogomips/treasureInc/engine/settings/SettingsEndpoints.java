@@ -11,7 +11,8 @@ import org.bogomips.treasureInc.engine.settings.Settings.Maintenance;
 /**
  * Administration request types of the settings, sent by Maestro straight on the Redis request channel (the API only
  * relays the request types of the game). They are served during a maintenance. Each one answers the settings:
- * {"maintenance": {"enabled", "active", "reason", "reasonEn", "start", "end"}, "minClientVersion", "updatedAt"}.
+ * {"maintenance": {"enabled", "active", "reason", "reasonEn", "start", "end"}, "minClientVersion",
+ * "testClientVersion", "updatedAt"}.
  */
 @ApplicationScoped
 class SettingsEndpoints {
@@ -54,6 +55,30 @@ class SettingsEndpoints {
                 return invalid("version is numbers separated by dots, e.g. 0.22 or 1.4.2");
             }
             return settings.setMinClientVersion(version.strip()).map(this::ok);
+        });
+    }
+
+    /**
+     * params: {"version"}: the version of the Unity client under internal test, sent to the DEV server ("" or null: none).
+     * It must be newer than the oldest version allowed: the players in production would otherwise be sent to DEV.
+     */
+    @Produces
+    RequestHandler setTestClientVersion() {
+        return RequestHandler.admin("setTestClientVersion", params -> {
+            JsonNode node = params.get("version");
+            if (node == null || (!node.isNull() && !node.isTextual())) {
+                return invalid("version is required (empty: no version under test)");
+            }
+            String version = node.isNull() || node.asText().isBlank() ? null : node.asText().strip();
+            if (version == null) {
+                return settings.setTestClientVersion(null).map(this::ok);
+            }
+            if (!Settings.VERSION.matcher(version).matches()) {
+                return invalid("version is numbers separated by dots, e.g. 0.22 or 1.4.2");
+            }
+            return settings.refresh().flatMap(s -> Settings.compareVersions(version, s.minClientVersion()) <= 0
+                    ? invalid("version must be newer than the oldest version allowed (" + s.minClientVersion() + ")")
+                    : settings.setTestClientVersion(version).map(this::ok));
         });
     }
 
