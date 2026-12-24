@@ -30,23 +30,37 @@ public record Boss(String kind, String name, int hp, int attack, int defense, in
 
     /**
      * A kind of boss: its life, attack and defense are in percent of those of an average monster of the first floor
-     * of the level of the raid (see {@link Monster#scale}).
+     * of the level of the raid (see {@link Monster#scale}). xpPercent: the experience of its raid, in percent of that
+     * of an expedition of the same level that went down every floor.
      */
     record Kind(String id, String name, int hp, int attack, int defense, int interval, int smashEvery,
                 int smashPercent, int chargeMs, int ragePercent, int rageSpeedPercent, int rageAttackPercent,
-                int fetterEvery, int fetterMs) {
+                int fetterEvery, int fetterMs, int xpPercent) {
     }
 
     /** Fulbubulg the terrible, the cave troll of Gardakan: made for 3 characters of level 20. */
     public static final String FULBUBULG = "fulbubulg";
 
+    /** The poule-phoque, half hen, half seal: an easy boss, for 3 beginners. It never fetters anyone. */
+    public static final String POULE_PHOQUE = "poule_phoque";
+
     static final List<Kind> KINDS = List.of(
             new Kind(FULBUBULG, "Fulbubulg le terrible", 13600, 480, 500, 2600, 4, 150, 1500, 30, 140, 125,
-                    12_000, 5_000));
+                    12_000, 5_000, 100),
+            new Kind(POULE_PHOQUE, "Poule-phoque", 7700, 500, 500, 2600, 4, 150, 1500, 30, 120, 110,
+                    0, 0, 200));
 
     /** Whether a boss of this id exists. */
     public static boolean exists(String kind) {
         return kind != null && KINDS.stream().anyMatch(k -> k.id().equals(kind));
+    }
+
+    /**
+     * The experience of a raid against this boss, in percent of that of an expedition of the same level that went down
+     * every floor; 100 for an unknown boss.
+     */
+    public static int xpPercent(String kind) {
+        return KINDS.stream().filter(k -> k.id().equals(kind)).mapToInt(Kind::xpPercent).findFirst().orElse(100);
     }
 
     /** The ids of the bosses, in the order they were added. */

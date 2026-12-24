@@ -390,8 +390,8 @@ class ExpeditionService implements UserService.UnderWay {
                     int completed = fight.win() ? 1 : 0;
                     Expedition expedition = new Expedition(UUID.randomUUID().toString(), event.location(),
                             RAID_FLOORS, NO_RARITY, event.rewardItems(), clock.instant().toString(), party.get(0),
-                            ExpeditionRules.share(rules.xpAtLevel(event.level(), RAID_XP_FLOORS, NO_RARITY),
-                                    completed, RAID_FLOORS),
+                            ExpeditionRules.share(rules.xpAtLevel(event.level(), RAID_XP_FLOORS, NO_RARITY)
+                                    * Boss.xpPercent(event.boss()) / 100, completed, RAID_FLOORS),
                             completed, 0, 1, event.level(), event.rewardGems(), event.rewardMoney(),
                             List.copyOf(party), event.rewardMinRarity());
                     ExpeditionConfig.Timing timing = rules.timing();
@@ -431,7 +431,10 @@ class ExpeditionService implements UserService.UnderWay {
 
     /** A raid is one fight: one floor, whose chest is that of the raid. */
     static final int RAID_FLOORS = 1;
-    /** The experience a character earns in a raid: that of so many floors of the level of the raid. */
+    /**
+     * The experience a character earns in a raid: that of so many floors of the level of the raid, times
+     * {@link Boss#xpPercent} of its boss.
+     */
     static final int RAID_XP_FLOORS = 10;
 
     /** Whether these numbers make a party: as many as asked, all different. */

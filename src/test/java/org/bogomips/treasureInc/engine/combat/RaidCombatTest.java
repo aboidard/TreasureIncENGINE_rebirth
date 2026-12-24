@@ -75,6 +75,36 @@ class RaidCombatTest {
     }
 
     @Test
+    void thePoulePhoqueIsAnEasyBossForEquippedBeginners() {
+        Boss boss = Boss.of(Boss.POULE_PHOQUE, 1, 3);
+        assertEquals("poule_phoque", boss.kind());
+        assertEquals(2002, boss.hp());
+        assertEquals(30, boss.attack());
+        assertEquals(5, boss.defense());
+        // level 5 in common equipment, and level 1 without any
+        Fighter equipped = Fighter.of(14, 14, 7, 6, Set.of());
+        Fighter naked = Fighter.of(4, 4, 2, 2, Set.of());
+        Random random = new Random(42);
+        int wins = 0;
+        int nakedWins = 0;
+        for (int i = 0; i < 300; i++) {
+            Result fight = RaidCombat.fight(List.of(equipped, equipped, equipped), boss, random);
+            wins += fight.win() ? 1 : 0;
+            assertTrue(of(fight, Event.FETTER).isEmpty(), "it never fetters anyone");
+            nakedWins += RaidCombat.fight(List.of(naked, naked, naked), boss, random).win() ? 1 : 0;
+        }
+        assertTrue(wins > 270, "equipped beginners nearly always win: " + wins);
+        assertEquals(0, nakedWins, "without equipment they lose");
+    }
+
+    @Test
+    void thePoulePhoqueGivesTwiceTheExperience() {
+        assertEquals(200, Boss.xpPercent(Boss.POULE_PHOQUE));
+        assertEquals(100, Boss.xpPercent(Boss.FULBUBULG));
+        assertEquals(100, Boss.xpPercent(null));
+    }
+
+    @Test
     void theHealingAuraHealsTheWholePartyEveryFifteenSeconds() {
         Boss boss = new Boss("test", "Test", 1_000_000, 40, 0, 2000, 0, 150, 1500, 0, 140, 125, 0, 0);
         Fighter healer = Fighter.of(10, 50, 0, 0, Set.of(Skill.HEALING_AURA_1));

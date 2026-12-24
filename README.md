@@ -468,13 +468,17 @@ envoyé qu'une fois, dans la réponse de `startExpedition`.
 Un évènement de type `raid` (champ `kind` de `game_events`, `expedition` par défaut) n'a pas d'étages : un **groupe** de
 `partySize` personnages différents (3 pour l'instant, 6 au plus) affronte ensemble un **boss** (`boss`), en un seul
 combat (`RaidCombat`), décidé par le moteur à l'envoi comme une expédition. Les personnages du groupe sont tous occupés
-jusqu'à l'ouverture du coffre. Le premier raid est « Raid à Gardakan » (`V021__raids.sql`).
+jusqu'à l'ouverture du coffre. Deux raids : « Raid à Gardakan » (`V021__raids.sql`) et « Raid du Poule-phoque »
+(`V031__raid_poule_phoque.sql`).
 
 - **Le boss** (`Boss`) : Fulbubulg le terrible (`fulbubulg`), troll des cavernes. Sa vie, son attaque et sa défense sont
   en pourcentage d'un monstre moyen du premier étage du niveau du raid (13 600 %, 480 %, 500 %) ; sa vie est donnée pour
   3 personnages et suit la taille du groupe. Au niveau 2 : 28 288 points de vie, 163 d'attaque, 40 de défense, une
   attaque toutes les 2,6 s. Réservé aux meilleures équipes de niveau 20 : trois rangs S en équipement épique gagnent
   presque toujours, trois rangs A en épique presque jamais, trois rangs B en rare jamais.
+- **Poule-phoque** (`poule_phoque`) : le boss facile (niveau 1 : 7 700 %, 500 %, 500 %), soit 2 002 points de vie, 30
+  d'attaque, 5 de défense. Trois personnages de niveau 5 en équipement commun gagnent, trois débutants sans équipement
+  perdent. Pas d'entrave, rage plus faible (20 % plus vite, 10 % plus fort). Son raid donne un objet au moins peu commun.
 - **Cible** : chaque attaque frappe un personnage encore debout, au hasard.
 - **Gros coup** : toutes les 4 attaques, le boss charge 1,5 s (événement `charge`), puis frappe tous les personnages
   debout à 150 % de son attaque (`smash`, suivi d'un `hit` par personnage).
@@ -487,7 +491,7 @@ jusqu'à l'ouverture du coffre. Le premier raid est « Raid à Gardakan » (`V02
 - **Récompenses** : si le boss meurt, le coffre contient l'or, les gemmes et les `rewardItems` objets de l'évènement
   (tirés comme un coffre du même niveau), ce qu'ajoutent les porte-bonheur de tout le groupe, et un objet d'au moins la
   rareté `rewardMinRarity` (les chances des raretés inférieures sont reportées sur les autres). Chaque personnage gagne
-  l'expérience de 10 étages du niveau du raid. Rien si le groupe perd.
+  l'expérience de 10 étages du niveau du raid, le double contre le Poule-phoque (`Boss.xpPercent`). Rien si le groupe perd.
 - **Durée** : 3 s d'arrivée du groupe, le combat, puis 2,5 s (ou la pause de la mort) : rien à accélérer.
 - `rewardMinRarity` vaut pour tout évènement : l'expédition d'un évènement qui va jusqu'au bout l'ajoute à son dernier
   coffre.

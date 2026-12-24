@@ -551,6 +551,25 @@ class ExpeditionEndpointsTest {
     }
 
     @Test
+    void thePoulePhoqueGivesAnUncommonItemAndTwiceTheExperienceOfAnExpedition() throws Exception {
+        events.save(new GameEvent("poule", "Raid du Poule-phoque", null, null, 1, "mine", 1, 0, 0, 0, 0, null, null,
+                true, 0, null, null, null, GameEvent.RAID, 3, "poule_phoque", "uncommon")).await().indefinitely();
+        armParty();
+
+        JsonNode sent = startRaid("poule", "[1,2,3]");
+        assertEquals(200, sent.get("status").asInt(), sent.toString());
+        assertEquals("poule_phoque", sent.at("/payload/raid/boss/kind").asText());
+        assertTrue(sent.at("/payload/raid/win").asBoolean());
+        JsonNode chest = open(sent.at("/payload/expeditionId").asText());
+        JsonNode found = chest.at("/payload/items");
+        assertEquals(1, found.size(), "only the promised item");
+        assertTrue(GameEvent.RARITIES.indexOf(found.at("/0/rarity").asText()) >= 1, found.toString());
+        for (JsonNode xp : chest.at("/payload/xps")) {
+            assertEquals(200, xp.get("gained").asInt(), "an expedition of 10 floors at level 1 gives 100");
+        }
+    }
+
+    @Test
     void aPartyBeatenByTheBossBringsBackNothing() throws Exception {
         events.save(raid("gardakan", 3)).await().indefinitely();
         JsonNode sent = startRaid("gardakan", "[1,2,3]");
