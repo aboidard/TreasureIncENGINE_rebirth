@@ -1159,7 +1159,7 @@ class ExpeditionService implements UserService.UnderWay {
     /**
      * The map of a region for a player (see {@link #map}): what it discovered, the cases an expedition under way
      * explores, the dug rarity of the cases of the location, by case, and whether the region is unlocked: unlockAfter
-     * is the region before it (null: none), of which unlockProgress cases out of unlockCompleted are completed.
+     * is the region before it (null: none), of which unlockProgress cases out of unlockCompleted are finished.
      */
     record MapView(StoryMap.Layout layout, StoryMap.State state, Set<Integer> exploring, Map<Integer, Integer> dug,
                    boolean unlocked, String unlockAfter, int unlockProgress, int unlockCompleted) {

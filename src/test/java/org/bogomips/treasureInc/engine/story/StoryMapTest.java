@@ -65,6 +65,12 @@ class StoryMapTest {
     }
 
     @Test
+    void aCaseIsFinishedOnceItsBaseItemsAreDownToTheFloor() {
+        assertEquals(List.of(false, false, false, false, true, true),
+                List.of(0, 1, 2, 3, 4, 5).stream().map(rules::isFinished).toList());
+    }
+
+    @Test
     void theTreasureMapsAreRareAndTheRarerTheMore() {
         Random random = new Random(42);
         Map<String, Integer> found = new java.util.HashMap<>();

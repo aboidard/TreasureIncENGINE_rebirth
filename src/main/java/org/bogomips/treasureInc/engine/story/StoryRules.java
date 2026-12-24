@@ -72,23 +72,32 @@ public class StoryRules {
         return region == null ? null : unlockAfter.get(region.toLowerCase(Locale.ROOT));
     }
 
-    /** How many cases of the region before must be completed to unlock a region. */
+    /** How many cases of the region before must be finished ({@link #isFinished}) to unlock a region. */
     public int unlockCompleted() {
         return unlockCompleted;
     }
 
     /**
      * Whether a region is unlocked for a player with these maps: open from the start, or unlock-completed cases of
-     * the region before completed.
+     * the region before finished ({@link #isFinished}).
      */
     public boolean isUnlocked(String region, StoryStore.Atlas atlas) {
         return unlockProgress(region, atlas) >= unlockCompleted || unlockAfter(region) == null;
     }
 
-    /** How many cases of the region before this one the player completed (0 when none comes before). */
+    /** How many cases of the region before this one the player finished (0 when none comes before). */
     public int unlockProgress(String region, StoryStore.Atlas atlas) {
         String before = unlockAfter(region);
-        return before == null ? 0 : atlas.map(layouts.get(before)).completedCount();
+        return before == null ? 0 : (int) atlas.map(layouts.get(before)).passes().values().stream()
+                .filter(passes -> passes != null && isFinished(passes)).count();
+    }
+
+    /**
+     * Whether a case done this many times is finished: done to its end, and its base items down to
+     * {@code minLootPercent}. The game shows a green check on it.
+     */
+    public boolean isFinished(int passes) {
+        return passes > 0 && lootPercent(passes) <= minLootPercent;
     }
 
     /** The region whose map a location of the story is on (lowercase key). */

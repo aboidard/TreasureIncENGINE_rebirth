@@ -1483,15 +1483,19 @@ class ExpeditionEndpointsTest {
         return call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"mordak\"");
     }
 
-    /** The player completed so many cases of each of these regions (the first ones, revealed). */
-    private void completed(Object... regionsAndCounts) {
+    /**
+     * For each region: its name, how many cases the player finished (the first ones) and how many more it completed
+     * without finishing them.
+     */
+    private void played(Object... regionsAndCounts) {
         Map<String, org.bogomips.treasureInc.engine.story.StoryMap.State> maps = new java.util.HashMap<>();
-        for (int i = 0; i < regionsAndCounts.length; i += 2) {
+        for (int i = 0; i < regionsAndCounts.length; i += 3) {
             Set<Integer> revealed = new java.util.TreeSet<>(Set.of(VILLAGE));
             Map<Integer, Integer> passes = new java.util.HashMap<>();
-            for (int c = 0; c < (Integer) regionsAndCounts[i + 1]; c++) {
+            int finished = (Integer) regionsAndCounts[i + 1];
+            for (int c = 0; c < finished + (Integer) regionsAndCounts[i + 2]; c++) {
                 revealed.add(c);
-                passes.put(c, 1);
+                passes.put(c, c < finished ? 4 : 3);
             }
             maps.put((String) regionsAndCounts[i], new org.bogomips.treasureInc.engine.story.StoryMap.State(revealed, passes));
         }
@@ -1501,13 +1505,13 @@ class ExpeditionEndpointsTest {
     @Test
     void aLockedLocationCanBeReadButNeitherScoutedNorSent() throws Exception {
         ExpeditionEndpoints story = storyEndpoints();
-        completed("mordak", 19);
+        played("mordak", 23, 1);
         JsonNode map = call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"gardakan\"");
         assertEquals(200, map.get("status").asInt(), "its map can be read");
         assertFalse(map.at("/payload/unlocked").asBoolean());
         assertEquals("mordak", map.at("/payload/unlockAfter").asText());
-        assertEquals(19, map.at("/payload/unlockProgress").asInt());
-        assertEquals(20, map.at("/payload/unlockCompleted").asInt());
+        assertEquals(23, map.at("/payload/unlockProgress").asInt(), "24 completed, but only 23 finished");
+        assertEquals(24, map.at("/payload/unlockCompleted").asInt());
         JsonNode sent = startIn(story, "\"location\":\"gardakan\",\"difficulty\":10,\"case_id\":" + VILLAGE);
         assertEquals(403, sent.get("status").asInt());
         assertEquals("location_closed", sent.at("/payload/reason").asText());
@@ -1521,15 +1525,15 @@ class ExpeditionEndpointsTest {
     }
 
     @Test
-    void twentyCasesCompletedUnlockTheNextLocationOnly() throws Exception {
+    void theWholeMapFinishedUnlocksTheNextLocationOnly() throws Exception {
         ExpeditionEndpoints story = storyEndpoints();
-        completed("mordak", 20);
+        played("mordak", 24, 0);
         JsonNode map = call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"gardakan\"");
         assertTrue(map.at("/payload/unlocked").asBoolean());
         assertEquals(200, call(story.digCase(), "\"private_key\":\"" + PRIV + "\",\"location\":\"gardakan\",\"case_id\":"
                 + VILLAGE).get("status").asInt(), "a scout can go to Gardakan");
         JsonNode ondrakar = startIn(story, "\"location\":\"ondrakar\",\"difficulty\":10,\"case_id\":" + VILLAGE);
-        assertEquals(403, ondrakar.get("status").asInt(), "Ondrakar waits for 20 cases of Gardakan");
+        assertEquals(403, ondrakar.get("status").asInt(), "Ondrakar waits for the 24 cases of Gardakan");
         assertEquals(200, startIn(story, "\"location\":\"gardakan\",\"difficulty\":10,\"case_id\":" + VILLAGE)
                 .get("status").asInt());
     }
@@ -1537,7 +1541,7 @@ class ExpeditionEndpointsTest {
     @Test
     void theChainGoesOnFromGardakanToOndrakar() throws Exception {
         ExpeditionEndpoints story = storyEndpoints();
-        completed("mordak", 20, "gardakan", 20);
+        played("mordak", 24, 0, "gardakan", 24, 0);
         JsonNode map = call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"ondrakar\"");
         assertTrue(map.at("/payload/unlocked").asBoolean());
         assertEquals("gardakan", map.at("/payload/unlockAfter").asText());
@@ -1752,7 +1756,7 @@ class ExpeditionEndpointsTest {
         ExpeditionEndpoints story = storyEndpoints();
         sessions.put(PUB, new CachedSession(new UserInfo(1, PUB, 0, "t", "t", "t"), "old", CachedSession.hashKey(PRIV)));
         itemLists.put(PUB, new ItemList(true, List.of(TreasureMaps.of("rare", "t").withId(600)), Set.of(600)));
-        completed("mordak", 20);
+        played("mordak", 24, 0);
         assertEquals(402, startIn(story, "\"location\":\"gardakan\",\"difficulty\":10,\"case_id\":" + VILLAGE
                 + ",\"treasure_map\":600").get("status").asInt());
         assertEquals(1, itemLists.get(PUB).items().size());

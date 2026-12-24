@@ -35,10 +35,10 @@ public interface StoryConfig {
     List<Integer> treasureMapChances();
 
     /**
-     * How many cases of the region before must be completed (done to their end at least once) for a region that has
-     * one (Region#unlockAfter) to unlock.
+     * How many cases of the region before must be finished (their base items down to min-loot-percent, see
+     * StoryRules#isFinished) for a region that has one (Region#unlockAfter) to unlock.
      */
-    @WithDefault("20")
+    @WithDefault("24")
     int unlockCompleted();
 
     /** How long the maps read from the database stay in Redis; no expiry while a change waits for the sync. */
@@ -48,7 +48,7 @@ public interface StoryConfig {
     interface Region {
         /**
          * The region before this one: this one stays locked (its map can be read, but nothing can be scouted nor sent
-         * there: 403 "location_closed") until the player completed unlock-completed cases of it. Empty: open from the
+         * there: 403 "location_closed") until the player finished unlock-completed cases of it. Empty: open from the
          * start.
          */
         Optional<String> unlockAfter();

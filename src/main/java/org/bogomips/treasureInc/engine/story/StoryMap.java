@@ -81,11 +81,6 @@ public final class StoryMap {
             return passes(caseId) > 0;
         }
 
-        /** How many cases were done to their end at least once. */
-        public int completedCount() {
-            return (int) passes.values().stream().filter(p -> p != null && p > 0).count();
-        }
-
         /**
          * The map once an expedition was done to its end on this case: one more pass, and its neighbours revealed.
          * revealed lists the cases this reveals, which were hidden until now.
