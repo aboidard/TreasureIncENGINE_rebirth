@@ -4,6 +4,28 @@ engine:
     #replies: engine.replies
     requests: message-log
     replies: message-log-res
+  # how the requests reach the engine (docs/redis-streams.md). pubsub: the channel above, every instance receives
+  # every request (one instance only!). streams: the stream below, read by a consumer group, one instance per
+  # request. Both may be on during the switch; a request may ask for its reply on <replies>.<its instance>
+  transport:
+    pubsub: true
+    streams: false
+  streams:
+    requests: treasure_inc.requests
+    group: engine
+    # prefix of the consumer name, completed by a random suffix at each start
+    consumer: ${HOSTNAME:engine}
+    # how many stream requests one instance handles at once
+    max-in-flight: 64
+    # how long one XREADGROUP waits for new requests
+    block: 2s
+    # how often the entries left unacknowledged by another instance (dead) are taken over, and after how long
+    claim-interval: 10s
+    claim-min-idle: 15s
+    # a request without expiresAt expires this long after it was added; an expired request is never executed
+    max-age: 30s
+    # how long the idempotency journal keeps a request that is not replay safe (treasure_inc.requests.done.<replyId>)
+    journal-ttl: 10m
   items:
     cache-ttl-seconds: 300
     unknown-user-ttl-seconds: 60
