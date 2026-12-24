@@ -83,7 +83,7 @@ public class InMemoryStory {
             public String defaultRegion() { return "mordak"; }
             public int lootStepPercent() { return 20; }
             public int minLootPercent() { return 20; }
-            public int unlockCompleted() { return 20; }
+            public int unlockCompleted() { return 24; }
             public List<Integer> treasureMapChances() { return mapChances; }
             public long cacheTtlSeconds() { return 300; }
         };

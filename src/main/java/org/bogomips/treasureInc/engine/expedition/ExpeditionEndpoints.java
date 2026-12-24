@@ -194,7 +194,7 @@ class ExpeditionEndpoints {
      * params: {user, private_key, location}: the map of the story of the region of the location (see
      * {@link org.bogomips.treasureInc.engine.story.StoryMap}): {region, columns, rows, village, cases: [{case,
      * revealed, completed, passes, lootPercent, exploring, rarity}], unlocked, unlockAfter, unlockProgress,
-     * unlockCompleted}: a region is locked until unlockProgress, the cases completed in the region unlockAfter, reaches
+     * unlockCompleted}: a region is locked until unlockProgress, the cases finished in the region unlockAfter, reaches
      * unlockCompleted. cases: one per case in the order of their numbers
      * ({@code row * columns + column}). A case under the fog only tells {case, revealed: false}; rarity is that of
      * the case dug at this location since the last expedition sent there (null: not dug).

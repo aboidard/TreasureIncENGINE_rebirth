@@ -158,8 +158,9 @@ engine:
     # left and right. locations: the locations of engine.expeditions.locations whose map this is. Each location has a
     # map of its own, with its own fog of war: a region per location (Mordak is the mine)
     # unlock-after: the region before; this one stays locked (its map can be read, nothing can be scouted nor sent
-    # there: 403) until unlock-completed cases of the region before are completed
-    unlock-completed: 20
+    # there: 403) until unlock-completed cases of the region before are finished:
+    # done until their base items are down to min-loot-percent (the green check of the game). 24: the whole map
+    unlock-completed: 24
     regions:
       mordak:
         columns: 6
