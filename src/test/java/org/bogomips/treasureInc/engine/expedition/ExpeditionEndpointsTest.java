@@ -8,6 +8,8 @@ import io.smallrye.mutiny.Uni;
 import org.bogomips.treasureInc.engine.character.CharacterService;
 import org.bogomips.treasureInc.engine.character.CrewStore;
 import org.bogomips.treasureInc.engine.character.InMemoryCrews;
+import org.bogomips.treasureInc.engine.combat.Boss;
+import org.bogomips.treasureInc.engine.combat.RaidCombat;
 import org.bogomips.treasureInc.engine.events.EventService;
 import org.bogomips.treasureInc.engine.events.GameEvent;
 import org.bogomips.treasureInc.engine.expedition.ExpeditionService.Expedition;
@@ -570,7 +572,7 @@ class ExpeditionEndpointsTest {
     }
 
     @Test
-    void aPartyBeatenByTheBossBringsBackNothing() throws Exception {
+    void aPartyBeatenByTheBossBringsBackAnEmptyChest() throws Exception {
         events.save(raid("gardakan", 3)).await().indefinitely();
         JsonNode sent = startRaid("gardakan", "[1,2,3]");
         assertEquals(200, sent.get("status").asInt());
@@ -583,6 +585,24 @@ class ExpeditionEndpointsTest {
         assertEquals(0, chest.at("/payload/money").asInt());
         assertEquals(0, chest.at("/payload/floorsCompleted").asInt());
         assertEquals(1, chest.at("/payload/floors").asInt());
+        assertEquals(3, chest.at("/payload/xps").size(), "each character still earns what the fight taught it");
+        int max = sent.at("/payload/raid/boss/hp").asInt();
+        int taken = max - sent.at("/payload/raid/bossHp").asInt();
+        assertEquals((int) (300L * taken * 50 / (100L * max)), chest.at("/payload/xps/0/gained").asInt());
+    }
+
+    @Test
+    void aLostRaidEarnsUpToHalfTheExperienceInProportionToTheLifeTakenFromTheBoss() {
+        Boss boss = Boss.of(Boss.FULBUBULG, 2, 3);
+        assertEquals(200, ExpeditionService.raidXp(200, lostWith(0, true), boss), "a victory gives everything");
+        assertEquals(0, ExpeditionService.raidXp(200, lostWith(boss.hp(), false), boss), "the boss is unhurt");
+        assertEquals(50, ExpeditionService.raidXp(200, lostWith(boss.hp() / 2, false), boss));
+        assertEquals(75, ExpeditionService.raidXp(200, lostWith(boss.hp() / 4, false), boss));
+        assertTrue(ExpeditionService.raidXp(200, lostWith(1, false), boss) < 100, "always less than half a victory");
+    }
+
+    private static RaidCombat.Result lostWith(int bossHp, boolean win) {
+        return new RaidCombat.Result(win, 1000, bossHp, List.of(), List.of());
     }
 
     @Test

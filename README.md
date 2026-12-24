@@ -493,7 +493,9 @@ jusqu'à l'ouverture du coffre. Deux raids : « Raid à Gardakan » (`V021__raid
 - **Récompenses** : si le boss meurt, le coffre contient l'or, les gemmes et les `rewardItems` objets de l'évènement
   (tirés comme un coffre du même niveau), ce qu'ajoutent les porte-bonheur de tout le groupe, et un objet d'au moins la
   rareté `rewardMinRarity` (les chances des raretés inférieures sont reportées sur les autres). Chaque personnage gagne
-  l'expérience de 10 étages du niveau du raid, le double contre le Poule-phoque (`Boss.xpPercent`). Rien si le groupe perd.
+  l'expérience de 10 étages du niveau du raid, le double contre le Poule-phoque (`Boss.xpPercent`). Si le groupe
+  perd, le coffre est vide mais chaque personnage gagne quand même un peu d'expérience : la moitié de celle d'une
+  victoire, au prorata de la vie enlevée au boss (`RAID_LOST_XP_PERCENT`).
 - **Durée** : 3 s d'arrivée du groupe, le combat, puis 2,5 s (ou la pause de la mort) : rien à accélérer.
 - `rewardMinRarity` vaut pour tout évènement : l'expédition d'un évènement qui va jusqu'au bout l'ajoute à son dernier
   coffre.

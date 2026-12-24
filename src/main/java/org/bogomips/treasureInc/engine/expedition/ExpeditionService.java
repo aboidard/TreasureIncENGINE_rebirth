@@ -390,8 +390,8 @@ class ExpeditionService implements UserService.UnderWay {
                     int completed = fight.win() ? 1 : 0;
                     Expedition expedition = new Expedition(UUID.randomUUID().toString(), event.location(),
                             RAID_FLOORS, NO_RARITY, event.rewardItems(), clock.instant().toString(), party.get(0),
-                            ExpeditionRules.share(rules.xpAtLevel(event.level(), RAID_XP_FLOORS, NO_RARITY)
-                                    * Boss.xpPercent(event.boss()) / 100, completed, RAID_FLOORS),
+                            raidXp(rules.xpAtLevel(event.level(), RAID_XP_FLOORS, NO_RARITY)
+                                    * Boss.xpPercent(event.boss()) / 100, fight, boss),
                             completed, 0, 1, event.level(), event.rewardGems(), event.rewardMoney(),
                             List.copyOf(party), event.rewardMinRarity());
                     ExpeditionConfig.Timing timing = rules.timing();
@@ -436,6 +436,20 @@ class ExpeditionService implements UserService.UnderWay {
      * {@link Boss#xpPercent} of its boss.
      */
     static final int RAID_XP_FLOORS = 10;
+    /** The most a character earns when the boss won, in percent of the experience of a victory. */
+    static final int RAID_LOST_XP_PERCENT = 50;
+
+    /**
+     * The experience a fight earns, out of that of a victory: a party that lost still learns from it, in proportion to
+     * the life it took from the boss, up to {@link #RAID_LOST_XP_PERCENT} %. Hurrying to lose thus earns nearly nothing.
+     */
+    static int raidXp(int full, RaidCombat.Result fight, Boss boss) {
+        if (fight.win()) {
+            return full;
+        }
+        long taken = boss.hp() - fight.bossHp();
+        return (int) (full * taken * RAID_LOST_XP_PERCENT / (100L * boss.hp()));
+    }
 
     /** Whether these numbers make a party: as many as asked, all different. */
     static boolean isParty(List<Integer> party, int size) {
