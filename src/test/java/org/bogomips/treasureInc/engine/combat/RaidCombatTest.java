@@ -75,6 +75,43 @@ class RaidCombatTest {
     }
 
     @Test
+    void thePoulePhoqueIsACloseFightForAWellEquippedPartyOfLevelFive() {
+        Boss boss = Boss.of(Boss.POULE_PHOQUE, 1, 3);
+        assertEquals("poule_phoque", boss.kind());
+        assertEquals(3380, boss.hp());
+        assertEquals(66, boss.attack());
+        assertEquals(5, boss.defense());
+        // level 5 of rank C, wearing 9 uncommon items (which bring a skill here and there), 9 common ones, or 9 rare ones
+        List<Fighter> uncommon = List.of(
+                Fighter.of(19, 25, 11, 28, Set.of(), List.of(Set.of(Skill.SECOND_WIND_1))),
+                Fighter.of(19, 25, 11, 28, Set.of(), List.of(Set.of(Skill.POISON_1))),
+                Fighter.of(19, 25, 11, 28, Set.of(), List.of(Set.of(Skill.BERSERK_1))));
+        Fighter common = Fighter.of(10, 13, 7, 16, Set.of());
+        Fighter rare = Fighter.of(30, 43, 17, 48, Set.of());
+        Random random = new Random(42);
+        int wins = 0;
+        int commonWins = 0;
+        int rareWins = 0;
+        for (int i = 0; i < 300; i++) {
+            Result fight = RaidCombat.fight(uncommon, boss, random);
+            wins += fight.win() ? 1 : 0;
+            assertTrue(of(fight, Event.FETTER).isEmpty(), "it never fetters anyone");
+            commonWins += RaidCombat.fight(List.of(common, common, common), boss, random).win() ? 1 : 0;
+            rareWins += RaidCombat.fight(List.of(rare, rare, rare), boss, random).win() ? 1 : 0;
+        }
+        assertTrue(wins > 60 && wins < 240, "a close fight in uncommon equipment: " + wins);
+        assertEquals(0, commonWins, "in common equipment they lose");
+        assertTrue(rareWins > 270, "in rare equipment they nearly always win: " + rareWins);
+    }
+
+    @Test
+    void thePoulePhoqueGivesTwiceTheExperience() {
+        assertEquals(200, Boss.xpPercent(Boss.POULE_PHOQUE));
+        assertEquals(100, Boss.xpPercent(Boss.FULBUBULG));
+        assertEquals(100, Boss.xpPercent(null));
+    }
+
+    @Test
     void theHealingAuraHealsTheWholePartyEveryFifteenSeconds() {
         Boss boss = new Boss("test", "Test", 1_000_000, 40, 0, 2000, 0, 150, 1500, 0, 140, 125, 0, 0);
         Fighter healer = Fighter.of(10, 50, 0, 0, Set.of(Skill.HEALING_AURA_1));
