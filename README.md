@@ -476,9 +476,11 @@ jusqu'à l'ouverture du coffre. Deux raids : « Raid à Gardakan » (`V021__raid
   3 personnages et suit la taille du groupe. Au niveau 2 : 28 288 points de vie, 163 d'attaque, 40 de défense, une
   attaque toutes les 2,6 s. Réservé aux meilleures équipes de niveau 20 : trois rangs S en équipement épique gagnent
   presque toujours, trois rangs A en épique presque jamais, trois rangs B en rare jamais.
-- **Poule-phoque** (`poule_phoque`) : le boss facile (niveau 1 : 7 700 %, 500 %, 500 %), soit 2 002 points de vie, 30
-  d'attaque, 5 de défense. Trois personnages de niveau 5 en équipement commun gagnent, trois débutants sans équipement
-  perdent. Pas d'entrave, rage plus faible (20 % plus vite, 10 % plus fort). Son raid donne un objet au moins peu commun.
+- **Poule-phoque** (`poule_phoque`) : le boss du niveau 1 (13 000 %, 1 100 %, 500 %), soit 3 380 points de vie, 66 d'attaque,
+  5 de défense. Le combat est serré pour trois rangs C de niveau 5 en équipement peu commun complet (environ une
+  victoire sur deux). Dans ce même équipement, trois rangs B gagnent presque toujours ; en équipement commun, trois
+  rangs C perdent. Pas d'entrave, rage plus faible (20 % plus vite, 10 % plus fort). Son raid donne un objet au moins
+  peu commun.
 - **Cible** : chaque attaque frappe un personnage encore debout, au hasard.
 - **Gros coup** : toutes les 4 attaques, le boss charge 1,5 s (événement `charge`), puis frappe tous les personnages
   debout à 150 % de son attaque (`smash`, suivi d'un `hit` par personnage).

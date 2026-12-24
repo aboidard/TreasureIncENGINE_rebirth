@@ -41,13 +41,16 @@ public record Boss(String kind, String name, int hp, int attack, int defense, in
     /** Fulbubulg the terrible, the cave troll of Gardakan: made for 3 characters of level 20. */
     public static final String FULBUBULG = "fulbubulg";
 
-    /** The poule-phoque, half hen, half seal: an easy boss, for 3 beginners. It never fetters anyone. */
+    /**
+     * The poule-phoque, half hen, half seal: the boss of the first level: a close fight for 3 characters
+     * of level 5 wearing uncommon equipment everywhere. It never fetters anyone.
+     */
     public static final String POULE_PHOQUE = "poule_phoque";
 
     static final List<Kind> KINDS = List.of(
             new Kind(FULBUBULG, "Fulbubulg le terrible", 13600, 480, 500, 2600, 4, 150, 1500, 30, 140, 125,
                     12_000, 5_000, 100),
-            new Kind(POULE_PHOQUE, "Poule-phoque", 7700, 500, 500, 2600, 4, 150, 1500, 30, 120, 110,
+            new Kind(POULE_PHOQUE, "Poule-phoque", 13000, 1100, 500, 2600, 4, 150, 1500, 30, 120, 110,
                     0, 0, 200));
 
     /** Whether a boss of this id exists. */
