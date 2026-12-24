@@ -23,6 +23,15 @@ class LogMaskingTest {
     }
 
     @Test
+    void theBytesOfAPictureAreNotLogged() throws Exception {
+        String line = RequestDispatcher.loggable(mapper.readTree("{\"mime\":\"image/png\",\"data\":\"iVBORw0KGgo=\"}"));
+        assertFalse(line.contains("iVBOR"), line);
+        assertEquals("(12 characters)", mapper.readTree(line).get("data").asText());
+        // the healthcheck has an object there
+        assertTrue(RequestDispatcher.loggable(mapper.readTree("{\"data\":{\"x\":\"kept\"}}")).contains("kept"));
+    }
+
+    @Test
     void everySpellingOfTheKeyIsMasked() throws Exception {
         JsonNode params = mapper.readTree("{\"user\":\"12345678900\",\"private_key\":\"" + KEY + "\",\"privateKey\":\""
                 + KEY + "\",\"X-PRIVATE-KEY\":\"" + KEY + "\",\"keyHash\":\"h\",\"list\":[{\"token\":\"t\"}]}");

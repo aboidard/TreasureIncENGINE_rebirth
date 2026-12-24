@@ -89,6 +89,14 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `listPortals` | — | 200 `{portals, characters, rankRates, multi}` (administration, voir « Recrutement ») |
 | `savePortal` | `code`, `name`, `image`, `cost`, `currency`, `enabled`, `sortOrder`, `characters: [{num, rate}]` | 200 le portail · 400 avec la raison (administration) |
 | `deletePortal` | `code` | 200 `{code}` · 404 (administration) |
+| `getNews` | — | 200 `{news: [{code, category, title, titleEn, summary, summaryEn, image, body, bodyEn, publishedAt}]}` : les articles publiés, dans l'ordre (voir « Nouveautés ») |
+| `getNewsImage` | `id` | 200 `{id, mime, data}` (`data` en base64) · 400 · 404 (servie aussi pendant une maintenance : Maestro s'en sert) |
+| `listNews` | — | 200 `{news}` : tous les articles, publiés d'abord, avec `published`, `sortOrder` et `updatedAt` (administration) |
+| `saveNews` | `code`, `category`, `title`, `titleEn`, `summary`, `summaryEn`, `image`, `body`, `bodyEn` | 200 l'article · 400 avec la raison (administration) : crée un article non publié, ou remplace le contenu sans toucher à la publication |
+| `deleteNews` | `code` | 200 `{code}` · 404 (administration) |
+| `publishNews` | `code`, `position` (dès 1, 1 par défaut) | 200 comme `listNews` · 400 (pas de contenu) · 404 (administration) : publie, republie ou déplace |
+| `unpublishNews` | `code` | 200 comme `listNews` · 404 (administration) : l'article est gardé en archive |
+| `saveNewsImage` | `mime`, `data` (base64) | 200 `{id, image: "upload:<id>", mime, bytes}` · 400 avec la raison (administration) |
 
 Pendant une maintenance, toute requête du jeu reçoit **503** `{status: 503, message: <raison>, payload: {maintenance, retryAfter}}`
 sans atteindre son handler (`retryAfter` : secondes jusqu'à la fin prévue, `null` sans fin prévue).
@@ -725,6 +733,26 @@ l'API ne relaie que les requêtes du jeu.
 Il faut au moins une gemme, une pièce ou un objet. La réponse donne l'identifiant de l'envoi (`batch`, écrit sur
 chaque cadeau) et le nombre de joueurs qui l'ont reçu (`sent`) ; une requête invalide reçoit 400 avec la raison.
 
+### Nouveautés
+Les articles que le jeu affiche à la connexion (notes de version, évènements en cours, conseils) sont écrits et publiés
+depuis Maestro, sans nouvelle version du client. Tables `news_articles` et `news_images` (`V032__news.sql`), vides au
+départ.
+
+- **Publication** : `publishNews` place l'article à une position (à partir de 1) et renumérote les articles publiés sans trou,
+  dans une seule transaction qui verrouille les articles ; `unpublishNews` et `deleteNews` referment le trou. Un article
+  dépublié garde son contenu et `publishedAt` (sa dernière publication ; `null` : jamais publié).
+- **Copie** : les articles publiés sont copiés dans Redis (`treasure_inc.news`) et en mémoire de chaque instance, relus toutes les
+  `engine.news.refresh` (30 s), comme les évènements. Les brouillons et les archives ne sont lus qu'en base.
+- **Images** : `image` (la couverture) et les images du contenu sont `upload:<id>` (image envoyée depuis Maestro), une adresse
+  `https://` ou le nom d'un sprite du client. PNG ou JPEG de 600 Ko au plus, le format étant vérifié sur les premiers
+  octets et pas seulement sur le type annoncé. `id` est le début du SHA-256 du contenu : une même image n'est gardée qu'une
+  fois, et l'image d'un id ne change jamais. Les octets ne vont ni dans la copie Redis ni en mémoire ; l'API garde les
+  dernières images servies.
+- **Pas de purge** : une image qu'aucun article n'utilise plus reste dans `news_images`.
+- **Contenu** (`body`, `bodyEn`, 20 000 caractères au plus) : un petit sous-ensemble de Markdown, le même dans l'administration
+  et dans le jeu : `## ` en début de ligne (intertitre), `- ` en début de ligne (puce), `**gras**`, `![légende](image)`
+  seule sur sa ligne, ligne vide entre deux paragraphes. Tout le reste est du texte.
+
 ### Maintenance et version du client
 
 Les réglages du jeu sont changés depuis Maestro (onglet « Maintenance » de l'admin) par les requêtes d'administration
@@ -765,6 +793,7 @@ src/main/java/.../engine
 ├── combat      combats : le personnage en combat, les monstres, le déroulement d'un combat
 ├── expedition  expéditions : creusage, envoi, obstacles, coffres, règles, noms générés
 ├── quest       quêtes quotidiennes et hebdomadaires, super-bonus : catalogue, tableaux des joueurs, récompenses, handlers
+├── news        nouveautés : articles et images publiés depuis Maestro, copie Redis, persistance, handlers
 ├── shop        boutique : coffres mystère, équipements du jour, cartes au trésor, persistance, handlers
 ├── gift        boîte à cadeaux : envoi (Maestro), récupération, persistance, handlers
 └── sync        synchronisation cache → base de données : planifiée, ou forcée par Maestro

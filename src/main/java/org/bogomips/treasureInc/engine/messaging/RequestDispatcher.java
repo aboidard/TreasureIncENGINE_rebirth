@@ -143,9 +143,13 @@ class RequestDispatcher {
             Iterator<Map.Entry<String, JsonNode>> it = node.fields();
             while (it.hasNext()) {
                 Map.Entry<String, JsonNode> e = it.next();
+                JsonNode value = e.getValue();
                 copy.set(e.getKey(), SENSITIVE.matcher(e.getKey()).matches()
                         ? JsonNodeFactory.instance.textNode("***")
-                        : mask(e.getValue()));
+                        // the bytes of a picture (base64)
+                        : "data".equals(e.getKey()) && value.isTextual()
+                        ? JsonNodeFactory.instance.textNode("(" + value.asText().length() + " characters)")
+                        : mask(value));
             }
             return copy;
         }
