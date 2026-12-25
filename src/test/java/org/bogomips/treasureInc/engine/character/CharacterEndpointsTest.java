@@ -300,11 +300,92 @@ class CharacterEndpointsTest {
     }
 
     @Test
-    void anItemCannotBeWornTwice() throws Exception {
+    void anItemTheCharacterAlreadyWearsOrThatDoesNotExistIsNotFound() throws Exception {
         equip(1, 3, SWORD);
-        assertEquals(404, equip(2, 3, SWORD).get("status").asInt(), "it is no longer in the inventory");
+        Crew before = crews.cache.get(PUB);
+        assertEquals(404, equip(1, 3, SWORD).get("status").asInt(), "it is no longer in the inventory");
         assertEquals(404, equip(1, 3, 999).get("status").asInt(), "unknown item");
-        assertEquals(Map.of(), crews.cache.get(PUB).equipment(2));
+        assertEquals(404, equip(2, 3, 999).get("status").asInt(), "unknown item");
+        assertEquals(before, crews.cache.get(PUB));
+    }
+
+    // ---- equipItem, with an item another character wears
+
+    @Test
+    void anItemWornByAnotherCharacterIsTakenFromIt() throws Exception {
+        equip(1, 3, SWORD);
+        equip(1, 4, SHIELD);
+        JsonNode r = equip(2, 3, SWORD);
+        assertEquals(200, r.get("status").asInt());
+        JsonNode list = r.at("/payload/characters");
+        assertEquals(SWORD, list.at("/1/equipment/3/id").asInt());
+        assertTrue(list.at("/0/equipment/3").isMissingNode(), "it is worn once");
+        assertEquals(SHIELD, list.at("/0/equipment/4/id").asInt(), "the rest of its equipment stays");
+        assertEquals(Map.of(4, SHIELD), crews.cache.get(PUB).equipment(1));
+        assertEquals(Map.of(3, SWORD), crews.cache.get(PUB).equipment(2));
+        assertEquals(List.of(BETTER_SWORD, TRINKET), inventory(), "it does not go through the inventory");
+        assertTrue(crews.cache.get(PUB).dirty());
+        assertTrue(sessions.get(PUB).dirty(), "the next synchronization must write both characters");
+        // both fight with what they wear now
+        assertEquals(List.of(SHIELD), characters.equippedLocked(PUB, 1).await().indefinitely().stream()
+                .map(ItemInfo::id).toList());
+        assertEquals(List.of(SWORD), characters.equippedLocked(PUB, 2).await().indefinitely().stream()
+                .map(ItemInfo::id).toList());
+    }
+
+    @Test
+    void takingAnItemSendsTheOldOneBackToTheInventoryNotToTheOtherCharacter() throws Exception {
+        equip(1, 3, BETTER_SWORD);
+        equip(2, 3, SWORD);
+        assertEquals(200, equip(2, 3, BETTER_SWORD).get("status").asInt());
+        assertEquals(Map.of(), crews.cache.get(PUB).equipment(1));
+        assertEquals(Map.of(3, BETTER_SWORD), crews.cache.get(PUB).equipment(2));
+        assertEquals(List.of(SWORD, SHIELD, TRINKET), inventory());
+    }
+
+    @Test
+    void anItemIsNotTakenFromACharacterOnAnExpedition() throws Exception {
+        equip(1, 3, SWORD);
+        equip(2, 3, BETTER_SWORD);
+        busy.put(1, new CharacterService.Busy("exp-1", null));
+        Crew before = crews.cache.get(PUB);
+        assertEquals(409, equip(2, 3, SWORD).get("status").asInt());
+        assertEquals(before, crews.cache.get(PUB), "nothing changed");
+
+        busy.clear();
+        assertEquals(200, equip(2, 3, SWORD).get("status").asInt(), "its chest is opened");
+    }
+
+    @Test
+    void aCharacterOnAnExpeditionTakesNothingFromTheOthers() throws Exception {
+        equip(1, 3, SWORD);
+        busy.put(2, new CharacterService.Busy("exp-1", null));
+        Crew before = crews.cache.get(PUB);
+        assertEquals(409, equip(2, 3, SWORD).get("status").asInt());
+        assertEquals(before, crews.cache.get(PUB));
+    }
+
+    @Test
+    void anExpeditionOfAThirdCharacterDoesNotPreventTheTransfer() throws Exception {
+        equip(1, 3, SWORD);
+        busy.put(3, new CharacterService.Busy("exp-1", null));
+        assertEquals(200, equip(2, 3, SWORD).get("status").asInt());
+    }
+
+    @Test
+    void aWornItemInTheWrongSlotStaysWithItsWearer() throws Exception {
+        equip(1, 3, SWORD);
+        Crew before = crews.cache.get(PUB);
+        assertEquals(400, equip(2, 4, SWORD).get("status").asInt());
+        assertEquals(before, crews.cache.get(PUB));
+    }
+
+    @Test
+    void aCharacterTheUserDoesNotHaveTakesNothing() throws Exception {
+        equip(1, 3, SWORD);
+        Crew before = crews.cache.get(PUB);
+        assertEquals(404, equip(4, 3, SWORD).get("status").asInt());
+        assertEquals(before, crews.cache.get(PUB));
     }
 
     @Test
@@ -411,6 +492,22 @@ class CharacterEndpointsTest {
         sync.syncDue(Instant.now().plus(Duration.ofHours(2))).await().indefinitely();
         assertEquals(1, crews.saves);
         assertEquals(before.characters(), crews.database.get(PUB));
+    }
+
+    @Test
+    void theSynchronizationWritesAnItemTakenFromAnotherCharacterOnce() throws Exception {
+        equip(1, 3, SWORD);
+        CacheSyncService sync = new CacheSyncService(userCache, itemCache, userRepo, itemRepo, lock, crewStore,
+                Duration.ofMinutes(3), Duration.ofHours(1));
+        sync.syncAll().await().indefinitely();
+        assertEquals(Map.of(3, SWORD), crews.database.get(PUB).get(1));
+
+        for (int[] move : new int[][]{{1, 3}, {3, 1}}) {
+            equip(move[1], 3, SWORD);
+            sync.syncAll().await().indefinitely();
+            assertEquals(Map.of(), crews.database.get(PUB).get(move[0]));
+            assertEquals(Map.of(3, SWORD), crews.database.get(PUB).get(move[1]));
+        }
     }
 
     @Test

@@ -136,6 +136,12 @@ public class CrewStore implements ItemService.Equipped {
             return characters.values().stream().flatMap(e -> e.values().stream()).collect(Collectors.toSet());
         }
 
+        /** The number of the character that wears the item; null when none does. */
+        public Integer wearer(int itemId) {
+            return characters.entrySet().stream().filter(e -> e.getValue().containsValue(itemId))
+                    .map(Map.Entry::getKey).findFirst().orElse(null);
+        }
+
         /** The item ids by slot of a character; empty when it wears nothing. */
         public Map<Integer, Integer> equipment(int num) {
             return characters.getOrDefault(num, Map.of());
@@ -151,6 +157,17 @@ public class CrewStore implements ItemService.Equipped {
             }
             Map<Integer, Map<Integer, Integer>> all = new TreeMap<>(characters);
             all.put(num, equipment);
+            return new Crew(all, copies, xp, dirty);
+        }
+
+        /** A copy where no character wears the item. */
+        public Crew without(int itemId) {
+            Map<Integer, Map<Integer, Integer>> all = new TreeMap<>();
+            characters.forEach((num, worn) -> {
+                Map<Integer, Integer> equipment = new TreeMap<>(worn);
+                equipment.values().removeIf(id -> id == itemId);
+                all.put(num, equipment);
+            });
             return new Crew(all, copies, xp, dirty);
         }
     }
