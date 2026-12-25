@@ -60,7 +60,7 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `startEventExpedition` | `user`, `private_key`, `event`, `character` | 200 comme `startExpedition`, plus `floors` · 400 (l'évènement est un raid) · 401 · 404 · 409 · 429 (déjà fait aujourd'hui) |
 | `startRaid` | `user`, `private_key`, `event`, `characters: [numéros]` | 200 `{expeditionId, characters, money, itemCount, xp, raid, readyAt, fastestAt, timing: {introMs, endMs}}` (voir « Raids ») · 400 (groupe incorrect ou pas un raid) · 401 · 404 · 409 (un personnage en expédition) · 429 |
 | `getCharacters` | `user`, `private_key` | 200 `{characters}` · 401 |
-| `equipItem` | `user`, `private_key`, `character`, `slot`, `item` | 200 `{characters}` · 400 (mauvais slot) · 401 · 404 (objet absent ou personnage non recruté) · 409 (personnage en expédition) |
+| `equipItem` | `user`, `private_key`, `character`, `slot`, `item` | 200 `{characters}` · 400 (mauvais slot) · 401 · 404 (objet absent ou déjà porté par ce personnage, ou personnage non recruté) · 409 (personnage, ou porteur de l'objet, en expédition) |
 | `unequipItem` | `user`, `private_key`, `character`, `slot` | 200 `{characters}` · 401 · 404 · 409 |
 | `getForgeCosts` | — | 200 `{costs: {common, uncommon, rare, epic, legendary}, sprites, kinds: {<sprite>: "helmet"}, recipes: {helmet: {common: {ingot_1: 2}}}, refining}` (voir « Forge ») |
 | `forgeItem` | `user`, `private_key`, `item` (id) | 200 `{item, money, cost, materials}` (`materials` : ce qui a été pris) · 401 · 402 `{money, cost}` · 412 `{missing: {ingot_4: 1}}` (matières manquantes) · 404 (objet absent ou d'un autre joueur) · 409 (objet déjà équipable) |
@@ -312,6 +312,9 @@ La colonne `equipment` (`jsonb`) ne contient que l'id de l'objet par numéro d'e
 
 - Un objet équipé reste un objet du joueur, mais il quitte l'inventaire : `getItems` ne le renvoie plus et `sellItems` le refuse.
   Le retirer, ou équiper un autre objet au même emplacement, le remet dans l'inventaire.
+- `equipItem` accepte aussi un objet porté par un autre personnage du joueur : il lui est retiré et change de porteur en une
+  seule fois, sans passer par l'inventaire ; celui qu'il remplace, lui, y retourne. Si l'un des deux personnages est en
+  expédition (raid compris, jusqu'à l'ouverture du coffre) : 409, et rien ne change.
 - Comme pour le reste, toute modification est faite dans Redis (`treasure_inc.characters.<publicKey>`) sous le verrou du joueur ;
   la synchronisation l'écrit en base plus tard.
 - `getCharacters`, `equipItem` et `unequipItem` répondent avec tous les personnages du joueur :

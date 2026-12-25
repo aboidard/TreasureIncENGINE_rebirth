@@ -20,7 +20,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 
 /**
  * The characters of a user (see {@link CharacterCatalog} for who they are) and their equipment. An equipped item stays an item of the user, but it leaves the
@@ -68,24 +68,31 @@ public class CharacterService {
     }
 
     /**
-     * Puts an item of the inventory in a slot of a character; the item that was there goes back to the inventory.
-     * Refused while the character is on an expedition.
+     * Puts an item in a slot of a character; the item that was there goes back to the inventory. The item comes from
+     * the inventory, or from another character of the user, which loses it in the same change.
+     * Refused while the character, or the one that wears the item, is on an expedition.
      */
     public Uni<Result> equip(String publicKey, String privateKey, int num, int slot, int itemId) {
-        return change(publicKey, privateKey, num, crew -> items.list(publicKey).map(list -> {
+        return change(publicKey, privateKey, num, (crew, busy) -> items.list(publicKey).map(list -> {
             ItemInfo item = list.items().stream().filter(i -> i.id() == itemId).findFirst().orElse(null);
-            if (item == null || crew.equippedIds().contains(itemId)) {
+            Integer wearer = crew.wearer(itemId);
+            if (item == null || (wearer != null && wearer == num)) {
                 return Change.refused(Status.NOT_FOUND);
             }
             Integer itemSlot = Equipment.slot(item.stats());
-            return itemSlot == null || itemSlot != slot ? Change.refused(Status.WRONG_SLOT)
-                    : Change.to(crew.with(num, slot, itemId));
+            if (itemSlot == null || itemSlot != slot) {
+                return Change.refused(Status.WRONG_SLOT);
+            }
+            // what a character took on an expedition stays with it until its chest is opened
+            return wearer != null && busy.containsKey(wearer) ? Change.refused(Status.BUSY)
+                    : Change.to(crew.without(itemId).with(num, slot, itemId));
         }));
     }
 
     /** Empties a slot of a character: the item goes back to the inventory. Nothing happens if the slot is empty. */
     public Uni<Result> unequip(String publicKey, String privateKey, int num, int slot) {
-        return change(publicKey, privateKey, num, crew -> Uni.createFrom().item(Change.to(crew.with(num, slot, null))));
+        return change(publicKey, privateKey, num,
+                (crew, busy) -> Uni.createFrom().item(Change.to(crew.with(num, slot, null))));
     }
 
     /** The items a character wears. Call it inside the user's lock, for a logged user. */
@@ -161,8 +168,9 @@ public class CharacterService {
         });
     }
 
+    /** @param decide the change of the crew, from the crew and the expedition of each busy character */
     private Uni<Result> change(String publicKey, String privateKey, int num,
-                               Function<Crew, Uni<Change>> decide) {
+                               BiFunction<Crew, Map<Integer, Busy>, Uni<Change>> decide) {
         return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> {
             if (user == null) {
                 return Uni.createFrom().item(Result.of(Status.UNAUTHORIZED));
@@ -173,7 +181,7 @@ public class CharacterService {
                 }
                 return crews.get(publicKey).flatMap(crew -> !crew.owns(num)
                         ? Uni.createFrom().item(Result.of(Status.UNKNOWN_CHARACTER))
-                        : decide.apply(crew).flatMap(change -> {
+                        : decide.apply(crew, busy).flatMap(change -> {
                     if (change.status() != Status.OK) {
                         return Uni.createFrom().item(Result.of(change.status()));
                     }
@@ -220,7 +228,10 @@ public class CharacterService {
 
     // ---- values
 
-    /** NOT_FOUND is about the item; UNKNOWN_CHARACTER is a character the user does not have. */
+    /**
+     * NOT_FOUND is about the item; UNKNOWN_CHARACTER is a character the user does not have; BUSY is the character or
+     * the one that wears the item.
+     */
     public enum Status { OK, UNAUTHORIZED, NOT_FOUND, WRONG_SLOT, BUSY, UNKNOWN_CHARACTER }
 
     /**
