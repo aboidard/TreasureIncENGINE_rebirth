@@ -19,9 +19,9 @@ public class ForgeCosts {
     private final Map<Rarity, Integer> costs;
 
     @Inject
-    ForgeCosts(@ConfigProperty(name = "engine.forge.costs.common", defaultValue = "20000") int common,
-               @ConfigProperty(name = "engine.forge.costs.uncommon", defaultValue = "50000") int uncommon,
-               @ConfigProperty(name = "engine.forge.costs.rare", defaultValue = "150000") int rare,
+    ForgeCosts(@ConfigProperty(name = "engine.forge.costs.common", defaultValue = "10000") int common,
+               @ConfigProperty(name = "engine.forge.costs.uncommon", defaultValue = "25000") int uncommon,
+               @ConfigProperty(name = "engine.forge.costs.rare", defaultValue = "75000") int rare,
                @ConfigProperty(name = "engine.forge.costs.epic", defaultValue = "500000") int epic,
                @ConfigProperty(name = "engine.forge.costs.legendary", defaultValue = "2000000") int legendary) {
         this(Map.of(Rarity.COMMON, common, Rarity.UNCOMMON, uncommon, Rarity.RARE, rare, Rarity.EPIC, epic,

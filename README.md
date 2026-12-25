@@ -275,14 +275,14 @@ commun 1-5, peu commun 4-10, rare 8-18, épique 15-30, légendaire 30-50.
 
 | Rareté | Coût | Valeur de l'objet | Ordre de grandeur |
 |---|---|---|---|
-| commun | 20 000 | 1 000-1 999 | ~1,5 expédition complète à Mordak |
-| peu commun | 50 000 | 2 000-3 998 | ~3,5 expéditions à Mordak, ou une petite à Bobafett |
-| rare | 150 000 | 5 000-9 995 | ~2 expéditions complètes à Bobafett |
+| commun | 10 000 | 1 000-1 999 | moins d'une expédition complète à Mordak |
+| peu commun | 25 000 | 2 000-3 998 | ~2 expéditions à Mordak |
+| rare | 75 000 | 5 000-9 995 | ~1 expédition complète à Bobafett |
 | épique | 500 000 | 20 000-39 980 | ~7 expéditions à Bobafett |
 | légendaire | 2 000 000 | 100 000-199 900 | ~30 expéditions à Bobafett |
 
-  Chaque palier coûte de 10 à 20 fois la valeur de l'objet : vendre le butin et forger l'objet choisi reste un vrai
-  sacrifice, et un équipement légendaire forgé (caractéristique 30-50, une compétence assurée) reste un objectif de long
+  Chaque palier coûte de 5 à 15 fois la valeur de l'objet jusqu'à rare, de 10 à 25 fois au-delà :
+  vendre le butin et forger l'objet choisi reste un vrai sacrifice, et un équipement légendaire forgé (caractéristique 30-50, une compétence assurée) reste un objectif de long
   terme. Le client lit la grille avec `getForgeCosts` : il n'a aucun prix en dur.
 - **Matières** (`engine.forge.recipes`, `ForgeRecipes`), en plus de l'or. La rareté donne la qualité et la quantité, la
   famille donne la matière. À partir d'épique (`both-from`), chaque famille demande les deux : celle qu'elle n'utilise
@@ -653,8 +653,8 @@ Les **gemmes** sont la monnaie premium du jeu, à côté de l'or (`money`). Un j
 ### Boutique
 Quatre étagères (`engine.shop`) : la potion d'XP et trois étagères avec leurs prix par rareté et sa monnaie (`currency` : `money`, l'or, ou `gems`) ; une rareté sans prix n'est pas en vente.
 
-- **Coffres mystère** (`mystery`) : un équipement de la rareté du coffre, inconnu avant l'achat, en quantité illimitée, au double du prix de la forge : 40 000, 100 000, 300 000 et 1 000 000 d'or, de commun à épique.
-- **Équipements du jour** (`daily`) : 6 équipements tirés pour chaque joueur à sa première visite du jour, vendus une fois chacun au prix de la forge. Chances (`weights`, en ‰) : 325, 100, 475, 100, 0, soit la moitié des chances habituelles des communs et peu communs reportée sur les rares et épiques ; au moins un est rare ou mieux (`guaranteed`). Le prix est fixé au tirage. Ils changent à minuit (`engine.quests.zone`), les invendus sont perdus. L'achat donne le jour affiché (`day`) : après minuit il est refusé (409) plutôt que de payer un autre objet.
+- **Coffres mystère** (`mystery`) : un équipement de la rareté du coffre, inconnu avant l'achat, en quantité illimitée, à quatre fois le prix de la forge jusqu'à rare et au double pour l'épique : 40 000, 100 000, 300 000 et 1 000 000 d'or, de commun à épique.
+- **Équipements du jour** (`daily`) : 6 équipements tirés pour chaque joueur à sa première visite du jour, vendus une fois chacun au double du prix de la forge jusqu'à rare (20 000, 50 000 et 150 000 d'or) et au prix de la forge pour l'épique (500 000). Chances (`weights`, en ‰) : 325, 100, 475, 100, 0, soit la moitié des chances habituelles des communs et peu communs reportée sur les rares et épiques ; au moins un est rare ou mieux (`guaranteed`). Le prix est fixé au tirage. Ils changent à minuit (`engine.quests.zone`), les invendus sont perdus. L'achat donne le jour affiché (`day`) : après minuit il est refusé (409) plutôt que de payer un autre objet.
 - **Cartes au trésor** (`maps`) : 100 000, 300 000 et 1 000 000 d'or, de peu commune à épique (la légendaire n'est pas vendue : un butin légendaire doit rester exceptionnel), `max-per-day` (1) de chaque rareté par jour. La réponse donne `left` (encore achetables aujourd'hui) et `owned` (possédées).
 - **Potion d'XP** (`potion`, réponse `potions: [{price, currency, graphics}]`) : 50 000 or (`engine.shop.potion.price`), en quantité illimitée. L'achat (`shelf` : `potion`) la met dans l'inventaire sans l'utiliser (voir « Bonus d'expérience »).
 - **Persistance** : `treasure_inc.shop.<publicKey>` dans Redis, écrit dans la table `user_shops` (`state` jsonb, une ligne par joueur) par la synchronisation. Migration : `V027__user_shops.sql`.
