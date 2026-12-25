@@ -223,6 +223,10 @@ engine:
     # game_events) when the engine starts, and changed from Maestro. A day of an event (its maxPerDay) starts at
     # midnight in the zone of the quests
     refresh: 30s
+  news:
+    # how often every engine instance reads the published news again from Redis; they are loaded from the database
+    # (table news_articles) when the engine starts, and changed from Maestro
+    refresh: 30s
   settings:
     # how often every engine instance reads the settings (maintenance, oldest client version) again from Redis:
     # a change made from Maestro on one instance reaches the others within this time
