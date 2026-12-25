@@ -19,11 +19,11 @@ engine:
   forge:
     # gold asked to make an ordinary item an equipment, by rarity of the item (see the README, « Forge »). A 10-floor
     # expedition brings ~14 000 gold at Mordak and ~68 000 at Bobafett, and an item sells for (1000..1999) x 1, 2,
-    # 5, 20 or 100: the forge costs about 10 to 20 times what the item is worth
+    # 5, 20 or 100: the forge costs about 5 to 15 times what the item is worth up to rare, 10 to 25 times above
     costs:
-      common: 20000
-      uncommon: 50000
-      rare: 150000
+      common: 10000
+      uncommon: 25000
+      rare: 75000
       epic: 500000
       legendary: 2000000
     # what the forge also asks, in ingots and cloth (see the README, « Forge »): ten ore make an ingot, ten plants a
@@ -52,8 +52,8 @@ engine:
   shop:
     # the shop (see the README, « Boutique »). The prices of a shelf are in its currency: money (the gold) or gems; a
     # rarity without a price is not sold
-    # mystery chests: an equipment of the rarity of the chest, unknown until it is bought, as many as wanted; twice
-    # what the forge asks (engine.forge.costs)
+    # mystery chests: an equipment of the rarity of the chest, unknown until it is bought, as many as wanted; four
+    # times what the forge asks (engine.forge.costs) up to rare, twice for an epic one
     mystery:
       currency: money
       prices:
@@ -61,10 +61,10 @@ engine:
         uncommon: 100000
         rare: 300000
         epic: 1000000
-    # the equipments drawn for each player every day (midnight in engine.quests.zone), each sold once, at the price of
-    # the forge. weights: the chances of each rarity in per mille, from common to legendary (adding up to 1000): half
-    # of the usual chances of the common and uncommon ones (650, 200, 140, 9, 1) go to the rare and epic ones.
-    # guaranteed: at least one of them is of this rarity or better
+    # the equipments drawn for each player every day (midnight in engine.quests.zone), each sold once, at twice
+    # the price of the forge up to rare, at its price for an epic one. weights: the chances of each rarity in per mille,
+    # from common to legendary (adding up to 1000): half of the usual chances of the common and uncommon ones (650,
+    # 200, 140, 9, 1) go to the rare and epic ones. guaranteed: at least one of them is of this rarity or better
     daily:
       currency: money
       count: 6
