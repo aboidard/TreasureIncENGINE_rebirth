@@ -109,6 +109,10 @@ public abstract class SkillEffect {
     public void onStart(Hero hero) {
     }
 
+    /** Right after: a blow struck before anyone attacks. */
+    public void beforeAttacks(Hero hero) {
+    }
+
     // ---- the character attacks
 
     /** Milliseconds before its next attack. */
