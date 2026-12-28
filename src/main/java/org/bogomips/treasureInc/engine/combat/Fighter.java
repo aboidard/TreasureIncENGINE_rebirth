@@ -1,7 +1,10 @@
 package org.bogomips.treasureInc.engine.combat;
 
+import org.bogomips.treasureInc.engine.combat.skill.SkillEffect;
 import org.bogomips.treasureInc.engine.item.Equipment.Skill;
 import org.bogomips.treasureInc.engine.item.Equipment.Skill.Family;
+import org.bogomips.treasureInc.engine.item.SkillValues.Mode;
+import org.bogomips.treasureInc.engine.item.SkillValues.Source;
 
 import java.util.Collection;
 import java.util.EnumMap;
@@ -13,7 +16,7 @@ import java.util.Set;
 
 /**
  * A character as it fights: what its stats (its own at its level, plus those of its equipment) and its passive
- * skills make of it for a whole expedition.
+ * skills make of it for a whole expedition. What its skills do is in {@link SkillEffect}.
  * <ul>
  * <li>constitution gives life ({@value #BASE_HP} + {@value #HP_PER_CONSTITUTION} a point) and defense (1 a point);</li>
  * <li>strength gives attack ({@value #BASE_ATTACK} + {@value #ATTACK_PER_STRENGTH} a point);</li>
@@ -27,13 +30,14 @@ import java.util.Set;
  * @param interval    milliseconds between two attacks
  * @param critChance  chance, in percent, that a hit is critical (150 % of the damage)
  * @param dodgeChance chance, in percent, to dodge a hit
+ * @param mode        against monsters or players: its skills have numbers for each
  * @param skills      every skill of the character and of its equipment
  * @param own         the skills of the character itself (a skill of both the character and an item works with the
  *                    numbers of the character)
  * @param items       for each skill (a level of a family), how many worn items carry it
  */
 public record Fighter(int maxHp, int attack, int defense, int interval, int critChance, int dodgeChance,
-                      Set<Skill> skills, Set<Skill> own, Map<Skill, Integer> items) {
+                      Mode mode, Set<Skill> skills, Set<Skill> own, Map<Skill, Integer> items) {
 
     static final int BASE_HP = 60;
     static final int HP_PER_CONSTITUTION = 8;
@@ -43,6 +47,8 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
     static final int MIN_INTERVAL = 400;
     static final int BASE_CRIT = 5;
     static final int MAX_CRIT = 50;
+    /** The limit that the skills may reach against players; that of the stats alone stays {@value #MAX_CRIT}. */
+    static final int MAX_CRIT_PVP = 75;
 
     /** A character with skills of its own and no equipment. */
     public static Fighter of(int strength, int constitution, int agility, int luck, Set<Skill> skills) {
@@ -50,15 +56,19 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
     }
 
     /**
-     * The numbers of a skill depend on where it comes from: those of the character (the "percent" of a level) or
-     * those of an item (its "percentItem", else the same number), see {@link Skill#itemValue}. A character or an
-     * item may hold several levels of a family: the highest one counts, for each source.
+     * The numbers of a skill depend on where it comes from, the character or an item (see skills.csv). A character or
+     * an item may hold several levels of a family: the highest one counts, for each source.
      *
      * @param skills the skills of the character itself
      * @param worn   the skills of each worn item
      */
     public static Fighter of(int strength, int constitution, int agility, int luck, Set<Skill> skills,
                              Collection<? extends Collection<Skill>> worn) {
+        return of(FighterStats.of(strength, constitution, agility, luck), skills, worn, Mode.PVE);
+    }
+
+    /** @param stats what the stats alone make of the character; its skills strengthen them */
+    static Fighter of(FighterStats stats, Set<Skill> skills, Collection<? extends Collection<Skill>> worn, Mode mode) {
         Set<Skill> own = skills.isEmpty() ? EnumSet.noneOf(Skill.class) : EnumSet.copyOf(skills);
         Map<Skill, Integer> items = new EnumMap<>(Skill.class);
         for (Collection<Skill> item : worn) {
@@ -68,21 +78,18 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
         }
         Set<Skill> all = EnumSet.copyOf(own);
         all.addAll(items.keySet());
-        Fighter bonus = new Fighter(0, 0, 0, 0, 0, 0, Set.copyOf(all), Set.copyOf(own), Map.copyOf(items));
-        int hp = BASE_HP + HP_PER_CONSTITUTION * Math.max(0, constitution);
-        int attack = BASE_ATTACK + ATTACK_PER_STRENGTH * Math.max(0, strength);
-        int defense = Math.max(0, constitution);
-        // speed is 100 + 5 a point of agility, in percent of the base speed
-        int speed = 100 + 5 * Math.max(0, agility);
-        int crit = Math.min(MAX_CRIT, BASE_CRIT + Math.max(0, luck) / 2);
-        hp = percent(hp, 100 + bonus.stacked(Family.TOUGH, "percent"));
-        attack = percent(attack, 100 + bonus.stacked(Family.SHARP, "percent"));
-        defense = percent(defense, 100 + bonus.stacked(Family.THICK_SKIN, "percent"));
-        speed = percent(speed, 100 + bonus.stacked(Family.SWIFT, "percent"));
-        crit = Math.min(MAX_CRIT, crit + bonus.stacked(Family.KEEN_EYE, "points"));
-        int dodge = Math.min(100, bonus.stacked(Family.DODGE, "chance"));
-        int interval = Math.max(MIN_INTERVAL, Math.round(BASE_INTERVAL * 100f / speed));
-        return new Fighter(hp, attack, defense, interval, crit, dodge, bonus.skills, bonus.own, bonus.items);
+        stats.maxCrit = mode == Mode.PVP ? MAX_CRIT_PVP : MAX_CRIT;
+        Fighter bonus = new Fighter(0, 0, 0, 0, 0, 0, mode, Set.copyOf(all), Set.copyOf(own), Map.copyOf(items));
+        bonus.effects().forEach(effect -> effect.prepare(stats));
+        // the speed is in percent of the base speed
+        int interval = Math.max(MIN_INTERVAL, Math.round(BASE_INTERVAL * 100f / stats.speed));
+        return new Fighter(stats.hp, stats.attack, stats.defense, interval, stats.crit, stats.dodge, mode,
+                bonus.skills, bonus.own, bonus.items);
+    }
+
+    /** What its skills do, ready for one fight (they remember what they did in it). */
+    public List<SkillEffect> effects() {
+        return SkillEffect.of(this);
     }
 
     /** Whether the character or one of its items has a skill of this family, at whatever level. */
@@ -93,11 +100,6 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
     /** The skill of this family that the character or its items have (the highest level); null when none. */
     public Skill skill(Family family) {
         return highest(skills, family);
-    }
-
-    /** Whether the character has a skill of this family itself, whatever the items. */
-    public boolean owns(Family family) {
-        return highest(own, family) != null;
     }
 
     private static Skill highest(Set<Skill> from, Family family) {
@@ -117,7 +119,7 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
     public int value(Family family, String key) {
         Skill mine = highest(own, family);
         if (mine != null) {
-            return mine.value(key);
+            return mine.value(mode, Source.CHARACTER, key);
         }
         Skill carried = null;
         for (Skill skill : items.keySet()) {
@@ -125,7 +127,7 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
                 carried = skill;
             }
         }
-        return carried.itemValue(key);
+        return carried.value(mode, Source.ITEM, key);
     }
 
     /**
@@ -134,28 +136,13 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
      */
     public int stacked(Family family, String key) {
         Skill mine = highest(own, family);
-        int total = mine == null ? 0 : mine.value(key);
+        int total = mine == null ? 0 : mine.value(mode, Source.CHARACTER, key);
         for (Map.Entry<Skill, Integer> item : items.entrySet()) {
             if (item.getKey().family() == family) {
-                total += item.getValue() * item.getKey().itemValue(key);
+                total += item.getValue() * item.getKey().value(mode, Source.ITEM, key);
             }
         }
         return total;
-    }
-
-    /** Percent of the highest life recovered at the end of a floor. */
-    public int regenerationPercent() {
-        return stacked(Family.REGENERATION, "percent");
-    }
-
-    /** Chance, in percent, that a monster beaten adds one item to the chest. */
-    public int lootChance() {
-        return Math.min(100, stacked(Family.LOOTER, "chance"));
-    }
-
-    /** Percent of the damage received that goes back to the attacker. */
-    public int thornsPercent() {
-        return stacked(Family.THORNS, "percent");
     }
 
     /** What the client shows of a character: "hp", "attack", "defense", "interval" (ms), "crit" and "dodge" (%). */
@@ -168,9 +155,5 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
         m.put("crit", critChance);
         m.put("dodge", dodgeChance);
         return m;
-    }
-
-    private static int percent(int value, int percent) {
-        return Math.round(value * percent / 100f);
     }
 }
