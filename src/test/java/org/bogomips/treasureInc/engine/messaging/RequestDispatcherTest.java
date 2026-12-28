@@ -41,6 +41,7 @@ class RequestDispatcherTest {
                 "startTutorialExpedition", "tutorialRecruit", "getShop", "buyShopItem", "useItem", "startMine", "finishMine",
                 "getArena", "enrolArenaTeam", "getArenaOpponent", "attackArena", "trainArena", "openArenaChest",
                 "getArenaJournal", "getArenaRanking", "getJournals", "claimJournalStep", "presentJournal",
+                "getShowcase", "exposeItem", "removeExposedItem",
                 "getNews", "getNewsImage", "listNews", "saveNews", "deleteNews", "publishNews", "unpublishNews", "saveNewsImage"),
                 dispatcher.knownTypes());
     }

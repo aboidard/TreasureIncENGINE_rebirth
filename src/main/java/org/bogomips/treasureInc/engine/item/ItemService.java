@@ -31,6 +31,7 @@ public class ItemService {
     private final ItemCatalog catalog;
     private final int idBlockSize;
     private final QuestTracker quests;
+    private final Shown shown;
 
     /** An item service that counts nothing for the quests. */
     public ItemService(Repository repository, Cache itemCache, UserService users, UserService.Lock lock,
@@ -39,11 +40,20 @@ public class ItemService {
                 QuestTracker.NONE);
     }
 
+    /** An item service for players who show nothing. */
+    public ItemService(Repository repository, Cache itemCache, UserService users, UserService.Lock lock,
+                       Equipped equipped, int graphicsCount, int idBlockSize, double equipableChance,
+                       QuestTracker quests) {
+        this(repository, itemCache, users, lock, equipped, graphicsCount, idBlockSize, equipableChance, quests,
+                Shown.NONE);
+    }
+
     /**
      * @param graphicsCount number of item sprites in the client (ItemManager.sprites); a graphics id is below it
      * @param idBlockSize   how many ids are reserved from the database sequence at once
      * @param equipableChance chance, in percent, that a generated item is an equipment
      * @param quests        where the items sold and forged are counted
+     * @param shown         the items of the showcase, which are out of the inventory like the equipped ones
      */
     @Inject
     public ItemService(Repository repository, Cache itemCache, UserService users, UserService.Lock lock,
@@ -51,8 +61,9 @@ public class ItemService {
                        @ConfigProperty(name = "engine.items.graphics-count") int graphicsCount,
                        @ConfigProperty(name = "engine.items.id-block-size", defaultValue = "100") int idBlockSize,
                        @ConfigProperty(name = "engine.items.equipable-chance", defaultValue = "5") double equipableChance,
-                       QuestTracker quests) {
+                       QuestTracker quests, Shown shown) {
         this.quests = quests;
+        this.shown = shown;
         if (idBlockSize < 1) {
             throw new IllegalArgumentException("engine.items.id-block-size must be at least 1, got " + idBlockSize);
         }
@@ -77,16 +88,33 @@ public class ItemService {
     }
 
     /**
-     * 1-based page of the inventory, which leaves out the items equipped on a character; emits null when the
-     * public key is unknown.
+     * 1-based page of the inventory, which leaves out the items equipped on a character and those of the showcase;
+     * emits null when the public key is unknown.
      */
     public Uni<Page> page(String publicKey, int page, int limit) {
         return list(publicKey).flatMap(list -> !list.userFound() ? Uni.createFrom().nullItem()
-                : equipped.ids(publicKey).map(worn -> page(inventory(list, worn), page, limit)));
+                : outIds(publicKey).map(out -> page(inventory(list, out), page, limit)));
     }
 
-    private static List<ItemInfo> inventory(ItemList list, Set<Integer> worn) {
-        return worn.isEmpty() ? list.items() : list.items().stream().filter(i -> !worn.contains(i.id())).toList();
+    /** Ids of the items of the user that are not in the inventory: equipped on a character, or in the showcase. */
+    private Uni<Set<Integer>> outIds(String publicKey) {
+        return equipped.ids(publicKey).flatMap(worn -> shown.shownIds(publicKey).map(exposed -> {
+            if (exposed.isEmpty()) {
+                return worn;
+            }
+            Set<Integer> out = new HashSet<>(worn);
+            out.addAll(exposed);
+            return out;
+        }));
+    }
+
+    /** Whether the item is in the showcase: it must be taken back first. Call it inside the user's lock. */
+    public Uni<Boolean> isShownLocked(String publicKey, int id) {
+        return shown.shownIds(publicKey).map(exposed -> exposed.contains(id));
+    }
+
+    private static List<ItemInfo> inventory(ItemList list, Set<Integer> out) {
+        return out.isEmpty() ? list.items() : list.items().stream().filter(i -> !out.contains(i.id())).toList();
     }
 
     private static Page page(List<ItemInfo> all, int page, int limit) {
@@ -192,11 +220,11 @@ public class ItemService {
     }
 
     /**
-     * The item of the user's inventory with this id, an equipped one left out; null when there is none.
+     * The item of the user's inventory with this id, an equipped or shown one left out; null when there is none.
      * Call it inside the user's {@link UserService.Lock}, before {@link #takeLocked}.
      */
     public Uni<ItemInfo> findLocked(String publicKey, int id) {
-        return list(publicKey).flatMap(list -> equipped.ids(publicKey).map(worn -> inventory(list, worn).stream()
+        return list(publicKey).flatMap(list -> outIds(publicKey).map(out -> inventory(list, out).stream()
                 .filter(item -> item.id() == id).findFirst().orElse(null)));
     }
 
@@ -309,10 +337,10 @@ public class ItemService {
             if (user == null) {
                 return Uni.createFrom().item(SellResult.of(SellResult.Status.UNAUTHORIZED));
             }
-            return list(publicKey).flatMap(list -> equipped.ids(publicKey).flatMap(worn -> {
+            return list(publicKey).flatMap(list -> outIds(publicKey).flatMap(out -> {
                 Map<Integer, ItemInfo> byId = new HashMap<>();
-                // an equipped item is not in the inventory: it must be taken off before it can be sold
-                inventory(list, worn).forEach(i -> byId.put(i.id(), i));
+                // an equipped or shown item is not in the inventory: it must be taken back before it can be sold
+                inventory(list, out).forEach(i -> byId.put(i.id(), i));
                 if (!byId.keySet().containsAll(ids)) {
                     return Uni.createFrom().item(SellResult.of(SellResult.Status.NOT_FOUND));
                 }
@@ -385,8 +413,9 @@ public class ItemService {
             if (user == null) {
                 return Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.UNAUTHORIZED));
             }
-            return list(publicKey).flatMap(list -> {
-                ItemInfo item = !list.userFound() ? null
+            return list(publicKey).flatMap(list -> isShownLocked(publicKey, itemId).flatMap(exposed -> {
+                // an item of the showcase is not in the inventory
+                ItemInfo item = !list.userFound() || exposed ? null
                         : list.items().stream().filter(i -> i.id() == itemId).findFirst().orElse(null);
                 if (item == null) {
                     return Uni.createFrom().item(ForgeResult.of(ForgeResult.Status.NOT_FOUND));
@@ -422,7 +451,7 @@ public class ItemService {
                         }
                     });
                 });
-            });
+            }));
         }));
     }
 
@@ -583,6 +612,16 @@ public class ItemService {
     public interface Equipped {
         /** Ids of the items equipped on the characters of the user; empty when the public key is unknown. */
         Uni<Set<Integer>> ids(String publicKey);
+    }
+
+    /** Implemented by the showcase domain. */
+    public interface Shown {
+
+        /** Nobody shows anything. */
+        Shown NONE = publicKey -> Uni.createFrom().item(Set.of());
+
+        /** Ids of the items the user shows; empty when the public key is unknown. */
+        Uni<Set<Integer>> shownIds(String publicKey);
     }
 
     public interface Cache {
