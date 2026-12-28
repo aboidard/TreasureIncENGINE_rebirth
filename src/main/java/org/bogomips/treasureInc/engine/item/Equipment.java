@@ -66,82 +66,59 @@ public final class Equipment {
      * wears. The client only receives the id and shows its own description of it. A skill counts once, however
      * many times a character has it (at the highest level it has), except the luck charm, which works for each item
      * carrying it. A skill is a {@link Skill.Family} and a level: the id "riposte_1" is the first level of the riposte.
-     * What the fight skills do is in the combat package (Fighter for the passive ones, Combat for the active ones).
+     * What a skill does is in the package combat.skill (one class for each family); its numbers, for each level, are in
+     * skills.csv (see {@link SkillValues}).
      */
     public enum Skill {
-        // ---- other: nothing to do with the fights
-        /** Each equipped item with this skill has 25 % of chance to add one item to the chest. */
-        LUCK_CHARM_1(Family.LUCK_CHARM, 1, 25),
+        // ---- other: nothing to do with the fights against monsters
+        LUCK_CHARM_1(Family.LUCK_CHARM, 1),
 
         // ---- active: used by the character during a fight, when the circumstances call for them
-        /** The enemy has less than 20 % (items: 10 %) of its life: a critical hit doing 2x (items: 1.5x) the damage. Once a fight. */
-        FINISH_HIM_1(Family.FINISH_HIM, 1, 20, 10, 200, 150),
-        /** When the fight starts: defense +10 % (items: +5 %) for 5 seconds. */
-        ENGAGEMENT_1(Family.ENGAGEMENT, 1, 110, 105, 5000),
-        /** Life at 30 % or less: recovers 25 % (items: 10 %) of the highest life. Once a fight. */
-        SECOND_WIND_1(Family.SECOND_WIND, 1, 30, 25, 10),
-        /** Life at 50 % or less: attacks 30 % (items: 10 %) faster for 6 seconds. Once a fight. */
-        BERSERK_1(Family.BERSERK, 1, 50, 130, 110, 6000),
-        /** After a hit received: 10 % of chance to strike back at once, with 50 % (items: 20 %) of the damage. */
-        RIPOSTE_1(Family.RIPOSTE, 1, 10, 50, 20),
-        /** Each attack has 25 % of chance to stun the enemy for 1.5 second; not again before 8 seconds. */
-        SHIELD_BASH_1(Family.SHIELD_BASH, 1, 25, 8000, 1500),
-        /** Every fourth (items: tenth) attack hits twice. */
-        DOUBLE_STRIKE_1(Family.DOUBLE_STRIKE, 1, 4, 10),
-        /** When the fight starts: an attack doing 150 % of the damage. */
-        AMBUSH_1(Family.AMBUSH, 1, 150),
-        /** Every 10 seconds, an attack poisons the enemy: 30 % of the attack each second for 5 seconds. The character itself also poisons on 25 % of its attacks. */
-        POISON_1(Family.POISON, 1, 10_000, 5000, 1000, 30, 25),
-        /** The first deadly hit of the expedition leaves 1 point of life, and nothing hurts for 6 seconds. */
-        LAST_STAND_1(Family.LAST_STAND, 1, 6000),
-        /** When the fight starts: the attack of the enemy -10 % for 6 seconds. */
-        WAR_CRY_1(Family.WAR_CRY, 1, 90, 6000),
-        /** Every 6 seconds, when wounded: an attack that gives back 2 % of the damage it does as life (1 at least). */
-        DRAIN_1(Family.DRAIN, 1, 6000, 2),
-        /** Every 15 seconds: heals the whole party (the character alone when it fights alone) by 3 % of its highest life. */
-        HEALING_AURA_1(Family.HEALING_AURA, 1, 15_000, 3),
+        FINISH_HIM_1(Family.FINISH_HIM, 1),
+        ENGAGEMENT_1(Family.ENGAGEMENT, 1),
+        SECOND_WIND_1(Family.SECOND_WIND, 1),
+        BERSERK_1(Family.BERSERK, 1),
+        RIPOSTE_1(Family.RIPOSTE, 1),
+        SHIELD_BASH_1(Family.SHIELD_BASH, 1),
+        DOUBLE_STRIKE_1(Family.DOUBLE_STRIKE, 1),
+        AMBUSH_1(Family.AMBUSH, 1),
+        POISON_1(Family.POISON, 1),
+        LAST_STAND_1(Family.LAST_STAND, 1),
+        WAR_CRY_1(Family.WAR_CRY, 1),
+        DRAIN_1(Family.DRAIN, 1),
+        HEALING_AURA_1(Family.HEALING_AURA, 1),
 
         // ---- passive: they last for the whole expedition
-        /** Life +2 % (+1 % for each item). */
-        TOUGH_1(Family.TOUGH, 1, 2, 1),
-        /** Attack +2 % (+1 % for each item). */
-        SHARP_1(Family.SHARP, 1, 2, 1),
-        /** Attacks 2 % faster (1 % for each item). */
-        SWIFT_1(Family.SWIFT, 1, 2, 1),
-        /** Defense +2 % (+1 % for each item). */
-        THICK_SKIN_1(Family.THICK_SKIN, 1, 2, 1),
-        /** Chance of a critical hit +5 points (+1 for each item). */
-        KEEN_EYE_1(Family.KEEN_EYE, 1, 5, 1),
-        /** Barricades are destroyed twice as fast. */
-        DEMOLISHER_1(Family.DEMOLISHER, 1, 2),
-        /** Recovers 10 % (items: 2 % each) of the highest life at the end of each floor. */
-        REGENERATION_1(Family.REGENERATION, 1, 10, 2),
-        /** Gives 5 % (items: 2 % each) of the damage received back to the attacker. */
-        THORNS_1(Family.THORNS, 1, 5, 2),
-        /** Each monster beaten has 20 % (items: 5 % each) of chance to add one item to the chest. */
-        LOOTER_1(Family.LOOTER, 1, 20, 5),
-        /** 10 % (items: 2 % each) of chance to dodge an attack. */
-        DODGE_1(Family.DODGE, 1, 10, 2);
+        TOUGH_1(Family.TOUGH, 1),
+        SHARP_1(Family.SHARP, 1),
+        SWIFT_1(Family.SWIFT, 1),
+        THICK_SKIN_1(Family.THICK_SKIN, 1),
+        KEEN_EYE_1(Family.KEEN_EYE, 1),
+        DEMOLISHER_1(Family.DEMOLISHER, 1),
+        REGENERATION_1(Family.REGENERATION, 1),
+        THORNS_1(Family.THORNS, 1),
+        LOOTER_1(Family.LOOTER, 1),
+        DODGE_1(Family.DODGE, 1);
 
         /** ACTIVE and PASSIVE are the fight skills; OTHER has nothing to do with the fights. */
         public enum Type { OTHER, ACTIVE, PASSIVE }
 
         /**
          * What a skill is, whatever its level: its id (sent to the client in the events of the fights), its type, the
-         * kinds of items that can carry it and the names of the numbers that a level sets (see {@link Skill#value}).
-         * A stronger version of a skill is a new level of its family: a line more in {@link Skill}, with its own numbers
-         * (RIPOSTE_2 with 30 % of chance, say). The rules of the fights ask for the family and read the numbers of the
+         * kinds of items that can carry it and the names of the numbers that a level sets (see {@link SkillValues}).
+         * A stronger version of a skill is a new level of its family: a line more in {@link Skill}, and its own numbers
+         * in skills.csv (RIPOSTE_2 with 30 % of chance, say). The rules of the fights ask for the family and read the numbers of the
          * level a character has, so they never change.
          */
         public enum Family {
-            LUCK_CHARM("luck_charm", Type.OTHER, keys("chance"), "RING", "AMULET", "TALISMAN"),
-            FINISH_HIM("finish_him", Type.ACTIVE, keys("lifePercent", "lifePercentItem", "damagePercent", "damagePercentItem"), "SWORD"),
-            ENGAGEMENT("engagement", Type.ACTIVE, keys("defensePercent", "defensePercentItem", "durationMs"), "SHIELD", "ARMOR"),
-            SECOND_WIND("second_wind", Type.ACTIVE, keys("lifePercent", "healPercent", "healPercentItem"), "AMULET", "ARMOR"),
-            BERSERK("berserk", Type.ACTIVE, keys("lifePercent", "speedPercent", "speedPercentItem", "durationMs"), "GLOVES", "SWORD"),
-            RIPOSTE("riposte", Type.ACTIVE, keys("chance", "percent", "percentItem"), "SHIELD", "SWORD"),
+            LUCK_CHARM("luck_charm", Type.OTHER, keys("chance", "cancelCritChance"), "RING", "AMULET", "TALISMAN"),
+            FINISH_HIM("finish_him", Type.ACTIVE, keys("lifePercent", "damagePercent"), "SWORD"),
+            ENGAGEMENT("engagement", Type.ACTIVE, keys("defensePercent", "durationMs"), "SHIELD", "ARMOR"),
+            SECOND_WIND("second_wind", Type.ACTIVE, keys("lifePercent", "healPercent"), "AMULET", "ARMOR"),
+            BERSERK("berserk", Type.ACTIVE, keys("lifePercent", "speedPercent", "durationMs"), "GLOVES", "SWORD"),
+            RIPOSTE("riposte", Type.ACTIVE, keys("chance", "percent"), "SHIELD", "SWORD"),
             SHIELD_BASH("shield_bash", Type.ACTIVE, keys("chance", "cooldownMs", "stunMs"), "SHIELD"),
-            DOUBLE_STRIKE("double_strike", Type.ACTIVE, keys("every", "everyItem"), "GLOVES", "SWORD"),
+            DOUBLE_STRIKE("double_strike", Type.ACTIVE, keys("every", "percent"), "GLOVES", "SWORD"),
             AMBUSH("ambush", Type.ACTIVE, keys("damagePercent"), "SWORD"),
             POISON("poison", Type.ACTIVE, keys("everyMs", "durationMs", "tickMs", "percent", "chance"), "SWORD"),
             LAST_STAND("last_stand", Type.ACTIVE, keys("durationMs"), "TALISMAN", "HELMET"),
@@ -149,16 +126,16 @@ public final class Equipment {
             DRAIN("drain", Type.ACTIVE, keys("everyMs", "percent"), "AMULET", "SWORD"),
             /** Of the characters only: no kind of item carries it ("CHARACTER" is not a kind). */
             HEALING_AURA("healing_aura", Type.ACTIVE, keys("everyMs", "percent"), "CHARACTER"),
-            TOUGH("tough", Type.PASSIVE, keys("percent", "percentItem"), "ARMOR", "HELMET"),
-            SHARP("sharp", Type.PASSIVE, keys("percent", "percentItem"), "SWORD", "GLOVES"),
-            SWIFT("swift", Type.PASSIVE, keys("percent", "percentItem"), "BOOTS"),
-            THICK_SKIN("thick_skin", Type.PASSIVE, keys("percent", "percentItem"), "ARMOR", "SHIELD"),
-            KEEN_EYE("keen_eye", Type.PASSIVE, keys("points", "pointsItem"), "HELMET", "RING"),
-            DEMOLISHER("demolisher", Type.PASSIVE, keys("factor"), "GLOVES"),
-            REGENERATION("regeneration", Type.PASSIVE, keys("percent", "percentItem"), "AMULET", "RING"),
-            THORNS("thorns", Type.PASSIVE, keys("percent", "percentItem"), "ARMOR", "SHIELD"),
-            LOOTER("looter", Type.PASSIVE, keys("chance", "chanceItem"), "TALISMAN", "GLOVES"),
-            DODGE("dodge", Type.PASSIVE, keys("chance", "chanceItem"), "BOOTS");
+            TOUGH("tough", Type.PASSIVE, keys("percent"), "ARMOR", "HELMET"),
+            SHARP("sharp", Type.PASSIVE, keys("percent"), "SWORD", "GLOVES"),
+            SWIFT("swift", Type.PASSIVE, keys("percent"), "BOOTS"),
+            THICK_SKIN("thick_skin", Type.PASSIVE, keys("percent"), "ARMOR", "SHIELD"),
+            KEEN_EYE("keen_eye", Type.PASSIVE, keys("points", "critPercent"), "HELMET", "RING"),
+            DEMOLISHER("demolisher", Type.PASSIVE, keys("factor", "ignoreDefensePercent"), "GLOVES"),
+            REGENERATION("regeneration", Type.PASSIVE, keys("percent", "everyMs"), "AMULET", "RING"),
+            THORNS("thorns", Type.PASSIVE, keys("percent"), "ARMOR", "SHIELD"),
+            LOOTER("looter", Type.PASSIVE, keys("chance", "attackPercentPerKill"), "TALISMAN", "GLOVES"),
+            DODGE("dodge", Type.PASSIVE, keys("chance"), "BOOTS");
 
             private final String id;
             private final Type type;
@@ -175,6 +152,11 @@ public final class Equipment {
 
             private static List<String> keys(String... keys) {
                 return List.of(keys);
+            }
+
+            /** The names of the numbers a level may set. */
+            List<String> keys() {
+                return keys;
             }
 
             /** The id of the family ("riposte"): the one the events of the fights carry. */
@@ -204,15 +186,10 @@ public final class Equipment {
 
         private final Family family;
         private final int level;
-        private final int[] values;
 
-        Skill(Family family, int level, int... values) {
-            if (values.length != family.keys.size()) {
-                throw new IllegalStateException(name() + " must set " + family.keys);
-            }
+        Skill(Family family, int level) {
             this.family = family;
             this.level = level;
-            this.values = values;
         }
 
         public Family family() {
@@ -241,21 +218,22 @@ public final class Equipment {
             return family.fits(kind);
         }
 
-        /** A number of this level (the keys are those of its {@link Family}): "chance" of the riposte, say. */
-        public int value(String key) {
-            int index = family.keys.indexOf(key);
-            if (index < 0) {
-                throw new IllegalArgumentException(family.id + " has no " + key);
-            }
-            return values[index];
+        /**
+         * A number of this level (the keys are those of its {@link Family}): "chance" of the riposte, say. 0 for one that
+         * this kind of fight does not set.
+         */
+        public int value(SkillValues.Mode mode, SkillValues.Source source, String key) {
+            return SkillValues.of(this, mode, source, key);
         }
 
-        /**
-         * A number of this level for a skill that comes from an item: the key followed by "Item" ("percentItem") when
-         * the family has one, else the number of the character.
-         */
+        /** A number of this level, for a character that has the skill itself, against monsters. */
+        public int value(String key) {
+            return value(SkillValues.Mode.PVE, SkillValues.Source.CHARACTER, key);
+        }
+
+        /** A number of this level, for a skill that comes from an item, against monsters. */
         public int itemValue(String key) {
-            return family.keys.contains(key + "Item") ? value(key + "Item") : value(key);
+            return value(SkillValues.Mode.PVE, SkillValues.Source.ITEM, key);
         }
 
         /** The level of a family; null when there is none. */

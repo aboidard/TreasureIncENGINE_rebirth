@@ -1,0 +1,47 @@
+family,level,source,pve,pvp
+finish_him,1,character,lifePercent=20 damagePercent=200,lifePercent=40 damagePercent=600
+finish_him,1,item,lifePercent=10 damagePercent=150,lifePercent=40 damagePercent=500
+engagement,1,character,defensePercent=110 durationMs=5000,defensePercent=180 durationMs=8000
+engagement,1,item,defensePercent=105 durationMs=5000,defensePercent=160 durationMs=8000
+second_wind,1,character,lifePercent=30 healPercent=25,lifePercent=30 healPercent=25
+second_wind,1,item,lifePercent=30 healPercent=10,lifePercent=30 healPercent=20
+berserk,1,character,lifePercent=50 speedPercent=130 durationMs=6000,lifePercent=50 speedPercent=240 durationMs=6000
+berserk,1,item,lifePercent=50 speedPercent=110 durationMs=6000,lifePercent=50 speedPercent=210 durationMs=6000
+riposte,1,character,chance=10 percent=50,chance=30 percent=100
+riposte,1,item,chance=10 percent=20,chance=30 percent=75
+shield_bash,1,character,chance=25 cooldownMs=8000 stunMs=1500,chance=25 cooldownMs=8000 stunMs=2500
+shield_bash,1,item,chance=25 cooldownMs=8000 stunMs=1500,chance=25 cooldownMs=8000 stunMs=2000
+double_strike,1,character,every=4 percent=100,every=3 percent=100
+double_strike,1,item,every=10 percent=100,every=3 percent=75
+ambush,1,character,damagePercent=150,damagePercent=700
+ambush,1,item,damagePercent=150,damagePercent=550
+poison,1,character,everyMs=10000 durationMs=5000 tickMs=1000 percent=30 chance=25,everyMs=10000 durationMs=5000 tickMs=1000 percent=30 chance=0
+poison,1,item,everyMs=10000 durationMs=5000 tickMs=1000 percent=30 chance=0,everyMs=10000 durationMs=5000 tickMs=1000 percent=24 chance=0
+last_stand,1,character,durationMs=6000,durationMs=3000
+last_stand,1,item,durationMs=6000,durationMs=2000
+war_cry,1,character,attackPercent=90 durationMs=6000,attackPercent=80 durationMs=6000
+war_cry,1,item,attackPercent=90 durationMs=6000,attackPercent=85 durationMs=6000
+drain,1,character,everyMs=6000 percent=2,everyMs=3000 percent=150
+drain,1,item,everyMs=6000 percent=2,everyMs=3000 percent=110
+healing_aura,1,character,everyMs=15000 percent=3,everyMs=8000 percent=5
+tough,1,character,percent=2,percent=22
+tough,1,item,percent=1,percent=17
+sharp,1,character,percent=2,percent=35
+sharp,1,item,percent=1,percent=27
+swift,1,character,percent=2,percent=35
+swift,1,item,percent=1,percent=27
+thick_skin,1,character,percent=2,percent=35
+thick_skin,1,item,percent=1,percent=27
+keen_eye,1,character,points=5,points=25 critPercent=200
+keen_eye,1,item,points=1,points=20 critPercent=180
+demolisher,1,character,factor=2,ignoreDefensePercent=40
+demolisher,1,item,factor=2,ignoreDefensePercent=30
+regeneration,1,character,percent=10,everyMs=5000 percent=8
+regeneration,1,item,percent=2,everyMs=5000 percent=6
+thorns,1,character,percent=5,percent=30
+thorns,1,item,percent=2,percent=23
+looter,1,character,chance=20,attackPercentPerKill=150
+looter,1,item,chance=5,attackPercentPerKill=120
+dodge,1,character,chance=10,chance=22
+dodge,1,item,chance=2,chance=17
+luck_charm,1,item,chance=25,cancelCritChance=70

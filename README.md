@@ -224,7 +224,7 @@ Le client ne reçoit que l'identifiant d'une compétence : il affiche sa propre 
 **Niveaux.** Une compétence est une *famille* (`riposte`) et un *niveau* (`1`) : l'identifiant d'un niveau est `riposte_1`.
 Il n'existe pour l'instant qu'un niveau par famille. Les chiffres d'une compétence (25 % de chance de riposte, 20 % de
 renvoi des épines, les durées, les intervalles…) sont ceux de son niveau, dans `Equipment.Skill` : une version plus
-forte, par exemple une riposte à 30 %, est une ligne de plus (`RIPOSTE_2(Family.RIPOSTE, 2, 30)`) que l'on donne à un
+forte, par exemple une riposte à 30 %, est une ligne de plus (`RIPOSTE_2(Family.RIPOSTE, 2)`, et ses valeurs dans `skills.csv`) que l'on donne à un
 nouvel objet ou à un nouveau personnage, sans toucher aux règles de combat, qui demandent la famille et lisent les
 chiffres du niveau que le personnage a (le plus haut, s'il en a plusieurs). Les évènements des combats envoyés au client
 portent l'identifiant de la **famille** (`riposte`), pas celui du niveau. Un identifiant sans niveau (`riposte`), lu en
@@ -453,6 +453,15 @@ une fois, et chaque objet équipé qui la porte ajoute sa valeur.
 | `thorns` | renvoie 5 % / 2 % des dégâts reçus |
 | `looter` | chaque monstre vaincu a 20 % / 5 % de chance d'ajouter un objet au coffre |
 | `dodge` | 10 % / 2 % de chance d'esquiver une attaque |
+
+**Code des compétences.** Chaque famille est une classe du paquet `combat.skill`, qui hérite de `SkillEffect` et agit aux
+moments qui la concernent (début du combat, attaque, coup reçu, vie basse, temps qui passe, ennemi vaincu, fin d'étage).
+La même classe sert en expédition, en raid et en arène. Seules les **valeurs** changent selon la source (personnage ou
+objet) et le mode (PvE ou PvP) : elles sont dans `src/main/resources/skills.csv`
+(`family,level,source,pve,pvp`). Une valeur PvP absente reprend la valeur PvE ; une valeur qu'un mode ne fixe pas vaut
+0 et l'effet correspondant ne fait rien (`demolisher`, `regeneration`, `looter` et `luck_charm` ont ainsi un effet
+propre au PvP). Les tests `CombatReferenceTest` et `ExpeditionReferenceTest` comparent des combats à tirage fixe à une
+référence enregistrée avant cette organisation : ne la réécrire que si une règle PvE change volontairement.
 
 **Format de `run`.** Les étages s'arrêtent à celui où le personnage est mort.
 
@@ -793,7 +802,7 @@ src/main/java/.../engine
 ├── user        joueurs : service, cache, verrou, persistance, handlers
 ├── item        objets : génération, équipements, cache, persistance, handlers
 ├── character   personnages : catalogue, niveaux, recrutement, équipement, cache, persistance, handlers
-├── combat      combats : le personnage en combat, les monstres, le déroulement d'un combat
+├── combat      combats : le personnage en combat, les monstres, le déroulement d'un combat ; `skill` : une classe par compétence
 ├── expedition  expéditions : creusage, envoi, obstacles, coffres, règles, noms générés
 ├── quest       quêtes quotidiennes et hebdomadaires, super-bonus : catalogue, tableaux des joueurs, récompenses, handlers
 ├── news        nouveautés : articles et images publiés depuis Maestro, copie Redis, persistance, handlers

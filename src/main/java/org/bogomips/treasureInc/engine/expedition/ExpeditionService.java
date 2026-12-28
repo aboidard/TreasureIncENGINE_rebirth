@@ -831,7 +831,7 @@ class ExpeditionService implements UserService.UnderWay {
             found = found.flatMap(before -> characters.equippedLocked(publicKey, num).map(worn -> before + (int) worn
                     .stream()
                     .map(item -> Equipment.skill(item.stats(), Skill.Family.LUCK_CHARM))
-                    .filter(charm -> charm != null && random.nextInt(100) < charm.value("chance"))
+                    .filter(charm -> charm != null && random.nextInt(100) < charm.itemValue("chance"))
                     .count()));
         }
         return found;

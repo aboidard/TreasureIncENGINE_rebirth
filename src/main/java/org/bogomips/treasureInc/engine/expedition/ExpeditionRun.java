@@ -3,6 +3,7 @@ package org.bogomips.treasureInc.engine.expedition;
 import org.bogomips.treasureInc.engine.combat.Combat;
 import org.bogomips.treasureInc.engine.combat.Fighter;
 import org.bogomips.treasureInc.engine.combat.Monster;
+import org.bogomips.treasureInc.engine.combat.skill.SkillEffect;
 import org.bogomips.treasureInc.engine.item.Equipment.Skill;
 
 import java.util.ArrayList;
@@ -26,7 +27,7 @@ import java.util.random.RandomGenerator;
  * @param floors         the floors the character went on: the last one is where it died, when it did
  * @param floorsCompleted how many floors the character reached the chest of
  * @param dead           true when the character died before the end
- * @param bonusItems     the items its skills add to the chest (see {@link Skill#LOOTER})
+ * @param bonusItems     the items its skills add to the chest (see {@link Skill#LOOTER_1})
  */
 record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean dead, int bonusItems) {
 
@@ -46,6 +47,7 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
     static ExpeditionRun plan(Fighter fighter, int level, int floors, ExpeditionConfig.Obstacles obstacles,
                               RandomGenerator random) {
         List<Floor> done = new ArrayList<>();
+        List<SkillEffect> effects = fighter.effects();
         int hp = fighter.maxHp();
         int completed = 0;
         int bonusItems = 0;
@@ -70,18 +72,16 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
                     dead = true;
                     break;
                 }
-                if (fighter.has(Skill.Family.LOOTER) && random.nextInt(100) < fighter.lootChance()) {
-                    bonusItems++;
-                    looted++;
-                }
+                int found = (int) effects.stream().filter(effect -> effect.findsItem(random)).count();
+                bonusItems += found;
+                looted += found;
             }
             int healed = 0;
             if (!dead) {
                 completed++;
-                if (fighter.has(Skill.Family.REGENERATION)) {
-                    healed = Math.min(fighter.maxHp() - hp, Math.round(fighter.maxHp() * fighter.regenerationPercent() / 100f));
-                    hp += healed;
-                }
+                healed = Math.min(fighter.maxHp() - hp,
+                        effects.stream().mapToInt(effect -> effect.healAtFloorEnd(fighter.maxHp())).sum());
+                hp += healed;
             }
             done.add(new Floor(List.copyOf(encounters), healed, hp, looted, null));
         }
@@ -156,8 +156,8 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
     /** The time the character takes to destroy a barricade, hitting it as it hits a monster without defense. */
     static int barricadeDuration(Fighter fighter, int solidity) {
         long duration = (long) solidity * fighter.interval() / Math.max(1, fighter.attack());
-        if (fighter.has(Skill.Family.DEMOLISHER)) {
-            duration /= fighter.value(Skill.Family.DEMOLISHER, "factor");
+        for (SkillEffect effect : fighter.effects()) {
+            duration = effect.barricadeDuration(duration);
         }
         return (int) Math.max(BARRICADE_MIN_DURATION, Math.min(BARRICADE_MAX_DURATION, duration));
     }
@@ -172,9 +172,9 @@ record ExpeditionRun(int maxHp, List<Floor> floors, int floorsCompleted, boolean
     }
 
     /**
-     * @param healed the life the character recovered at the end of the floor (see {@link Skill#REGENERATION})
+     * @param healed the life the character recovered at the end of the floor (see {@link Skill#REGENERATION_1})
      * @param hpEnd  its life when it leaves the floor: 0 when it died there
-     * @param looted the items its skills found on the floor (see {@link Skill#LOOTER}); never sent to the client
+     * @param looted the items its skills found on the floor (see {@link Skill#LOOTER_1}); never sent to the client
      * @param chest  the best rarity of the items of its chest, null when it is empty: the client only learns this
      *               of the items before the chest of the expedition is opened
      */

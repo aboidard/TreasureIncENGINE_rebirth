@@ -98,8 +98,9 @@ class CombatTest {
         // a number an item does not set itself is the one of the character
         assertEquals(8000, Fighter.of(0, 0, 0, 0, Set.of(), List.of(Set.of(Skill.SHIELD_BASH_1)))
                 .value(Family.SHIELD_BASH, "cooldownMs"));
-        assertTrue(Fighter.of(0, 0, 0, 0, Set.of(Skill.POISON_1)).owns(Family.POISON));
-        assertFalse(Fighter.of(0, 0, 0, 0, Set.of(), List.of(Set.of(Skill.POISON_1))).owns(Family.POISON));
+        // the character itself, not its items, also poisons on some of its attacks
+        assertEquals(25, Fighter.of(0, 0, 0, 0, Set.of(Skill.POISON_1)).value(Family.POISON, "chance"));
+        assertEquals(0, Fighter.of(0, 0, 0, 0, Set.of(), List.of(Set.of(Skill.POISON_1))).value(Family.POISON, "chance"));
     }
 
     @Test
