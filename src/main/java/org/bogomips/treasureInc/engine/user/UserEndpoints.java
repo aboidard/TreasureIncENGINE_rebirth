@@ -34,6 +34,9 @@ class UserEndpoints {
     /** The nickname sent at login, drawn then for a player who has none; null in the tests that need none. */
     @Inject
     NicknameService nicknames;
+    /** What the arena adds at login; null in the tests that need none. */
+    @Inject
+    UserService.AtLogin arena;
 
     @Inject
     UserEndpoints(UserService users, UserService.UnderWay expeditions, XpBoostService boosts) {
@@ -72,9 +75,10 @@ class UserEndpoints {
         }
         return users.login(publicKey, privateKey).flatMap(user -> user == null
                 ? Uni.createFrom().item(Protocol.unauthorized())
-                : underWay(publicKey).flatMap(left -> materials(user).flatMap(owned -> nickname(user).flatMap(nickname -> boosts.current(publicKey).map(boost -> {
+                : underWay(publicKey).flatMap(left -> materials(user).flatMap(owned -> nickname(user).flatMap(nickname -> arena(user).flatMap(arena -> boosts.current(publicKey).map(boost -> {
                     Map<String, Object> shown = user.toPublicMap();
                     shown.putAll(nickname);
+                    shown.putAll(arena);
                     shown.put("expeditions", left);
                     shown.put("materials", owned.toMap());
                     Map<String, Object> payload = new LinkedHashMap<>();
@@ -82,7 +86,7 @@ class UserEndpoints {
                     // the experience bonus under way, null without one: the client shows how long it still lasts
                     payload.put("xpBoost", boosts.toMap(boost));
                     return Protocol.reply(200, "OK", payload);
-                })))));
+                }))))));
     }
 
     /** The nickname of the player; none when it cannot be read, which must not keep the player out. */
@@ -93,6 +97,10 @@ class UserEndpoints {
                             LOG.warnf("Nickname of %s not read: %s", user.publicKey(), e.getMessage());
                             return Map.of();
                         });
+    }
+
+    private Uni<Map<String, Object>> arena(UserInfo user) {
+        return arena == null ? Uni.createFrom().item(Map.of()) : arena.onLogin(user);
     }
 
     /** The materials of the player; none when they cannot be read, which must not keep the player out. */

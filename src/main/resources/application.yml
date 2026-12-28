@@ -19,6 +19,58 @@ engine:
   nicknames:
     # how many times a player may draw another nickname, for the whole life of its account
     max-changes: 3
+  arena:
+    # the arena (see the README, « Arène »): 5 characters against 5, every week from Monday to Sunday in
+    # engine.quests.zone. false closes it: the client hides it (ENGINE_ARENA_ENABLED=false)
+    enabled: true
+    attacks-per-day: 5
+    # a fight: the life of everyone in percent of that of an expedition, and the time after which the team that lost
+    # the smallest share of its life wins
+    combat:
+      life-percent: 200
+      max-duration: 45s
+    # the three opponents: what a victory brings, and the chance to win aimed at, in percent
+    levels:
+      easy: { points: 10, win-percent: 75 }
+      balanced: { points: 20, win-percent: 50 }
+      hard: { points: 40, win-percent: 25 }
+    # how they are found: up to "candidates" teams with a power within "power-percent" of that of the player, "fights"
+    # played in secret against each one; one fits a level within "tolerance" points of percent, else Marius sends a team
+    matching:
+      power-percent: 12
+      candidates: 20
+      fights: 60
+      tolerance: 12
+    # what a team that resists an attack brings to its player
+    defense:
+      points: 2
+      max-per-day: 10
+    # the chests of the week, each opened once; those left closed go to the gift box on Monday
+    chests:
+      - { points: 100, rarity: uncommon }
+      - { points: 225, rarity: rare }
+      - { points: 400, rarity: epic }
+    # the prizes of Monday, in the gift box: the best one reached, for the players with min-attacks in the week. With
+    # fewer ranked players than min-ranked-for-first, the first one gets first-of-few
+    ranking:
+      min-attacks: 10
+      shown: 50
+      min-ranked-for-first: 10
+      first: { rarity: legendary, items: 1, gems: 10000 }
+      first-of-few: { rarity: epic, items: 2, gems: 10000 }
+      tops:
+        - { percent: 10, rarity: epic, items: 2, gems: 5000 }
+        - { percent: 25, rarity: epic, items: 1, gems: 2500 }
+        - { percent: 50, rarity: rare, items: 1, gems: 1000 }
+      close-after: 2m
+    # the dummies: their strength in percent of that of the characters who try them, whatever their skills and places
+    training:
+      power-percent: { easy: 95, balanced: 100, hard: 105 }
+      max-per-minute: 20
+    journal-limit: 30
+    keep-fights: 14d
+    # how often each engine looks for a week to close
+    close-every: 1m
   forge:
     # gold asked to make an ordinary item an equipment, by rarity of the item (see the README, « Forge »). A 10-floor
     # expedition brings ~14 000 gold at Mordak and ~68 000 at Bobafett, and an item sells for (1000..1999) x 1, 2,

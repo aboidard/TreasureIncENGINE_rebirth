@@ -294,6 +294,12 @@ public class UserService {
         Uni<List<Map<String, Object>>> underWay(String publicKey);
     }
 
+    /** What another domain does when a player logs in; implemented by the arena. */
+    public interface AtLogin {
+        /** Emits what it adds to the user sent to the client. */
+        Uni<Map<String, Object>> onLogin(UserInfo user);
+    }
+
     public interface Cache {
         Uni<CachedSession> get(String publicKey);
 
