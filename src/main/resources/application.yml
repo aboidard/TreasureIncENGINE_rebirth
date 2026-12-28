@@ -16,6 +16,9 @@ engine:
     id-block-size: 100
     # chance, in percent, that a generated item is an equipment (an item with stats, see Equipment)
     equipable-chance: 5
+  nicknames:
+    # how many times a player may draw another nickname, for the whole life of its account
+    max-changes: 3
   forge:
     # gold asked to make an ordinary item an equipment, by rarity of the item (see the README, « Forge »). A 10-floor
     # expedition brings ~14 000 gold at Mordak and ~68 000 at Bobafett, and an item sells for (1000..1999) x 1, 2,

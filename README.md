@@ -186,6 +186,23 @@ moteur ne la stocke jamais en clair (`PrivateKeyHash`) :
   `users_private_key_hashed`). Ordre de déploiement : moteur (et Maestro) d'abord, puis le script ; un moteur plus
   ancien ne saurait plus authentifier personne après le script.
 
+### Pseudos
+
+Chaque joueur a un pseudo, tiré au sort par le moteur : un titre et un mot de `src/main/resources/pseudos.csv`
+(`type,cle,fr,en`). Le moteur ne connaît que les clés : le pseudo est `comtesse.radis`, que le client traduit. Une clé
+déjà attribuée doit rester dans le fichier. Colonnes de `users` (`V033__nicknames.sql`) : `nickname` (unique),
+`nickname_changes` et `nickname_proposal` (le tirage en attente d'un choix). Elles ne sont ni dans l'entité `User` ni
+dans la session Redis : la synchronisation ne doit pas les réécrire.
+
+- `login` et `createUser` ajoutent à `user` : `nickname`, `nicknameChangesLeft` et `nicknameProposal` (`null` si
+  aucun tirage n'attend). Un compte sans pseudo en reçoit un à ce moment, gratuitement.
+- `drawNickname` (`user`, `private_key`) tire un autre pseudo et répond ces trois champs. Le tirage compte même si le
+  joueur garde l'ancien : `engine.nicknames.max-changes` (3) pour toute la vie du compte, puis `410`. Tant que le
+  joueur n'a pas choisi, la même proposition est rendue, sans nouveau décompte.
+- `chooseNickname` (`take` : `true` pour prendre la proposition, `false` pour garder l'ancien) répond ces trois champs.
+- Deux joueurs n'ont jamais le même pseudo : la base le refuse et le moteur retire. Après 8 tirages déjà pris, il ajoute
+  un numéro (`comtesse.radis.2`) ; de même si un autre joueur a reçu la proposition entre le tirage et le choix.
+
 ### Stack réactive
 Tout le moteur est **non bloquant** : Mutiny, Vert.x, Hibernate Reactive Panache et client PostgreSQL réactif.
 Les accès aux données sont derrière des interfaces (cache, dépôt, verrou), ce qui rend les services testables sans infrastructure.
