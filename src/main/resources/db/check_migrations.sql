@@ -1,4 +1,4 @@
--- Lecture seule : indique quelles migrations (V001 a V032) sont deja en base.
+-- Lecture seule : indique quelles migrations (V001 a V033) sont deja en base.
 -- Les migrations qui ne font que modifier des donnees n'ont pas de trace dans le schema : leur resultat est une
 -- heuristique (« il ne reste plus de ligne a corriger »), signalee dans la colonne note. Sur une base neuve elles
 -- repondent « applique » alors que rien n'a ete joue. 018 et 020 se lisent ensemble.
@@ -38,5 +38,6 @@ SELECT m, ok AS deja_applique, note FROM (VALUES
  ('029', to_regclass('public.user_materials') IS NOT NULL, ''),
  ('030', EXISTS(SELECT 1 FROM c WHERE n='app_settings.testclientversion'), ''),
  ('031', EXISTS(SELECT 1 FROM public.game_events WHERE code = 'raid-poule-phoque'), 'heuristique : le raid existe (il a pu etre supprime depuis)'),
- ('032', to_regclass('public.news_articles') IS NOT NULL, '')
+ ('032', to_regclass('public.news_articles') IS NOT NULL, ''),
+ ('033', EXISTS(SELECT 1 FROM c WHERE n='users.nickname'), '')
 ) AS t(m, ok, note) ORDER BY m;

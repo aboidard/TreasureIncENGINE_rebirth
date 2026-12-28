@@ -31,6 +31,9 @@ class UserEndpoints {
     /** The ore and the plants sent at login; null in the tests that keep none. */
     @Inject
     MaterialStore materials;
+    /** The nickname sent at login, drawn then for a player who has none; null in the tests that need none. */
+    @Inject
+    NicknameService nicknames;
 
     @Inject
     UserEndpoints(UserService users, UserService.UnderWay expeditions, XpBoostService boosts) {
@@ -52,7 +55,11 @@ class UserEndpoints {
     private Uni<Object> create(JsonNode params) {
         // The private key is returned once, at creation: it is not recoverable afterwards.
         return users.create()
-                .map(created -> Protocol.reply(201, "Created", Map.of("user", created.user().toMap(created.privateKey()))))
+                .flatMap(created -> nickname(created.user()).map(nickname -> {
+                    Map<String, Object> shown = created.user().toMap(created.privateKey());
+                    shown.putAll(nickname);
+                    return Protocol.reply(201, "Created", Map.of("user", shown));
+                }))
                 .onFailure(KeyGenerationException.class)
                 .recoverWithItem(e -> Protocol.reply(500, "Could not generate a unique key"));
     }
@@ -65,8 +72,9 @@ class UserEndpoints {
         }
         return users.login(publicKey, privateKey).flatMap(user -> user == null
                 ? Uni.createFrom().item(Protocol.unauthorized())
-                : underWay(publicKey).flatMap(left -> materials(user).flatMap(owned -> boosts.current(publicKey).map(boost -> {
+                : underWay(publicKey).flatMap(left -> materials(user).flatMap(owned -> nickname(user).flatMap(nickname -> boosts.current(publicKey).map(boost -> {
                     Map<String, Object> shown = user.toPublicMap();
+                    shown.putAll(nickname);
                     shown.put("expeditions", left);
                     shown.put("materials", owned.toMap());
                     Map<String, Object> payload = new LinkedHashMap<>();
@@ -74,7 +82,17 @@ class UserEndpoints {
                     // the experience bonus under way, null without one: the client shows how long it still lasts
                     payload.put("xpBoost", boosts.toMap(boost));
                     return Protocol.reply(200, "OK", payload);
-                }))));
+                })))));
+    }
+
+    /** The nickname of the player; none when it cannot be read, which must not keep the player out. */
+    private Uni<Map<String, Object>> nickname(UserInfo user) {
+        return nicknames == null ? Uni.createFrom().item(Map.of())
+                : Uni.createFrom().deferred(() -> nicknames.current(user.id())).map(NicknameService.Nickname::toMap)
+                        .onFailure().recoverWithItem(e -> {
+                            LOG.warnf("Nickname of %s not read: %s", user.publicKey(), e.getMessage());
+                            return Map.of();
+                        });
     }
 
     /** The materials of the player; none when they cannot be read, which must not keep the player out. */
