@@ -67,6 +67,14 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `refineMaterial` | `user`, `private_key`, `material` (`ore_N` ou `plant_N`), `count` (unités à fabriquer, 1 par défaut) | 200 `{made, count, materials}` · 400 · 401 · 402 `{materials, needed}` (pas assez de matière) · 422 (matière qui ne se transforme pas) |
 | `getShop` | `user`, `private_key` | 200 `{day, resetIn, money, gems, mystery, daily, maps}` (voir « Boutique ») · 401 |
 | `buyShopItem` | `user`, `private_key`, `shelf` (`potion` ; `mystery` ou `map`, avec `rarity` ; `daily`, avec `slot` et `day`) | 200 `{price, currency, item, money, gems, shop}` · 401 · 402 `{price, currency, balance}` · 404 (pas en vente) · 409 (les objets de ce jour ne sont plus là) · 410 (épuisé pour aujourd'hui) |
+| `getArena` | `user`, `private_key` | 200 `{open, weekEndsIn, dayEndsIn, team, locked, attacksLeft, attacksPerDay, points, chests, rank, ranked, attacksToRank, unseen, opponents}`, ou `{open: false}` (voir « Arène ») · 401 |
+| `enrolArenaTeam` | `user`, `private_key`, `heroes: [{num, skills: [ids]}]` (cinq, les deux de devant d'abord) | 200 comme `getArena` · 400 (équipe incorrecte) · 401 · 403 (arène fermée) · 409 (équipe déjà inscrite pour la semaine) |
+| `getArenaOpponent` | `user`, `private_key`, `token` | 200 `{token, level, points, nickname, marius, heroes}` avec les compétences · 401 · 403 · 409 (adversaire plus proposé) |
+| `attackArena` | `user`, `private_key`, `token` | 200 `{level, won, attacksLeft, points, chests, rank, ranked, attacksToRank, rankBefore, fight}` · 401 · 403 · 409 · 410 (plus d'attaque aujourd'hui) |
+| `trainArena` | `user`, `private_key`, `heroes`, `level` (`easy`, `balanced`, `hard`) | 200 `{level, fight}` · 400 · 401 · 403 · 429 (trop d'essais en une minute) |
+| `openArenaChest` | `user`, `private_key`, `chest` (0 pour le premier) | 200 `{items, chests}` · 400 · 401 · 403 · 404 (pas gagné, ou déjà ouvert) |
+| `getArenaJournal` | `user`, `private_key` | 200 `{unseen, fights: [{nickname, at, held, points, heroes}]}` · 401 · 403 |
+| `getArenaRanking` | `user`, `private_key` | 200 `{weekEndsIn, points, chests, rank, ranked, attacksToRank, players, prizes}` · 401 · 403 |
 | `startMine` | `user`, `private_key`, `character` | 200 `{mine, character, depths, cargo: {itemLoad, boats: [{name, maxLoad, rate}]}}` (voir « La mine ») · 400 · 401 · 404 (personnage non recruté) · 409 (personnage en expédition) |
 | `finishMine` | `user`, `private_key`, `mine`, `plants`, `ore`, `monsters`, `chests`, `chestDepths` (facultatif) | 200 `{items, ore, plant, loot, monsters, chests, bill, fullPrice, left, money, materials}` (`ore` et `plant` : totaux, `loot` : le détail par matière) · 400 · 401 · 404 (pas la dernière partie du joueur) |
 | `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money`) |
@@ -711,6 +719,51 @@ total = (somme des prix des objets + matières × 30) × tarif du bateau
   3 communs et 40 matières : charge 70, sloop, (1 500 + 1 200) × 1,15 = **3 105 or**, pour environ 4 500 or d'objets. La vente des objets doit à peine rembourser le bateau : un objet coûte un tiers de son prix de vente moyen, avant le tarif du bateau, les matières (qui ne se vendent pas) font le reste, et une sortie ordinaire (une matière par seconde) environ 75 à 90 % de ses objets. C'est une moyenne : le prix de vente étant tiré entre 1 000 et 1 999 (× la rareté), une sortie malchanceuse, ou chargée en matières, peut coûter plus qu'elle ne rapporte.
 - **Or insuffisant** : le joueur repart avec ce qu'il peut payer : les objets du plus rare au plus commun (un objet trop cher est laissé, un moins cher peut passer), puis les matières, minerai et plantes en proportion. `left` dit ce qui reste sur place, `fullPrice` ce qu'aurait coûté le tout. Le solde n'est jamais négatif.
 - **Matières** (`material`) : des compteurs par joueur, pas des objets : `ore_1` à `ore_7`, `plant_1` à `plant_14`, `ingot_1` à `ingot_7`, `cloth_1` à `cloth_7`, du plus commun au plus rare. Le client ne compte que du minerai et des plantes : au paiement, le moteur tire la sorte de chaque unité ramenée (`MineDrops`, poids `engine.mine.drops`, environ 40 % pour `ore_1` et 1,5 % pour `ore_7`). Les anciennes clés `ore` et `plant` sont lues comme `ore_1` et `plant_1`. Redis `treasure_inc.materials.<publicKey>`, écrits dans la table `user_materials` (`counts` jsonb) par la synchronisation ; `login` les renvoie. Migration : `V029__user_materials.sql`. Ajouter une matière : une clé dans `Materials.KINDS`.
+
+### Arène
+Cinq personnages contre cinq, chaque semaine du lundi au dimanche (`engine.quests.zone`), contre l'équipe d'un autre
+joueur, absent pendant le combat. Tout se règle dans `engine.arena` ; `ENGINE_ARENA_ENABLED=false` ferme l'arène, et la
+connexion le dit au client (`user.arena`). Un moteur sans arène ne renvoie pas ce champ.
+
+**La puissance d'une équipe ne sort jamais du moteur**, pas même celle du joueur : aucune réponse ne la contient, un test
+le vérifie. Le joueur ne lit que le niveau d'un adversaire (`easy`, `balanced`, `hard`). D'un autre joueur, il ne
+reçoit que le pseudo, les personnages, leur place et leurs compétences, jamais la clé publique ni l'identifiant.
+
+- **Équipe** : deux personnages devant, trois derrière, deux compétences au plus chacun, parmi les siennes et celles de
+  ses équipements. La même équipe attaque et défend. Inscrite, elle est fixée jusqu'à lundi ; le lundi elle est reconduite
+  et reste modifiable jusqu'à la première attaque de la semaine. Les personnages restent libres pour les expéditions.
+- **Stats** : elles suivent le joueur (niveau, équipements) à la connexion et à l'ouverture de l'arène. Une compétence
+  choisie reste, même si l'objet qui la donnait est vendu.
+- **Adversaires** : trois, qui ne changent qu'après une attaque ou le lendemain. Le moteur prend au hasard des équipes de
+  puissance voisine (`matching.power-percent`), joue des combats en secret et garde celles que le joueur bat environ 75,
+  50 et 25 fois sur 100. Sans équipe qui convient, Marius en envoie une, réglée de la même façon.
+- **Combat** (`ArenaCombat`) : joué par le moteur, 45 s au plus. À la fin du temps gagne l'équipe qui a retiré la plus
+  grande part de la vie d'en face ; à égalité, le défenseur. Les compétences ont leurs valeurs PvP.
+- **Points** : 10, 20 ou 40 par victoire, rien n'est perdu ; 5 attaques par jour. Une défense qui tient rapporte 2 points,
+  10 par jour au plus. L'attaque est écrite en une transaction, et la graine du combat est gardée : la même demande
+  renvoyée rend le même combat, compté une fois.
+- **Coffres** à 100, 225 et 400 points. Ceux qu'un joueur n'a pas ouverts partent dans sa boîte à cadeaux le lundi.
+- **Classement** : dix attaques dans la semaine pour y entrer ; à égalité, le premier arrivé au score est devant.
+- **Clôture** : deux minutes après la fin de la semaine, les prix partent dans la boîte à cadeaux. Tout tient dans une
+  transaction qui commence par la ligne de `arena_weeks` : rejouée, ou lancée par deux moteurs, elle ne donne rien de plus.
+- **Entraînement** : un vrai combat contre cinq mannequins identiques, aux stats moyennes de l'équipe. Leur force dépend
+  des personnages, pas des places ni des compétences choisies, qui sont ce que le joueur vient essayer.
+
+Tables (`V034__arena.sql`) : `arena_teams`, `arena_scores`, `arena_draws`, `arena_fights` (gardés 14 jours) et
+`arena_weeks`.
+
+**Équilibre mesuré** avec les personnages, les objets et les compétences du jeu, tirés au hasard (300 duels de 100 combats
+par palier). À refaire après un réglage : 
+`./mvnw test -Dtest=ArenaBalanceMeasure -Darena.measure=true`.
+
+| Palier | Durée médiane | Au bout des 45 s | Victoires à puissance égale | Mannequins facile / équilibré / difficile |
+|---|---|---|---|---|
+| Début (rangs D-C, niveau 8, peu commun) | 35 s | 4 % | 48 % | 93 / 51 / 11 % |
+| Milieu (rangs C-A, niveau 20, rare) | 31 s | 5 % | 49 % | 90 / 52 / 14 % |
+| Avancé (rangs B-SS, niveau 40, épique) | 24 s | 1 % | 51 % | 90 / 46 / 14 % |
+
+Les adversaires proposés sont battus en moyenne 73 à 77 %, 48 à 52 % et 25 à 28 % du temps, à 6 ou 7 points près pour
+chacun. Les trouver prend 0,15 à 0,3 s de calcul, hors de la boucle d'évènements.
 
 ### Boîte à cadeaux
 

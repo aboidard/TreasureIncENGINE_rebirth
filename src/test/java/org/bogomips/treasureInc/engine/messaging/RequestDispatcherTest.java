@@ -39,6 +39,8 @@ class RequestDispatcherTest {
                 "listEvents", "saveEvent", "deleteEvent", "getForgeCosts", "forgeItem", "refineMaterial", "listPortals", "savePortal",
                 "deletePortal", "listGameCharacters", "saveGameCharacter", "getTutorial", "setTutorialStep",
                 "startTutorialExpedition", "tutorialRecruit", "getShop", "buyShopItem", "useItem", "startMine", "finishMine",
+                "getArena", "enrolArenaTeam", "getArenaOpponent", "attackArena", "trainArena", "openArenaChest",
+                "getArenaJournal", "getArenaRanking",
                 "getNews", "getNewsImage", "listNews", "saveNews", "deleteNews", "publishNews", "unpublishNews", "saveNewsImage"),
                 dispatcher.knownTypes());
     }

@@ -72,8 +72,19 @@ public final class Hero implements Combatant {
     }
 
     void start() {
+        prepare();
+        strikeFirst();
+    }
+
+    /** The start of the fight: what its skills raise... */
+    void prepare() {
         nextAttack = fighter.interval();
         effects.forEach(effect -> effect.onStart(this));
+    }
+
+    /** ... then what they strike, before anyone attacks. */
+    void strikeFirst() {
+        effects.forEach(effect -> effect.beforeAttacks(this));
     }
 
     boolean readyToAttack() {

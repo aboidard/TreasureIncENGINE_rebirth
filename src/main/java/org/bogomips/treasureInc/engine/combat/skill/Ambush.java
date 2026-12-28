@@ -15,7 +15,7 @@ final class Ambush extends SkillEffect {
     }
 
     @Override
-    public void onStart(Hero hero) {
+    public void beforeAttacks(Hero hero) {
         Combatant target = hero.fight().target(hero, true);
         if (target != null) {
             hero.hit(target, damagePercent, family(), false);

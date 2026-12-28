@@ -6,6 +6,7 @@ import org.bogomips.treasureInc.engine.item.Equipment.Skill.Family;
 import org.bogomips.treasureInc.engine.item.SkillValues.Mode;
 import org.bogomips.treasureInc.engine.item.SkillValues.Source;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -85,6 +86,41 @@ public record Fighter(int maxHp, int attack, int defense, int interval, int crit
         int interval = Math.max(MIN_INTERVAL, Math.round(BASE_INTERVAL * 100f / stats.speed));
         return new Fighter(stats.hp, stats.attack, stats.defense, interval, stats.crit, stats.dodge, mode,
                 bonus.skills, bonus.own, bonus.items);
+    }
+
+    /**
+     * A character as it fights other players, with the skills chosen for it only.
+     *
+     * @param scale  makes it stronger or weaker than its stats: its power ({@link #power}) is multiplied by this
+     * @param chosen where each skill comes from, one skill for each family at most
+     */
+    public static Fighter pvp(int strength, int constitution, int agility, int luck, double scale,
+                              Map<Skill, Source> chosen) {
+        FighterStats stats = FighterStats.of(strength, constitution, agility, luck);
+        if (scale != 1) {
+            // the attack is a small whole number: the life makes up for its rounding, so the power is exact
+            int attack = Math.max(1, (int) Math.round(stats.attack * scale));
+            stats.hp = Math.max(1, (int) Math.round(stats.hp * scale * scale * stats.attack / attack));
+            stats.attack = attack;
+        }
+        Set<Skill> own = EnumSet.noneOf(Skill.class);
+        List<Set<Skill>> worn = new ArrayList<>();
+        chosen.forEach((skill, source) -> {
+            if (source == Source.CHARACTER) {
+                own.add(skill);
+            } else {
+                worn.add(EnumSet.of(skill));
+            }
+        });
+        return of(stats, own, worn, Mode.PVP);
+    }
+
+    /**
+     * What the character is worth against another one, whatever its skills. It never leaves the engine: neither the
+     * API nor the client may show it.
+     */
+    public double power() {
+        return Math.sqrt(maxHp * (1 + 0.03 * defense) * attack * 1000 / interval * (1 + critChance / 200.0));
     }
 
     /** What its skills do, ready for one fight (they remember what they did in it). */

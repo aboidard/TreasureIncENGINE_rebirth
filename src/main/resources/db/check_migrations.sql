@@ -39,5 +39,6 @@ SELECT m, ok AS deja_applique, note FROM (VALUES
  ('030', EXISTS(SELECT 1 FROM c WHERE n='app_settings.testclientversion'), ''),
  ('031', EXISTS(SELECT 1 FROM public.game_events WHERE code = 'raid-poule-phoque'), 'heuristique : le raid existe (il a pu etre supprime depuis)'),
  ('032', to_regclass('public.news_articles') IS NOT NULL, ''),
- ('033', EXISTS(SELECT 1 FROM c WHERE n='users.nickname'), '')
+ ('033', EXISTS(SELECT 1 FROM c WHERE n='users.nickname'), ''),
+ ('034', to_regclass('public.arena_weeks') IS NOT NULL, '')
 ) AS t(m, ok, note) ORDER BY m;
