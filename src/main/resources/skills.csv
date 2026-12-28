@@ -22,7 +22,7 @@ last_stand,1,item,durationMs=6000,durationMs=2000
 war_cry,1,character,attackPercent=90 durationMs=6000,attackPercent=80 durationMs=6000
 war_cry,1,item,attackPercent=90 durationMs=6000,attackPercent=85 durationMs=6000
 drain,1,character,everyMs=6000 percent=2,everyMs=3000 percent=150
-drain,1,item,everyMs=6000 percent=2,everyMs=3000 percent=110
+drain,1,item,everyMs=6000 percent=1,everyMs=3000 percent=110
 healing_aura,1,character,everyMs=15000 percent=3,everyMs=8000 percent=5
 tough,1,character,percent=2,percent=22
 tough,1,item,percent=1,percent=17

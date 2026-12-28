@@ -223,7 +223,7 @@ Le client ne reçoit que l'identifiant d'une compétence : il affiche sa propre 
 
 **Niveaux.** Une compétence est une *famille* (`riposte`) et un *niveau* (`1`) : l'identifiant d'un niveau est `riposte_1`.
 Il n'existe pour l'instant qu'un niveau par famille. Les chiffres d'une compétence (25 % de chance de riposte, 20 % de
-renvoi des épines, les durées, les intervalles…) sont ceux de son niveau, dans `Equipment.Skill` : une version plus
+renvoi des épines, les durées, les intervalles…) sont ceux de son niveau, dans `skills.csv` : une version plus
 forte, par exemple une riposte à 30 %, est une ligne de plus (`RIPOSTE_2(Family.RIPOSTE, 2)`, et ses valeurs dans `skills.csv`) que l'on donne à un
 nouvel objet ou à un nouveau personnage, sans toucher aux règles de combat, qui demandent la famille et lisent les
 chiffres du niveau que le personnage a (le plus haut, s'il en a plusieurs). Les évènements des combats envoyés au client
@@ -439,7 +439,7 @@ une fois, et chaque objet équipé qui la porte ajoute sa valeur.
 | `poison` | toutes les 10 s, une attaque empoisonne : 30 % de l'attaque par seconde pendant 5 s (pas sur les anneaux) ; le personnage seul l'applique aussi sur 25 % de ses attaques |
 | `last_stand` | le premier coup fatal de l'expédition laisse 1 point de vie, puis rien ne blesse pendant 6 s |
 | `war_cry` | au début du combat : attaque de l'ennemi −10 % pendant 6 s |
-| `drain` | toutes les 6 s, s'il est blessé : une attaque qui rend en vie 2 % des dégâts infligés (1 au moins) |
+| `drain` | toutes les 6 s, s'il est blessé : une attaque qui rend en vie 2 % / 1 % des dégâts infligés (1 au moins) |
 
 | Passive (toute la durée de l'expédition) | Perso / objet (par objet) |
 |---|---|
