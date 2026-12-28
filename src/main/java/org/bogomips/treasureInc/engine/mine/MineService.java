@@ -8,6 +8,8 @@ import org.bogomips.treasureInc.engine.expedition.ExpeditionConfig;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.material.MaterialStore;
+import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
+import org.bogomips.treasureInc.engine.quest.QuestTracker;
 import org.bogomips.treasureInc.engine.user.UserInfo;
 import org.bogomips.treasureInc.engine.user.UserService;
 
@@ -49,14 +51,23 @@ class MineService {
     private final List<List<Integer>> loots;
     private final int depthSeconds;
     private final Clock clock;
+    private final QuestTracker quests;
 
     @Inject
     MineService(Store store, UserService users, ItemService items, MaterialStore materials,
                 CharacterService characters, CharacterService.Activity activity, UserService.Lock lock,
-                MineConfig config, ExpeditionConfig expeditions) {
+                MineConfig config, ExpeditionConfig expeditions, QuestTracker quests) {
         this(store, users, items, materials, characters, activity, lock, config,
                 config.locations().stream().map(location -> loot(expeditions, location)).toList(), Clock.systemUTC(),
-                RandomGenerator.getDefault());
+                RandomGenerator.getDefault(), quests);
+    }
+
+    /** A mine that counts nothing for the quests. */
+    MineService(Store store, UserService users, ItemService items, MaterialStore materials,
+                CharacterService characters, CharacterService.Activity activity, UserService.Lock lock,
+                MineConfig config, List<List<Integer>> loots, Clock clock, RandomGenerator random) {
+        this(store, users, items, materials, characters, activity, lock, config, loots, clock, random,
+                QuestTracker.NONE);
     }
 
     /**
@@ -65,7 +76,9 @@ class MineService {
      */
     MineService(Store store, UserService users, ItemService items, MaterialStore materials,
                 CharacterService characters, CharacterService.Activity activity, UserService.Lock lock,
-                MineConfig config, List<List<Integer>> loots, Clock clock, RandomGenerator random) {
+                MineConfig config, List<List<Integer>> loots, Clock clock, RandomGenerator random,
+                QuestTracker quests) {
+        this.quests = quests;
         this.store = store;
         this.users = users;
         this.items = items;
@@ -174,6 +187,7 @@ class MineService {
                                 outcome.put("money", spent.money());
                                 outcome.put("materials", owned.toMap());
                                 return store.put(publicKey, game.withOutcome(outcome))
+                                        .flatMap(v -> quests.addLocked(publicKey, Map.of(Metric.MINES, 1)))
                                         .replaceWith(new Finish(Status.OK, outcome));
                             });
                     });

@@ -31,6 +31,21 @@ public final class QuestCatalog {
         SALES,
         /** Cases dug (digging the same case again does not count). */
         DIGS,
+        /** Items put on a character. No quest counts it, like the ones below: they are for the journals. */
+        EQUIPS,
+        /** Games of the mine brought back, whether the character died or not. */
+        MINES,
+        /** Items made equipments by the forge. */
+        FORGES,
+        /**
+         * Cases of the story done to their end for the first time; any case, once too few are left for a new one to be
+         * asked (see StoryRules#countsAsNew).
+         */
+        NEW_CASES,
+        /** Raids whose chest was opened, whoever won. */
+        RAIDS,
+        /** Teams enrolled in the arena. */
+        ARENA_TEAMS,
         /** Other daily quests completed: only counted by the daily bonus ({@link QuestCatalog#BONUS}), never drawn. */
         QUESTS;
 

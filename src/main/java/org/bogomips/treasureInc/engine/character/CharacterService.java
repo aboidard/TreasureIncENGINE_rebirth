@@ -2,6 +2,7 @@ package org.bogomips.treasureInc.engine.character;
 
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
 import org.bogomips.treasureInc.engine.character.CrewStore.Crew;
 import org.bogomips.treasureInc.engine.combat.Fighter;
 import org.bogomips.treasureInc.engine.item.Equipment;
@@ -9,6 +10,8 @@ import org.bogomips.treasureInc.engine.item.Equipment.Skill;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.item.SkillValues.Source;
+import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
+import org.bogomips.treasureInc.engine.quest.QuestTracker;
 import org.bogomips.treasureInc.engine.user.UserService;
 
 import java.util.ArrayList;
@@ -37,9 +40,18 @@ public class CharacterService {
     private final UserService users;
     private final UserService.Lock lock;
     private final Activity activity;
+    private final QuestTracker quests;
 
+    /** A character service that counts nothing for the quests. */
     public CharacterService(CrewStore crews, ItemService items, UserService users, UserService.Lock lock,
                             Activity activity) {
+        this(crews, items, users, lock, activity, QuestTracker.NONE);
+    }
+
+    @Inject
+    public CharacterService(CrewStore crews, ItemService items, UserService users, UserService.Lock lock,
+                            Activity activity, QuestTracker quests) {
+        this.quests = quests;
         this.crews = crews;
         this.items = items;
         this.users = users;
@@ -75,7 +87,7 @@ public class CharacterService {
      * Refused while the character, or the one that wears the item, is on an expedition.
      */
     public Uni<Result> equip(String publicKey, String privateKey, int num, int slot, int itemId) {
-        return change(publicKey, privateKey, num, (crew, busy) -> items.list(publicKey).map(list -> {
+        return change(publicKey, privateKey, num, Map.of(Metric.EQUIPS, 1), (crew, busy) -> items.list(publicKey).map(list -> {
             ItemInfo item = list.items().stream().filter(i -> i.id() == itemId).findFirst().orElse(null);
             Integer wearer = crew.wearer(itemId);
             if (item == null || (wearer != null && wearer == num)) {
@@ -93,7 +105,7 @@ public class CharacterService {
 
     /** Empties a slot of a character: the item goes back to the inventory. Nothing happens if the slot is empty. */
     public Uni<Result> unequip(String publicKey, String privateKey, int num, int slot) {
-        return change(publicKey, privateKey, num,
+        return change(publicKey, privateKey, num, Map.of(),
                 (crew, busy) -> Uni.createFrom().item(Change.to(crew.with(num, slot, null))));
     }
 
@@ -208,8 +220,11 @@ public class CharacterService {
         });
     }
 
-    /** @param decide the change of the crew, from the crew and the expedition of each busy character */
-    private Uni<Result> change(String publicKey, String privateKey, int num,
+    /**
+     * @param counted what the change counts for in the quests, once it is made
+     * @param decide  the change of the crew, from the crew and the expedition of each busy character
+     */
+    private Uni<Result> change(String publicKey, String privateKey, int num, Map<Metric, Integer> counted,
                                BiFunction<Crew, Map<Integer, Busy>, Uni<Change>> decide) {
         return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> {
             if (user == null) {
@@ -227,6 +242,8 @@ public class CharacterService {
                     }
                     return crews.save(publicKey, change.crew())
                             .flatMap(v -> users.markDirty(publicKey))
+                            .flatMap(v -> counted.isEmpty() ? Uni.createFrom().voidItem()
+                                    : quests.addLocked(publicKey, counted))
                             .flatMap(v -> views(publicKey, change.crew()));
                 }));
             });

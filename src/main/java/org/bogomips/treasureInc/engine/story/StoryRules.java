@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.random.RandomGenerator;
+import java.util.stream.IntStream;
 
 /**
  * The rules of the story mode: the map of each location, what a case gives when it is done again, and the treasure
@@ -90,6 +91,28 @@ public class StoryRules {
         String before = unlockAfter(region);
         return before == null ? 0 : (int) atlas.map(layouts.get(before)).passes().values().stream()
                 .filter(passes -> passes != null && isFinished(passes)).count();
+    }
+
+    /** Below so many cases never done, doing any case again counts as a new one (see {@link #countsAsNew}). */
+    static final int FEW_CASES = 3;
+
+    /**
+     * Whether a case done to its end now counts as a new one (what a journal asks for): it was never done, or fewer
+     * than {@link #FEW_CASES} cases never done are left in the regions open to the player, who could otherwise
+     * wait for new ones forever.
+     *
+     * @param atlas the maps of the player before the case is counted
+     */
+    public boolean countsAsNew(String region, int caseId, StoryStore.Atlas atlas) {
+        return !atlas.map(layout(region)).isCompleted(caseId) || casesNeverDone(atlas) < FEW_CASES;
+    }
+
+    /** How many cases of the regions open to the player were never done to their end. */
+    private int casesNeverDone(StoryStore.Atlas atlas) {
+        return layouts.entrySet().stream().filter(e -> isUnlocked(e.getKey(), atlas)).mapToInt(e -> {
+            StoryMap.State state = atlas.map(e.getValue());
+            return (int) IntStream.range(0, e.getValue().size()).filter(c -> !state.isCompleted(c)).count();
+        }).sum();
     }
 
     /**

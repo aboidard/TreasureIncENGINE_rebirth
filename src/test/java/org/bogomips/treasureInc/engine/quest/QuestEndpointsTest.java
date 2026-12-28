@@ -295,10 +295,13 @@ class QuestEndpointsTest {
             assertTrue(weekly.money() > daily.money(), daily.id());
             assertTrue(weekly.items() > daily.items(), daily.id());
         }
-        // every metric but the one of the daily bonus, which is never drawn
-        assertEquals(Metric.values().length - 1, QuestCatalog.of(Scope.DAILY).size());
-        assertEquals(Metric.values().length - 1, QuestCatalog.of(Scope.WEEKLY).size());
-        assertTrue(QuestCatalog.of(Scope.DAILY).stream().noneMatch(d -> d.metric() == Metric.QUESTS));
+        // every metric but the one of the daily bonus and those of the journals, which are never drawn
+        Set<Metric> drawn = java.util.EnumSet.complementOf(java.util.EnumSet.of(Metric.QUESTS, Metric.EQUIPS,
+                Metric.MINES, Metric.FORGES, Metric.NEW_CASES, Metric.RAIDS, Metric.ARENA_TEAMS));
+        for (Scope scope : Scope.values()) {
+            assertEquals(drawn.size(), QuestCatalog.of(scope).size());
+            assertTrue(QuestCatalog.of(scope).stream().allMatch(d -> drawn.contains(d.metric())));
+        }
     }
 
     // ---- progress
