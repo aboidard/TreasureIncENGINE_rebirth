@@ -40,7 +40,7 @@ class RequestDispatcherTest {
                 "deletePortal", "listGameCharacters", "saveGameCharacter", "getTutorial", "setTutorialStep",
                 "startTutorialExpedition", "tutorialRecruit", "getShop", "buyShopItem", "useItem", "startMine", "finishMine",
                 "getArena", "enrolArenaTeam", "getArenaOpponent", "attackArena", "trainArena", "openArenaChest",
-                "getArenaJournal", "getArenaRanking",
+                "getArenaJournal", "getArenaRanking", "getJournals", "claimJournalStep", "presentJournal",
                 "getNews", "getNewsImage", "listNews", "saveNews", "deleteNews", "publishNews", "unpublishNews", "saveNewsImage"),
                 dispatcher.knownTypes());
     }

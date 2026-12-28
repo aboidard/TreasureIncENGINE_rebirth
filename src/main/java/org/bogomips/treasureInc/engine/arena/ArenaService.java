@@ -21,6 +21,9 @@ import org.bogomips.treasureInc.engine.item.Equipment.Skill;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService;
 import org.bogomips.treasureInc.engine.item.SkillValues.Source;
+import org.bogomips.treasureInc.engine.journal.JournalFacts;
+import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
+import org.bogomips.treasureInc.engine.quest.QuestTracker;
 import org.bogomips.treasureInc.engine.user.NicknameService;
 import org.bogomips.treasureInc.engine.user.UserInfo;
 import org.bogomips.treasureInc.engine.user.UserService;
@@ -57,7 +60,7 @@ import java.util.stream.Collectors;
  * The power of a team stays in the engine: neither a reply nor a log says it, for any team.
  */
 @ApplicationScoped
-public class ArenaService implements UserService.AtLogin {
+public class ArenaService implements UserService.AtLogin, JournalFacts {
 
     private static final Logger LOG = Logger.getLogger(ArenaService.class);
     static final int MAX_SKILLS = 2;
@@ -75,21 +78,30 @@ public class ArenaService implements UserService.AtLogin {
     private final RandomGenerator random;
     private final ArenaMatchmaker matchmaker;
     private final ArenaPrizes prizes;
+    private final QuestTracker quests;
 
     /** @param zone the time zone whose midnight starts a day, and a week on Monday: that of the quests and of the shop */
     @Inject
     ArenaService(ArenaStore store, CharacterService characters, UserService users, UserService.Lock lock,
                  ItemService items, NicknameService nicknames, ArenaConfig config, Worker worker,
-                 TrainingLimit trainings,
+                 TrainingLimit trainings, QuestTracker quests,
                  @ConfigProperty(name = "engine.quests.zone", defaultValue = "Europe/Paris") String zone) {
         this(store, characters, users, lock, items, nicknames, config, worker, trainings,
-                Clock.system(ZoneId.of(zone)), new SecureRandom());
+                Clock.system(ZoneId.of(zone)), new SecureRandom(), quests);
     }
 
     ArenaService(ArenaStore store, CharacterService characters, UserService users, UserService.Lock lock,
                  ItemService items, NicknameService nicknames, ArenaConfig config, Worker worker,
                  TrainingLimit trainings, Clock clock, RandomGenerator random) {
+        this(store, characters, users, lock, items, nicknames, config, worker, trainings, clock, random,
+                QuestTracker.NONE);
+    }
+
+    ArenaService(ArenaStore store, CharacterService characters, UserService users, UserService.Lock lock,
+                 ItemService items, NicknameService nicknames, ArenaConfig config, Worker worker,
+                 TrainingLimit trainings, Clock clock, RandomGenerator random, QuestTracker quests) {
         check(config);
+        this.quests = quests;
         this.store = store;
         this.characters = characters;
         this.users = users;
@@ -136,7 +148,9 @@ public class ArenaService implements UserService.AtLogin {
             }
             return store.enrol(user.id(), week(), team, team.power()).flatMap(done -> done
                     // the other players see its nickname from now on: it has one, even if it never logged in since
-                    ? nicknames.current(user.id()).flatMap(name -> viewLocked(user)).map(Result::ok)
+                    ? nicknames.current(user.id())
+                            .flatMap(name -> quests.addLocked(publicKey, Map.of(Metric.ARENA_TEAMS, 1)))
+                            .flatMap(name -> viewLocked(user)).map(Result::ok)
                     : refused(Status.LOCKED));
         }));
     }
@@ -149,7 +163,7 @@ public class ArenaService implements UserService.AtLogin {
                         .flatMap(place -> store.unseen(user.id())
                                 .flatMap(unseen -> opponents(user.id(), entry, score, day)
                                         .map(draw -> new View(entry == null ? null : entry.team(),
-                                                entry != null && (week.equals(entry.week()) || score.attacks() > 0),
+                                                locked(entry, score, week),
                                                 score, Math.max(0, config.attacksPerDay() - score.attacksOn(day)),
                                                 place, unseen, draw, secondsTo(week.plusWeeks(1)),
                                                 secondsTo(day.plusDays(1))))))));
@@ -390,6 +404,28 @@ public class ArenaService implements UserService.AtLogin {
                     LOG.warnf("Arena team of %s not renewed: %s", user.publicKey(), e.getMessage());
                     return shown;
                 });
+    }
+
+    // ---- the journals
+
+    @Override
+    public Set<Metric> metrics() {
+        return Set.of(Metric.ARENA_TEAMS);
+    }
+
+    /** A team that cannot be chosen again before Monday counts as enrolled. */
+    @Override
+    public Uni<Map<Metric, Integer>> nowLocked(UserInfo user) {
+        LocalDate week = week();
+        return !open() ? Uni.createFrom().item(Map.of()) : store.team(user.id()).flatMap(entry -> entry == null
+                ? Uni.createFrom().item(Map.<Metric, Integer>of())
+                : store.score(user.id(), week).map(score -> locked(entry, score, week)
+                        ? Map.of(Metric.ARENA_TEAMS, 1) : Map.<Metric, Integer>of()));
+    }
+
+    /** Whether this team is the one of the week for good. */
+    private static boolean locked(Entry entry, ArenaScore score, LocalDate week) {
+        return entry != null && (week.equals(entry.week()) || score.attacks() > 0);
     }
 
     // ---- the time
