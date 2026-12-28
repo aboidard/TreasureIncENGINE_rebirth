@@ -8,10 +8,12 @@ import org.bogomips.treasureInc.engine.item.Equipment;
 import org.bogomips.treasureInc.engine.item.Equipment.Skill;
 import org.bogomips.treasureInc.engine.item.ItemInfo;
 import org.bogomips.treasureInc.engine.item.ItemService;
+import org.bogomips.treasureInc.engine.item.SkillValues.Source;
 import org.bogomips.treasureInc.engine.user.UserService;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -120,26 +122,64 @@ public class CharacterService {
         });
     }
 
+    /** Every character of the user as the arena knows it, by number. Call it inside the user's lock. */
+    public Uni<Map<Integer, Contender>> contendersLocked(String publicKey) {
+        return crews.get(publicKey).flatMap(crew -> crew == null ? Uni.createFrom().item(Map.<Integer, Contender>of())
+                : items.list(publicKey).map(list -> {
+            Map<Integer, Contender> contenders = new TreeMap<>();
+            crew.characters().keySet().forEach(num -> {
+                CharacterCatalog.Info info = CharacterCatalog.get(num);
+                if (info != null) {
+                    contenders.put(num, contender(info, Leveling.level(crew.xp(num)), crew.copies(num) - 1,
+                            worn(crew.equipment(num), list.items()).values()));
+                }
+            });
+            return contenders;
+        }));
+    }
+
+    /** The character of this level with this many duplicates wearing these items. */
+    public static Contender contender(CharacterCatalog.Info info, int level, int duplicates, Collection<ItemInfo> worn) {
+        int[] total = totals(Leveling.stats(info, level, duplicates), worn);
+        Map<Skill.Family, Skill> best = new EnumMap<>(Skill.Family.class);
+        worn.forEach(item -> Equipment.skills(item.stats()).forEach(skill -> best.merge(skill.family(), skill,
+                (a, b) -> a.level() >= b.level() ? a : b)));
+        Map<Skill, Source> skills = new EnumMap<>(Skill.class);
+        best.values().forEach(skill -> skills.put(skill, Source.ITEM));
+        // a skill of the character itself hides the one of an item
+        for (Skill skill : info.skills(duplicates)) {
+            boolean higher = skills.entrySet().stream().anyMatch(e -> e.getValue() == Source.CHARACTER
+                    && e.getKey().family() == skill.family() && e.getKey().level() > skill.level());
+            if (!higher) {
+                skills.keySet().removeIf(s -> s.family() == skill.family());
+                skills.put(skill, Source.CHARACTER);
+            }
+        }
+        return new Contender(info.num(), level, total[0], total[1], total[2], total[3], skills);
+    }
+
     /**
      * A character of this level with this many duplicates (see {@link CharacterCatalog.Tier}) wearing these items,
      * as it fights.
      */
     static Fighter fighter(CharacterCatalog.Info info, int level, int duplicates, Collection<ItemInfo> worn) {
-        Map<String, Object> own = Leveling.stats(info, level, duplicates);
         Set<Skill> skills = EnumSet.noneOf(Skill.class);
         skills.addAll(info.skills(duplicates));
-        List<Set<Skill>> wornSkills = new ArrayList<>();
+        List<Set<Skill>> wornSkills = worn.stream().map(item -> Equipment.skills(item.stats())).toList();
+        int[] total = totals(Leveling.stats(info, level, duplicates), worn);
+        return Fighter.of(total[0], total[1], total[2], total[3], skills, wornSkills);
+    }
+
+    /** Its own stats plus those of what it wears, in the order of {@link #STATS}. */
+    private static int[] totals(Map<String, Object> own, Collection<ItemInfo> worn) {
         int[] total = new int[STATS.size()];
         for (int i = 0; i < total.length; i++) {
             total[i] = Equipment.stat(own, STATS.get(i));
-        }
-        for (ItemInfo item : worn) {
-            for (int i = 0; i < total.length; i++) {
+            for (ItemInfo item : worn) {
                 total[i] += Equipment.stat(item.stats(), STATS.get(i));
             }
-            wornSkills.add(Equipment.skills(item.stats()));
         }
-        return Fighter.of(total[0], total[1], total[2], total[3], skills, wornSkills);
+        return total;
     }
 
     private static final List<String> STATS =
@@ -227,6 +267,16 @@ public class CharacterService {
     }
 
     // ---- values
+
+    /**
+     * A character ready to be enrolled in a team of the arena.
+     *
+     * @param strength its stats at its level, with its duplicates and its equipment, like the three others
+     * @param skills   those it may use, one for each family at most, and where each one comes from
+     */
+    public record Contender(int num, int level, int strength, int constitution, int agility, int luck,
+                            Map<Skill, Source> skills) {
+    }
 
     /**
      * NOT_FOUND is about the item; UNKNOWN_CHARACTER is a character the user does not have; BUSY is the character or
