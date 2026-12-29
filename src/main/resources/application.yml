@@ -338,6 +338,32 @@ engine:
   showcase:
     # how long the showcases read from the database stay in Redis; no expiry while a change waits for the sync
     cache-ttl-seconds: 300
+  stamps:
+    # the daily reward (see the README, « Tampons »): a path of 7 stamps, one a day (midnight in engine.quests.zone);
+    # the last one turns the wheel. The client shows the lots and the chances it receives
+    # maps: a path on each one in turn, then again from the first
+    maps: [mordak, gardakan, ondrakar]
+    # kind: money, gems, ore (kinds drawn with the weights of engine.mine.drops), xp-potion, treasure-map or equipment;
+    # the last two with their exact rarity. One lot for each of the first 6 stamps
+    lots:
+      - { kind: money, amount: 2000 }
+      - { kind: ore, amount: 20 }
+      - { kind: gems, amount: 100 }
+      - { kind: xp-potion }
+      - { kind: money, amount: 5000 }
+      - { kind: equipment, rarity: uncommon }
+    # the parts of the wheel, clockwise from the top one; chance in percent, adding up to 100
+    wheel:
+      - { kind: gems, amount: 500, chance: 25 }
+      - { kind: treasure-map, rarity: uncommon, chance: 22 }
+      - { kind: money, amount: 20000, chance: 18 }
+      - { kind: treasure-map, rarity: rare, chance: 3 }
+      - { kind: xp-potion, amount: 2, chance: 14 }
+      - { kind: gems, amount: 1000, chance: 7 }
+      - { kind: equipment, rarity: rare, chance: 10 }
+      - { kind: treasure-map, rarity: epic, chance: 1 }
+    # how long the stamps read from the database stay in Redis; no expiry while a change waits for the sync
+    cache-ttl-seconds: 300
   sync:
     # how often the scheduler looks at the logged users
     check-interval: 30s
