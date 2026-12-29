@@ -115,7 +115,7 @@ interface ArenaStore {
     record Standing(int userId, Integer rank, ArenaScore score) {
     }
 
-    record Parcel(int userId, String title, String titleEn, Reward reward) {
+    record Parcel(int userId, String title, String titleEn, String titlePt, Reward reward) {
     }
 
     /**

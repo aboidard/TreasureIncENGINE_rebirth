@@ -33,6 +33,10 @@ public class Gift extends PanacheEntityBase {
     @Column(name = "title_en")
     public String titleEn;
 
+    /** The Portuguese title; null when none. */
+    @Column(name = "title_pt")
+    public String titlePt;
+
     public Integer money;
 
     public Integer gems;
@@ -58,7 +62,7 @@ public class Gift extends PanacheEntityBase {
 
     GiftInfo toInfo() {
         return new GiftInfo(id, title, new Reward(orZero(money), orZero(gems), orZero(items), rarity),
-                iso(createdAt), iso(expiresAt), titleEn);
+                iso(createdAt), iso(expiresAt), titleEn, titlePt);
     }
 
     private static int orZero(Integer n) {

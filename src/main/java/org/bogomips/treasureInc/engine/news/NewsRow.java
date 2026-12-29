@@ -25,10 +25,16 @@ public class NewsRow extends PanacheEntityBase {
     @Column(name = "title_en")
     public String titleEn;
 
+    @Column(name = "title_pt")
+    public String titlePt;
+
     public String summary;
 
     @Column(name = "summary_en")
     public String summaryEn;
+
+    @Column(name = "summary_pt")
+    public String summaryPt;
 
     public String image;
 
@@ -36,6 +42,9 @@ public class NewsRow extends PanacheEntityBase {
 
     @Column(name = "body_en")
     public String bodyEn;
+
+    @Column(name = "body_pt")
+    public String bodyPt;
 
     public boolean published;
 
@@ -54,17 +63,20 @@ public class NewsRow extends PanacheEntityBase {
         category = a.category();
         title = a.title();
         titleEn = a.titleEn();
+        titlePt = a.titlePt();
         summary = a.summary();
         summaryEn = a.summaryEn();
+        summaryPt = a.summaryPt();
         image = a.image();
         body = a.body();
         bodyEn = a.bodyEn();
+        bodyPt = a.bodyPt();
         updatedAt = utc(a.updatedAt());
     }
 
     NewsArticle toArticle() {
-        return new NewsArticle(code, NewsArticle.categoryOrDefault(category), title, titleEn, summary, summaryEn, image,
-                body, bodyEn, published, sortOrder, instant(publishedAt), instant(updatedAt));
+        return new NewsArticle(code, NewsArticle.categoryOrDefault(category), title, titleEn, titlePt, summary,
+                summaryEn, summaryPt, image, body, bodyEn, bodyPt, published, sortOrder, instant(publishedAt), instant(updatedAt));
     }
 
     static LocalDateTime utc(Instant t) {

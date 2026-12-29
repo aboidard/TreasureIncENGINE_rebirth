@@ -312,13 +312,16 @@ class PanacheArenaStore implements ArenaStore {
             m.put("user_id", p.userId());
             m.put("title", p.title());
             m.put("title_en", p.titleEn());
+            m.put("title_pt", p.titlePt());
             m.putAll(p.reward().toMap());
             return m;
         }).toList();
-        return execute("INSERT INTO public.gifts (user_id, title, title_en, money, gems, items, rarity, batch, createdat)"
-                + " SELECT p.user_id, p.title, p.title_en, p.money, p.gems, p.items, p.rarity, CAST(:batch AS varchar),"
-                + " CAST(:now AS timestamp) FROM jsonb_to_recordset(" + jsonb("parcels") + ") AS p(user_id integer,"
-                + " title varchar, title_en varchar, money integer, gems integer, items integer, rarity varchar)",
+        return execute("INSERT INTO public.gifts (user_id, title, title_en, title_pt, money, gems, items, rarity,"
+                + " batch, createdat) SELECT p.user_id, p.title, p.title_en, p.title_pt, p.money, p.gems, p.items,"
+                + " p.rarity, CAST(:batch AS varchar), CAST(:now AS timestamp)"
+                + " FROM jsonb_to_recordset(" + jsonb("parcels") + ") AS p(user_id integer,"
+                + " title varchar, title_en varchar, title_pt varchar, money integer, gems integer, items integer,"
+                + " rarity varchar)",
                 Map.of("batch", "arena-" + week, "now", utc(now), "parcels", json(rows))).replaceWithVoid();
     }
 

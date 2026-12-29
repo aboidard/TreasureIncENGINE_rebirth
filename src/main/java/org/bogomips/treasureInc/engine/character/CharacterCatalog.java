@@ -97,14 +97,15 @@ public final class CharacterCatalog {
      * (TreasureIncWeb, public/assets/characters/&lt;sprite&gt;.png): the client has its own portraits, by number.
      *
      * nameEn is the English name written by the administration; null when none (the client translates by itself).
+     * namePt is the same in Portuguese (Brazil).
      */
     public record Info(int num, String name, Rank rank, String sprite, int strength, int constitution, int agility,
-                       int luck, List<Skill> skills, List<Tier> tiers, String nameEn) {
+                       int luck, List<Skill> skills, List<Tier> tiers, String nameEn, String namePt) {
 
-        /** A character without an English name. */
+        /** A character with its French name only. */
         public Info(int num, String name, Rank rank, String sprite, int strength, int constitution, int agility,
                     int luck, List<Skill> skills, List<Tier> tiers) {
-            this(num, name, rank, sprite, strength, constitution, agility, luck, skills, tiers, null);
+            this(num, name, rank, sprite, strength, constitution, agility, luck, skills, tiers, null, null);
         }
 
         public Info {
@@ -122,6 +123,7 @@ public final class CharacterCatalog {
             m.put("num", num);
             m.put("name", name);
             m.put("nameEn", nameEn);
+            m.put("namePt", namePt);
             m.put("rank", rank.name());
             m.put("sprite", sprite);
             m.put("stats", stats());
@@ -171,40 +173,56 @@ public final class CharacterCatalog {
     // ---- the characters the engine serves
 
     private static final List<Info> DEFAULTS = List.of(
-            character(1, "Kentucky Johanes", Rank.C, "blordrough_storm_trooper", 4, 3, 3, 3, List.of(),
+            character(1, "Kentucky Johanes", "Kentucky Johanes", Rank.C,
+                    "blordrough_storm_trooper", 4, 3, 3, 3, List.of(),
                     Skill.LOOTER_1),
-            character(2, "Brok le quartier-maître", Rank.D, "blordrough_quartermaster", 2, 3, 1, 1, List.of(),
+            character(2, "Brok le quartier-maître", "Brok, o intendente", Rank.D,
+                    "blordrough_quartermaster", 2, 3, 1, 1, List.of(),
                     Skill.TOUGH_1),
-            character(3, "Vax le caporal", Rank.D, "blordrough_corporal", 3, 2, 2, 1, List.of(), Skill.WAR_CRY_1),
-            character(4, "Gnik le gobelin", Rank.D, "crew_goblin", 1, 1, 2, 4, List.of(), Skill.LOOTER_1),
-            character(5, "Maëlle l'écuyère", Rank.D, "expedition_knight", 1, 2, 1, 3, List.of(), Skill.ENGAGEMENT_1),
-            character(6, "Durgan le nain porteur", Rank.D, "expedition_dwarf", 2, 4, 1, 0, List.of(),
+            character(3, "Vax le caporal", "Vax, o cabo", Rank.D,
+                    "blordrough_corporal", 3, 2, 2, 1, List.of(), Skill.WAR_CRY_1),
+            character(4, "Gnik le gobelin", "Gnik, o goblin", Rank.D,
+                    "crew_goblin", 1, 1, 2, 4, List.of(), Skill.LOOTER_1),
+            character(5, "Maëlle l'écuyère", "Maëlle, a escudeira", Rank.D,
+                    "expedition_knight", 1, 2, 1, 3, List.of(), Skill.ENGAGEMENT_1),
+            character(6, "Durgan le nain porteur", "Durgan, o anão carregador", Rank.D,
+                    "expedition_dwarf", 2, 4, 1, 0, List.of(),
                     Skill.THICK_SKIN_1),
-            character(7, "Samir l'explorateur des sables", Rank.C, "crew_desert_explorer", 2, 3, 3, 5, List.of(),
+            character(7, "Samir l'explorateur des sables", "Samir, o explorador das areias", Rank.C,
+                    "crew_desert_explorer", 2, 3, 3, 5, List.of(),
                     Skill.DODGE_1),
-            character(8, "Grokk l'orque", Rank.C, "crew_orc", 5, 4, 2, 1, List.of(), Skill.BERSERK_1),
-            character(9, "Pattes-de-Velours la féline", Rank.C, "crew_catfolk", 3, 2, 5, 5, List.of(), Skill.SWIFT_1),
-            character(10, "Brann Cuivrebarbe", Rank.C, "crew_copper_dwarf", 2, 2, 2, 6, List.of(), Skill.KEEN_EYE_1),
-            character(11, "Dame Aurore la chevalière", Rank.B, "crew_blonde_knight", 7, 5, 4, 4,
+            character(8, "Grokk l'orque", "Grokk, o orc", Rank.C, "crew_orc", 5, 4, 2, 1, List.of(), Skill.BERSERK_1),
+            character(9, "Pattes-de-Velours la féline", "Patas-de-Veludo, a felina", Rank.C,
+                    "crew_catfolk", 3, 2, 5, 5, List.of(), Skill.SWIFT_1),
+            character(10, "Brann Cuivrebarbe", "Brann Barba-de-Cobre", Rank.C,
+                    "crew_copper_dwarf", 2, 2, 2, 6, List.of(), Skill.KEEN_EYE_1),
+            character(11, "Dame Aurore la chevalière", "Dama Aurore, a cavaleira", Rank.B,
+                    "crew_blonde_knight", 7, 5, 4, 4,
                     List.of(Skill.WAR_CRY_1), Skill.TOUGH_1),
-            character(12, "Rouage le chevalier mécanique", Rank.B, "crew_clockwork_knight", 9, 3, 3, 4,
+            character(12, "Rouage le chevalier mécanique", "Engrenagem, o cavaleiro mecânico", Rank.B,
+                    "crew_clockwork_knight", 9, 3, 3, 4,
                     List.of(Skill.DEMOLISHER_1), Skill.SHIELD_BASH_1),
-            character(13, "Tariq le gardien turquoise", Rank.B, "crew_turquoise_guardian", 3, 8, 2, 5,
+            character(13, "Tariq le gardien turquoise", "Tariq, o guardião turquesa", Rank.B,
+                    "crew_turquoise_guardian", 3, 8, 2, 5,
                     List.of(Skill.REGENERATION_1), Skill.THORNS_1),
-            character(14, "Brunhilde la Nordique", Rank.B, "crew_northern_warrior", 5, 9, 2, 2,
+            character(14, "Brunhilde la Nordique", "Brunhilde, a Nórdica", Rank.B, "crew_northern_warrior", 5, 9, 2, 2,
                     List.of(Skill.THICK_SKIN_1), Skill.BERSERK_1),
-            character(15, "Sylvaëlle l'elfe écarlate", Rank.A, "crew_crimson_elf", 13, 7, 8, 4,
+            character(15, "Sylvaëlle l'elfe écarlate", "Sylvaëlle, a elfa escarlate", Rank.A,
+                    "crew_crimson_elf", 13, 7, 8, 4,
                     List.of(Skill.DOUBLE_STRIKE_1, Skill.SHARP_1), Skill.SWIFT_1, Skill.KEEN_EYE_1),
-            character(16, "Elwyn l'elfe d'argent", Rank.A, "crew_white_elf", 5, 6, 5, 13,
+            character(16, "Elwyn l'elfe d'argent", "Elwyn, o elfo de prata", Rank.A, "crew_white_elf", 5, 6, 5, 13,
                     List.of(Skill.LOOTER_1, Skill.KEEN_EYE_1), Skill.DODGE_1, Skill.HEALING_AURA_1),
-            character(17, "Rakham le vieux paladin", Rank.A, "crew_veteran_paladin", 8, 11, 4, 5,
+            character(17, "Rakham le vieux paladin", "Rakham, o velho paladino", Rank.A,
+                    "crew_veteran_paladin", 8, 11, 4, 5,
                     List.of(Skill.ENGAGEMENT_1, Skill.TOUGH_1), Skill.SHIELD_BASH_1, Skill.HEALING_AURA_1),
-            character(18, "Aurélio le guerrier d'or", Rank.S, "crew_golden_warrior", 15, 10, 14, 11,
+            character(18, "Aurélio le guerrier d'or", "Aurélio, o guerreiro de ouro", Rank.S,
+                    "crew_golden_warrior", 15, 10, 14, 11,
                     List.of(Skill.AMBUSH_1, Skill.SWIFT_1, Skill.DODGE_1), Skill.DOUBLE_STRIKE_1, Skill.FINISH_HIM_1),
-            character(19, "Baron Minuit le chevalier pourpre", Rank.SS, "crew_plumed_knight", 18, 16, 12, 16,
+            character(19, "Baron Minuit le chevalier pourpre", "Barão Meia-Noite, o cavaleiro púrpura", Rank.SS,
+                    "crew_plumed_knight", 18, 16, 12, 16,
                     List.of(Skill.DRAIN_1, Skill.POISON_1, Skill.FINISH_HIM_1, Skill.KEEN_EYE_1), Skill.RIPOSTE_1,
                     Skill.LAST_STAND_1),
-            character(20, "Malphas le Cornu", Rank.SSS, "crew_horned_adventurer", 22, 22, 18, 26,
+            character(20, "Malphas le Cornu", "Malphas, a Chifruda", Rank.SSS, "crew_horned_adventurer", 22, 22, 18, 26,
                     List.of(Skill.LAST_STAND_1, Skill.SECOND_WIND_1, Skill.RIPOSTE_1, Skill.REGENERATION_1, Skill.LOOTER_1),
                     Skill.THORNS_1, Skill.BERSERK_1));
 
@@ -341,10 +359,11 @@ public final class CharacterCatalog {
         return tiers;
     }
 
-    private static Info character(int num, String name, Rank rank, String sprite, int strength, int constitution,
-                                  int agility, int luck, List<Skill> skills, Skill... unlocked) {
+    /** namePt: the Portuguese (Brazil) name, that of the client (strings.csv, character.num.name). */
+    private static Info character(int num, String name, String namePt, Rank rank, String sprite, int strength,
+                                  int constitution, int agility, int luck, List<Skill> skills, Skill... unlocked) {
         return new Info(num, name, rank, sprite, strength, constitution, agility, luck, skills,
-                defaultTiers(rank, List.of(unlocked)));
+                defaultTiers(rank, List.of(unlocked)), null, namePt);
     }
 
     /** Fails at startup rather than at the first draw if the list above is edited wrongly. */
@@ -388,6 +407,7 @@ public final class CharacterCatalog {
         }
         String name = text(node, "name", MAX_NAME, true);
         String nameEn = text(node, "nameEn", MAX_NAME, false);
+        String namePt = text(node, "namePt", MAX_NAME, false);
         Rank rank = Rank.of(text(node, "rank", 3, true));
         if (rank == null) {
             throw new IllegalArgumentException("rank is one of " + Arrays.toString(Rank.values()));
@@ -402,7 +422,7 @@ public final class CharacterCatalog {
         }
         Info info = new Info(num.asInt(), name, rank, sprite, stat(stats, Equipment.STRENGTH),
                 stat(stats, Equipment.CONSTITUTION), stat(stats, Equipment.AGILITY), stat(stats, Equipment.LUCK),
-                skills(node.get("skills")), tiers(node.get("tiers")), nameEn);
+                skills(node.get("skills")), tiers(node.get("tiers")), nameEn, namePt);
         check(info);
         return info;
     }
@@ -432,7 +452,8 @@ public final class CharacterCatalog {
                 stats.path(Equipment.STRENGTH).asInt(0), stats.path(Equipment.CONSTITUTION).asInt(0),
                 stats.path(Equipment.AGILITY).asInt(0), stats.path(Equipment.LUCK).asInt(0), skills,
                 tiersFromJson(node.path("tiers")),
-                node.hasNonNull("nameEn") ? node.path("nameEn").asText() : null);
+                node.hasNonNull("nameEn") ? node.path("nameEn").asText() : null,
+                node.hasNonNull("namePt") ? node.path("namePt").asText() : null);
     }
 
     /** The tiers of {@link Tier#toMap}; those that are not tiers, or give a skill unknown to this engine, are left out. */

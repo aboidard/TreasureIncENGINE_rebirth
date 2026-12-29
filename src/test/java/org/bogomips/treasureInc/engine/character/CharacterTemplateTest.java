@@ -152,6 +152,22 @@ class CharacterTemplateTest {
                 malphas("[]").replace("\"for\":10", "\"for\":-1"))));
     }
 
+    @Test
+    void theTranslatedNamesAreReadAndCopied() throws Exception {
+        String json = malphas("[]");
+        assertNull(CharacterCatalog.parse(mapper.readTree(json)).namePt());
+        Info info = CharacterCatalog.parse(mapper.readTree(json.replaceFirst("\\{",
+                "{\"nameEn\":\"Malphas the Horned\",\"namePt\":\"Malphas, a Chifruda\",")));
+        assertEquals("Malphas the Horned", info.nameEn());
+        assertEquals("Malphas, a Chifruda", info.namePt());
+        assertEquals(info, CharacterCatalog.fromJson(mapper.valueToTree(info.toMap())));
+        GameCharacterRow row = new GameCharacterRow();
+        row.copy(info, null);
+        assertEquals("Malphas, a Chifruda", row.toInfo().namePt());
+        assertThrows(IllegalArgumentException.class, () -> CharacterCatalog.parse(mapper.readTree(
+                json.replaceFirst("\\{", "{\"namePt\":\"" + "x".repeat(CharacterCatalog.MAX_NAME + 1) + "\","))));
+    }
+
     // ---- the database and Redis
 
     @Test
@@ -160,6 +176,8 @@ class CharacterTemplateTest {
         assertEquals(20, store.database.size());
         assertEquals(CharacterCatalog.defaults(), List.copyOf(store.database.values()));
         assertEquals(20, store.redis.size());
+        assertTrue(store.database.values().stream().allMatch(c -> c.namePt() != null && !c.namePt().isBlank()));
+        assertEquals("Malphas, a Chifruda", store.database.get(20).namePt());
         service.reload().await().indefinitely();
         assertEquals(1, store.saves, "written once");
     }

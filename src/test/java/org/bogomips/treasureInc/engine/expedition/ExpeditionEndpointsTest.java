@@ -350,6 +350,17 @@ class ExpeditionEndpointsTest {
     }
 
     @Test
+    void theTranslationsOfAnEventAreReadCopiedAndSent() throws Exception {
+        GameEvent event = GameEvent.parse(mapper.readTree("{\"code\":\"e\",\"name\":\"Nom\",\"level\":1,\"floors\":5,"
+                + "\"nameEn\":\"Name\",\"namePt\":\"Nome\",\"descriptionEn\":\"Text\",\"descriptionPt\":\"Texto\"}"));
+        assertEquals(List.of("Name", "Nome", "Text", "Texto"),
+                List.of(event.nameEn(), event.namePt(), event.descriptionEn(), event.descriptionPt()));
+        assertEquals(event, GameEvent.fromJson(mapper.valueToTree(event.toMap(Instant.EPOCH))));
+        assertEquals("Nome", event.toPlayerMap(0).get("namePt"));
+        assertEquals("Texto", event.toPlayerMap(0).get("descriptionPt"));
+    }
+
+    @Test
     void anEventIsFreeOnceADayAndItsChestGivesTheGems() throws Exception {
         events.save(LAUNCH).await().indefinitely();
         sessions.put(PUB, new CachedSession(new UserInfo(1, PUB, 0, "t", "t", "t"), "old", CachedSession.hashKey(PRIV)));
@@ -415,7 +426,7 @@ class ExpeditionEndpointsTest {
     /** A raid on Fulbubulg for 3 characters, free and without daily limit: 5000 gold, 5 items and a rare one. */
     private static GameEvent raid(String code, int level) {
         return new GameEvent(code, "Raid à Gardakan", null, "gardakan", level, "mine", 1, 0, 5000, 5, 0, null, null,
-                true, 0, null, "Raid on Gardakan", null, GameEvent.RAID, 3, "fulbubulg", "rare");
+                true, 0, null, "Raid on Gardakan", "Raid em Gardakan", null, null, GameEvent.RAID, 3, "fulbubulg", "rare");
     }
 
     /** Each character of the tests wears an epic sword and an epic armor. */
@@ -555,7 +566,7 @@ class ExpeditionEndpointsTest {
     @Test
     void thePoulePhoqueGivesAnUncommonItemAndTwiceTheExperienceOfAnExpedition() throws Exception {
         events.save(new GameEvent("poule", "Raid du Poule-phoque", null, null, 1, "mine", 1, 0, 0, 0, 0, null, null,
-                true, 0, null, null, null, GameEvent.RAID, 3, "poule_phoque", "uncommon")).await().indefinitely();
+                true, 0, null, null, null, null, null, GameEvent.RAID, 3, "poule_phoque", "uncommon")).await().indefinitely();
         armParty();
 
         JsonNode sent = startRaid("poule", "[1,2,3]");
@@ -656,7 +667,7 @@ class ExpeditionEndpointsTest {
     @Test
     void theChestOfAnEventMayPromiseAnItemOfAtLeastARarity() throws Exception {
         events.save(new GameEvent("noel", "Noël", null, null, 1, "mine", 3, 0, 0, 2, 0, null, null, true, 0, null,
-                null, null, GameEvent.EXPEDITION, 1, null, "epic")).await().indefinitely();
+                null, null, null, null, GameEvent.EXPEDITION, 1, null, "epic")).await().indefinitely();
         JsonNode sent = startEvent("noel");
         assertEquals(200, sent.get("status").asInt());
         JsonNode found = open(sent.at("/payload/expeditionId").asText()).at("/payload/items");
