@@ -167,8 +167,9 @@ class JournalEndpointsTest {
         // the real one is a package-private bean of the tutorial: see TutorialJournalStartTest
         public String journal() { return JournalCatalog.TUTORIAL; }
         public Uni<Map<Metric, Integer>> done(int userId) {
-            return tutorials.service().step(userId).map(step -> step > Tutorial.EQUIP
-                    ? Map.of(Metric.EXPEDITIONS, 1, Metric.EQUIPS, 1) : Map.of());
+            return tutorials.service().step(userId).map(step -> step > Tutorial.SELL
+                    ? Map.of(Metric.EXPEDITIONS, 1, Metric.EQUIPS, 1, Metric.SALES, 1)
+                    : step > Tutorial.EQUIP ? Map.of(Metric.EXPEDITIONS, 1, Metric.EQUIPS, 1) : Map.of());
         }
     };
 
@@ -253,19 +254,27 @@ class JournalEndpointsTest {
     }
 
     @Test
-    void aPlayerOfBeforeStartsAtTwoOutOfNine() throws Exception {
+    void aPlayerOfBeforeStartsAtThreeOutOfNine() throws Exception {
         JsonNode journal = journal();
-        assertEquals(List.of("chest", "equip"), completed(journal));
-        assertEquals(2, journal.get("claimable").asInt(), "their rewards wait");
+        assertEquals(List.of("chest", "equip", "sell"), completed(journal));
+        assertEquals(3, journal.get("claimable").asInt(), "their rewards wait");
         assertEquals(200, claim("chest").get("status").asInt());
-        assertEquals(1, journal().get("claimable").asInt());
+        assertEquals(2, journal().get("claimable").asInt());
+    }
+
+    @Test
+    void aPlayerStoppedAtTheSaleOfTheTutorialStillHasItToMake() throws Exception {
+        tutorials.steps.put(USER_ID, Tutorial.SELL);
+        assertEquals(List.of("chest", "equip"), completed(journal()));
+        count(Metric.SALES, 4);
+        assertEquals(List.of("chest", "equip", "sell"), completed(journal()));
     }
 
     @Test
     void theFirstThingAPlayerOfBeforeDoesCountsOnTopOfItsStart() throws Exception {
         users.openSession(PUB, "secret").await().indefinitely();
-        count(Metric.SALES, 4);
-        assertEquals(List.of("chest", "equip", "sell"), completed(journal()));
+        count(Metric.FORGES, 1);
+        assertEquals(List.of("chest", "equip", "sell", "forge"), completed(journal()));
     }
 
     // ---- the steps
@@ -340,7 +349,7 @@ class JournalEndpointsTest {
         assertEquals(1000, reply.at("/payload/reward/money").asInt());
         assertTrue(step(reply.at("/payload/journals/0"), "chest").get("claimed").asBoolean());
         assertEquals(409, claim("chest").get("status").asInt());
-        assertEquals(409, claim("sell").get("status").asInt(), "not done yet");
+        assertEquals(409, claim("summon").get("status").asInt(), "not done yet");
         assertEquals(404, claim("nothing").get("status").asInt());
         assertEquals(2000, sessions.get(PUB).user().money());
         assertTrue(sessions.get(PUB).dirty());

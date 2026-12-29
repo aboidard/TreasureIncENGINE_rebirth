@@ -25,11 +25,12 @@ class TutorialJournalStartTest {
             assertEquals(Map.of(), at(step), "step " + step);
         }
         assertEquals(Map.of(Metric.EXPEDITIONS, 1), at(Tutorial.EQUIP));
-        Map<Metric, Integer> both = Map.of(Metric.EXPEDITIONS, 1, Metric.EQUIPS, 1);
-        // stopped in the middle of the tutorial of before, or past it
-        for (int step = Tutorial.SELL; step <= Tutorial.DONE; step++) {
-            assertEquals(both, at(step), "step " + step);
+        assertEquals(Map.of(Metric.EXPEDITIONS, 1, Metric.EQUIPS, 1), at(Tutorial.SELL), "its sale is still to be made");
+        Map<Metric, Integer> three = Map.of(Metric.EXPEDITIONS, 1, Metric.EQUIPS, 1, Metric.SALES, 1);
+        // stopped after the sale in the tutorial of before, or past it
+        for (int step = Tutorial.SUMMON; step <= Tutorial.DONE; step++) {
+            assertEquals(three, at(step), "step " + step);
         }
-        assertEquals(both, at(null), "an account older than the tutorial");
+        assertEquals(three, at(null), "an account older than the tutorial");
     }
 }
