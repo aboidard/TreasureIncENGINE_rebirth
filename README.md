@@ -36,6 +36,13 @@ flowchart LR
 L'API et le moteur ne se parlent pas en HTTP mais via un **canal de requêtes / réponses asynchrone** (pattern *request-reply* avec identifiant de corrélation).
 Cela découple les deux services, permet de redémarrer ou de multiplier les instances du moteur sans impacter l'API, et garde le moteur hors de toute surface réseau publique.
 
+**Transport** (`engine.transport`) : par défaut Redis Pub/Sub (canal `message-log`, réponses sur `message-log-res`) ;
+chaque instance du moteur y reçoit **toutes** les requêtes, il ne faut donc en lancer qu'une. En préparation, derrière
+`engine.transport.streams` : un **Stream Redis** (`treasure_inc.requests`) lu par un groupe de consommateurs, une
+instance par requête, reprise des requêtes d'une instance morte, journal d'idempotence et réponse sur le canal de
+l'instance d'API qui attend (`replyTo`). Conception, migration et métriques : [`docs/redis-streams.md`](docs/redis-streams.md).
+Le test d'intégration du stream demande un Redis : `./mvnw test -Dengine.it.redis=true -Dquarkus.redis.hosts=redis://localhost:<port>`.
+
 Côté moteur, la chaîne de traitement est :
 
 1. **Adaptateur de transport** — s'abonne au canal, gère la reconnexion automatique et isole les trames inattendues.

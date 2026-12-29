@@ -1,5 +1,6 @@
 package org.bogomips.treasureInc.engine.messaging;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import io.quarkus.redis.datasource.ReactiveRedisDataSource;
 import io.quarkus.redis.datasource.pubsub.ReactivePubSubCommands;
 import io.quarkus.runtime.ShutdownEvent;
@@ -19,7 +20,12 @@ import org.jboss.logging.Logger;
 
 import java.util.List;
 
-/** Redis pub/sub adapter: feeds incoming messages to the {@link RequestDispatcher} and publishes the replies. */
+/**
+ * Redis pub/sub adapter (enabled by {@code engine.transport.pubsub}, the default): feeds incoming messages to the
+ * {@link RequestDispatcher} and publishes the replies, on the channel the request asked for ({@link ReplyRouting}).
+ * Every engine instance receives every message: with several instances, use the stream transport
+ * ({@link RedisStreamRequestConsumer}, docs/redis-streams.md).
+ */
 @ApplicationScoped
 class RedisRequestListener {
 
@@ -32,7 +38,9 @@ class RedisRequestListener {
     private final RequestDispatcher dispatcher;
     private final RedisRequestStats stats;
     private final String requestChannel;
-    private final String replyChannel;
+    private final ReplyRouting routing;
+    private final MeterRegistry metrics;
+    private final boolean enabled;
 
     private volatile boolean stopped;
     private volatile RedisConnection subscriberConnection;
@@ -43,18 +51,26 @@ class RedisRequestListener {
                                 RequestDispatcher dispatcher,
                                 RedisRequestStats stats,
                                 @ConfigProperty(name = "engine.channels.requests") String requestChannel,
-                                @ConfigProperty(name = "engine.channels.replies") String replyChannel) {
+                                ReplyRouting routing,
+                                MeterRegistry metrics,
+                                @ConfigProperty(name = "engine.transport.pubsub", defaultValue = "true") boolean enabled) {
         this.vertx = vertx;
         this.redis = redis;
         this.publisher = dataSource.pubsub(String.class);
         this.dispatcher = dispatcher;
         this.stats = stats;
         this.requestChannel = requestChannel;
-        this.replyChannel = replyChannel;
+        this.routing = routing;
+        this.metrics = metrics;
+        this.enabled = enabled;
     }
 
     void onStart(@Observes StartupEvent ev) {
-        subscribe();
+        if (enabled) {
+            subscribe();
+        } else {
+            LOG.infof("event=pubsub_disabled channel=%s", requestChannel);
+        }
     }
 
     void onStop(@Observes ShutdownEvent ev) {
@@ -118,11 +134,11 @@ class RedisRequestListener {
     void onMessage(String message) {
         stats.record();
         dispatcher.dispatch(message)
-                .onItem().ifNotNull().transformToUni(reply -> publisher.publish(replyChannel, reply.json())
+                .onItem().ifNotNull().transformToUni(reply -> publisher.publish(routing.channelFor(reply.replyTo()), reply.json())
                         .invoke(() -> LOG.debugf("event=reply_published replyId=%s channel=%s bytes=%d",
-                                reply.replyId(), replyChannel, reply.json().length())))
+                                reply.replyId(), routing.channelFor(reply.replyTo()), reply.json().length())))
                 .subscribe().with(
-                        n -> { },
+                        n -> metrics.counter("engine.requests", "transport", "pubsub", "outcome", "processed").increment(),
                         e -> LOG.errorf(e, "event=message_failed reason=%s", e.toString()));
     }
 }
