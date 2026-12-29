@@ -57,13 +57,17 @@ class PanacheGiftRepository implements GiftService.Repository {
      * null are written as literals.
      */
     @Override
-    public Uni<Integer> send(Target target, String title, String titleEn, Reward reward, Duration expiresIn, String batch, Instant now) {
+    public Uni<Integer> send(Target target, String title, String titleEn, String titlePt, Reward reward,
+                             Duration expiresIn, String batch, Instant now) {
         LocalDateTime at = utc(now);
         Map<String, Object> params = new LinkedHashMap<>();
         StringBuilder sql = new StringBuilder("INSERT INTO public.gifts")
-                .append(" (user_id, title, title_en, money, gems, items, rarity, batch, createdat, expiresat)")
+                .append(" (user_id, title, title_en, title_pt, money, gems, items, rarity, batch,")
+                .append(" createdat, expiresat)")
                 .append(" SELECT u.id, CAST(:title AS varchar), ")
                 .append(titleEn == null ? "NULL" : "CAST(:titleEn AS varchar)")
+                .append(", ")
+                .append(titlePt == null ? "NULL" : "CAST(:titlePt AS varchar)")
                 .append(", CAST(:money AS integer), CAST(:gems AS integer),")
                 .append(" CAST(:items AS integer), ")
                 .append(reward.rarity() == null ? "NULL" : "CAST(:rarity AS varchar)")
@@ -73,6 +77,9 @@ class PanacheGiftRepository implements GiftService.Repository {
         params.put("title", title);
         if (titleEn != null) {
             params.put("titleEn", titleEn);
+        }
+        if (titlePt != null) {
+            params.put("titlePt", titlePt);
         }
         params.put("money", reward.money());
         params.put("gems", reward.gems());

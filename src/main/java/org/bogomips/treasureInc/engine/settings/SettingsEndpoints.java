@@ -11,7 +11,7 @@ import org.bogomips.treasureInc.engine.settings.Settings.Maintenance;
 /**
  * Administration request types of the settings, sent by Maestro straight on the Redis request channel (the API only
  * relays the request types of the game). They are served during a maintenance. Each one answers the settings:
- * {"maintenance": {"enabled", "active", "reason", "reasonEn", "start", "end"}, "minClientVersion",
+ * {"maintenance": {"enabled", "active", "reason", "reasonEn", "reasonPt", "start", "end"}, "minClientVersion",
  * "testClientVersion", "updatedAt"}.
  */
 @ApplicationScoped
@@ -30,8 +30,10 @@ class SettingsEndpoints {
     }
 
     /**
-     * params: {"enabled", "reason", "reasonEn", "start", "end"}: switches the maintenance on or off; the reason is
-     * required to switch it on (reasonEn, its English text, is optional), start and end (ISO-8601) are optional. 400 with what is wrong.
+     * params: {"enabled", "reason", "reasonEn", "reasonPt", "start", "end"}: switches the maintenance on or off; the
+     * reason is
+     * required to switch it on (reasonEn and reasonPt, its English and Portuguese texts, are optional), start and end
+     * (ISO-8601) are optional. 400 with what is wrong.
      */
     @Produces
     RequestHandler setMaintenance() {

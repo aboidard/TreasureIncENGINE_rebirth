@@ -82,7 +82,7 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `getQuests` | `user`, `private_key` | 200 `{claimable, daily, weekly}` (voir « Quêtes ») · 401 |
 | `claimQuest` | `user`, `private_key`, `quest` (ou `daily_bonus`) | 200 `{quest, money, gems, reward: {money, gems, items, xpBoostMinutes}, quests, xpBoost}` · 401 · 404 (quête absente des tableaux du joueur) · 409 (quête non terminée ou déjà récupérée) |
 | `getGifts` | `user`, `private_key` | 200 `{count, gifts}` (voir « Boîte à cadeaux ») · 401 |
-| `claimGift` | `user`, `private_key`, `gift` (id) | 200 `{gift, title, money, gems, reward: {money, gems, items}, gifts}` · 401 · 404 (pas un cadeau du joueur) · 409 (déjà récupéré) · 410 (expiré) |
+| `claimGift` | `user`, `private_key`, `gift` (id) | 200 `{gift, title, titleEn, titlePt, money, gems, reward: {money, gems, items}, gifts}` · 401 · 404 (pas un cadeau du joueur) · 409 (déjà récupéré) · 410 (expiré) |
 | `getTutorial` | `user`, `private_key` | 200 `{step, done, character, floors, recruitCost}` (voir « Tutoriel ») · 401 |
 | `setTutorialStep` | `user`, `private_key`, `step` (0 à 7) | 200 comme `getTutorial` (une étape déjà dépassée ne change rien) · 400 · 401 |
 | `startTutorialExpedition` | `user`, `private_key` | 200 comme `startExpedition`, plus `location` · 401 · 409 (tutoriel au-delà de l'expédition, ou Kentucky déjà parti) |
@@ -94,18 +94,18 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `claimStamp` | `user`, `private_key`, `map`, `stamp` (1 à 7) | 200 comme `getStamps`, plus `{stamp, reward: {money, gems, materials, items}, money, gems, materials}` · 400 · 401 · 409 avec le chemin à jour, comme `getStamps` (déjà tamponné aujourd'hui, ou le chemin a changé) |
 | `healthcheck` | — | `{name, status, data, checks: [{name, status}]}` (checks de readiness : base, Redis) |
 | `forceSync` | — | 200 `{startedAt, durationMs, syncedUsers, errors}` (administration, voir « Synchronisation forcée ») |
-| `sendGift` | `title`, `reward`, `players` (optionnel), `expiresInDays` (optionnel) | 200 `{batch, sent}` · 400 avec la raison (administration, voir « Boîte à cadeaux ») |
-| `getSettings` | — | 200 `{maintenance: {enabled, active, reason, reasonEn, start, end}, minClientVersion, testClientVersion, updatedAt}` (administration, voir « Maintenance et version du client ») |
-| `setMaintenance` | `enabled`, `reason` (obligatoire pour activer), `reasonEn` (anglais, facultatif), `start`, `end` (ISO-8601, optionnels) | 200 les réglages · 400 avec la raison (administration) |
+| `sendGift` | `title`, `titleEn` et `titlePt` (optionnels), `reward`, `players` (optionnel), `expiresInDays` (optionnel) | 200 `{batch, sent}` · 400 avec la raison (administration, voir « Boîte à cadeaux ») |
+| `getSettings` | — | 200 `{maintenance: {enabled, active, reason, reasonEn, reasonPt, start, end}, minClientVersion, testClientVersion, updatedAt}` (administration, voir « Maintenance et version du client ») |
+| `setMaintenance` | `enabled`, `reason` (obligatoire pour activer), `reasonEn` et `reasonPt` (anglais et portugais, facultatifs), `start`, `end` (ISO-8601, optionnels) | 200 les réglages · 400 avec la raison (administration) |
 | `setMinClientVersion` | `version` (ex. `0.22`) | 200 les réglages · 400 (administration) |
 | `setTestClientVersion` | `version` (ex. `0.32` ; vide : aucune) | 200 les réglages · 400 si elle n'est pas plus récente que `minClientVersion` (administration) |
 | `listPortals` | — | 200 `{portals, characters, rankRates, multi}` (administration, voir « Recrutement ») |
 | `savePortal` | `code`, `name`, `image`, `cost`, `currency`, `enabled`, `sortOrder`, `characters: [{num, rate}]` | 200 le portail · 400 avec la raison (administration) |
 | `deletePortal` | `code` | 200 `{code}` · 404 (administration) |
-| `getNews` | — | 200 `{news: [{code, category, title, titleEn, summary, summaryEn, image, body, bodyEn, publishedAt}]}` : les articles publiés, dans l'ordre (voir « Nouveautés ») |
+| `getNews` | — | 200 `{news: [{code, category, title, titleEn, titlePt, summary, summaryEn, summaryPt, image, body, bodyEn, bodyPt, publishedAt}]}` : les articles publiés, dans l'ordre (voir « Nouveautés ») |
 | `getNewsImage` | `id` | 200 `{id, mime, data}` (`data` en base64) · 400 · 404 (servie aussi pendant une maintenance : Maestro s'en sert) |
 | `listNews` | — | 200 `{news}` : tous les articles, publiés d'abord, avec `published`, `sortOrder` et `updatedAt` (administration) |
-| `saveNews` | `code`, `category`, `title`, `titleEn`, `summary`, `summaryEn`, `image`, `body`, `bodyEn` | 200 l'article · 400 avec la raison (administration) : crée un article non publié, ou remplace le contenu sans toucher à la publication |
+| `saveNews` | `code`, `category`, `title`, `titleEn`, `titlePt`, `summary`, `summaryEn`, `summaryPt`, `image`, `body`, `bodyEn`, `bodyPt` | 200 l'article · 400 avec la raison (administration) : crée un article non publié, ou remplace le contenu sans toucher à la publication |
 | `deleteNews` | `code` | 200 `{code}` · 404 (administration) |
 | `publishNews` | `code`, `position` (dès 1, 1 par défaut) | 200 comme `listNews` · 400 (pas de contenu) · 404 (administration) : publie, republie ou déplace |
 | `unpublishNews` | `code` | 200 comme `listNews` · 404 (administration) : l'article est gardé en archive |
@@ -202,7 +202,7 @@ moteur ne la stocke jamais en clair (`PrivateKeyHash`) :
 ### Pseudos
 
 Chaque joueur a un pseudo, tiré au sort par le moteur : un titre et un mot de `src/main/resources/pseudos.csv`
-(`type,cle,fr,en`). Le moteur ne connaît que les clés : le pseudo est `comtesse.radis`, que le client traduit. Une clé
+(`type,cle,fr,en,pt`). Le moteur ne connaît que les clés : le pseudo est `comtesse.radis`, que le client traduit. Une clé
 déjà attribuée doit rester dans le fichier. Colonnes de `users` (`V033__nicknames.sql`) : `nickname` (unique),
 `nickname_changes` et `nickname_proposal` (le tirage en attente d'un choix). Elles ne sont ni dans l'entité `User` ni
 dans la session Redis : la synchronisation ne doit pas les réécrire.
@@ -921,9 +921,16 @@ départ.
   fois, et l'image d'un id ne change jamais. Les octets ne vont ni dans la copie Redis ni en mémoire ; l'API garde les
   dernières images servies.
 - **Pas de purge** : une image qu'aucun article n'utilise plus reste dans `news_images`.
-- **Contenu** (`body`, `bodyEn`, 20 000 caractères au plus) : un petit sous-ensemble de Markdown, le même dans l'administration
+- **Contenu** (`body`, `bodyEn`, `bodyPt`, 20 000 caractères au plus) : un petit sous-ensemble de Markdown, le même dans l'administration
   et dans le jeu : `## ` en début de ligne (intertitre), `- ` en début de ligne (puce), `**gras**`, `![légende](image)`
   seule sur sa ligne, ligne vide entre deux paragraphes. Tout le reste est du texte.
+
+### Langues des textes de l'administration
+Le français est obligatoire ; l'anglais (`…En`) et le portugais du Brésil (`…Pt`, colonnes `_pt` de
+`V038__portuguese_texts.sql`) sont facultatifs, avec les mêmes longueurs maximales : `namePt` (personnages, portails,
+évènements), `descriptionPt` (évènements), `titlePt` (cadeaux, nouveautés), `summaryPt` et `bodyPt` (nouveautés),
+`reasonPt` (maintenance). Le moteur renvoie toutes les langues ; le client choisit : en portugais, le portugais, sinon
+l'anglais, sinon le français. Les cadeaux de l'arène ont leur titre dans les trois langues.
 
 ### Maintenance et version du client
 

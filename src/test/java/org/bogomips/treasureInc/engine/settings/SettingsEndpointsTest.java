@@ -96,14 +96,18 @@ class SettingsEndpointsTest {
     }
 
     @Test
-    void theEnglishReasonIsStoredAndMirrored() throws Exception {
+    void theTranslatedReasonsAreStoredAndMirrored() throws Exception {
         JsonNode out = call(endpoints.setMaintenance(),
-                "{\"enabled\":true,\"reason\":\"Mise à jour\",\"reasonEn\":\" Update \"}");
+                "{\"enabled\":true,\"reason\":\"Mise à jour\",\"reasonEn\":\" Update \",\"reasonPt\":\" Atualização \"}");
         assertEquals(200, out.get("status").asInt());
         assertEquals("Update", out.at("/payload/maintenance/reasonEn").asText());
         assertEquals("Update", stored.maintenance().reasonEn());
+        assertEquals("Atualização", out.at("/payload/maintenance/reasonPt").asText());
+        assertEquals("Atualização", stored.maintenance().reasonPt());
         assertEquals(stored, mirrored);
-        assertEquals("Update", Settings.fromJson(new ObjectMapper().valueToTree(stored.toMap(NOW))).maintenance().reasonEn());
+        Maintenance read = Settings.fromJson(new ObjectMapper().valueToTree(stored.toMap(NOW))).maintenance();
+        assertEquals("Update", read.reasonEn());
+        assertEquals("Atualização", read.reasonPt());
     }
 
     @Test
@@ -125,6 +129,8 @@ class SettingsEndpointsTest {
                 "{\"enabled\":true,\"reason\":\"x\",\"start\":\"2026-11-22T12:00:00Z\",\"end\":\"2026-11-22T11:00:00Z\"}",
                 "{\"enabled\":true,\"reason\":\"" + "x".repeat(Settings.MAX_REASON + 1) + "\"}",
                 "{\"enabled\":true,\"reason\":\"x\",\"reasonEn\":3}",
+                "{\"enabled\":true,\"reason\":\"x\",\"reasonPt\":3}",
+                "{\"enabled\":true,\"reason\":\"x\",\"reasonPt\":\"" + "x".repeat(Settings.MAX_REASON + 1) + "\"}",
                 "{\"enabled\":true,\"reason\":\"x\",\"reasonEn\":\"" + "x".repeat(Settings.MAX_REASON + 1) + "\"}"}) {
             assertEquals(400, call(endpoints.setMaintenance(), params).get("status").asInt(), params);
         }

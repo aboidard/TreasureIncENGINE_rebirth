@@ -56,7 +56,7 @@ class GiftEndpointsTest {
     private record StoredGift(int userId, GiftInfo gift, Instant expiresAt, Instant claimedAt) {
     }
 
-    private record Sent(Target target, String title, Reward reward, Duration expiresIn, String batch) {
+    private record Sent(Target target, String title, String titleEn, String titlePt, Reward reward, Duration expiresIn, String batch) {
     }
 
     private final GiftService.Repository giftRepo = new GiftService.Repository() {
@@ -88,9 +88,9 @@ class GiftEndpointsTest {
             return Uni.createFrom().item(new ClaimOutcome(ClaimOutcome.Status.NOT_FOUND, null));
         }
 
-        public Uni<Integer> send(Target target, String title, String titleEn, Reward reward, Duration expiresIn, String batch,
-                                 Instant now) {
-            lastSent = new Sent(target, title, reward, expiresIn, batch);
+        public Uni<Integer> send(Target target, String title, String titleEn, String titlePt, Reward reward,
+                                 Duration expiresIn, String batch, Instant now) {
+            lastSent = new Sent(target, title, titleEn, titlePt, reward, expiresIn, batch);
             return Uni.createFrom().item(42);
         }
     };
@@ -262,6 +262,18 @@ class GiftEndpointsTest {
     }
 
     @Test
+    void aGiftHasItsTitleInEveryLanguage() throws Exception {
+        table.add(new StoredGift(USER_ID, new GiftInfo(1, "Bienvenue", new Reward(0, 10, 0, null),
+                "2026-11-19T10:00:00Z", null, "Welcome", "Boas-vindas"), null, null));
+        JsonNode waiting = gifts(PRIV).at("/payload/gifts/0");
+        assertEquals("Welcome", waiting.get("titleEn").asText());
+        assertEquals("Boas-vindas", waiting.get("titlePt").asText());
+        JsonNode taken = claim(1).get("payload");
+        assertEquals("Welcome", taken.get("titleEn").asText());
+        assertEquals("Boas-vindas", taken.get("titlePt").asText());
+    }
+
+    @Test
     void theCredentialsAreChecked() throws Exception {
         assertEquals(401, gifts("wrong").get("status").asInt());
         assertEquals(400, call(endpoints.getGifts(), "{\"user\":\"" + PUB + "\"}").get("status").asInt());
@@ -348,6 +360,13 @@ class GiftEndpointsTest {
         assertEquals(Target.EVERYONE, lastSent.target());
         assertEquals(new Reward(0, 100, 0, null), lastSent.reward());
         assertNull(lastSent.expiresIn());
+        assertNull(lastSent.titleEn());
+        assertNull(lastSent.titlePt());
+
+        assertEquals(200, send("{\"title\":\"Bienvenue\",\"titleEn\":\"Welcome\",\"titlePt\":\" Boas-vindas \","
+                + "\"reward\":{\"gems\":100}}").get("status").asInt());
+        assertEquals("Welcome", lastSent.titleEn());
+        assertEquals("Boas-vindas", lastSent.titlePt());
 
         assertEquals(200, send("{\"title\":\"Bienvenue\",\"reward\":{\"items\":1},\"players\":{}}").get("status").asInt());
         assertEquals(Target.EVERYONE, lastSent.target());
@@ -361,6 +380,8 @@ class GiftEndpointsTest {
                 "{\"title\":\"   \"," + reward + "}",
                 "{\"title\":\"" + "x".repeat(GiftEndpoints.MAX_TITLE + 1) + "\"," + reward + "}",
                 "{\"title\":\"t\"}",
+                "{\"title\":\"t\",\"titleEn\":\"" + "x".repeat(GiftEndpoints.MAX_TITLE + 1) + "\"," + reward + "}",
+                "{\"title\":\"t\",\"titlePt\":\"" + "x".repeat(GiftEndpoints.MAX_TITLE + 1) + "\"," + reward + "}",
                 "{\"title\":\"t\",\"reward\":{}}",
                 "{\"title\":\"t\",\"reward\":{\"gems\":0,\"money\":0,\"items\":0}}",
                 "{\"title\":\"t\",\"reward\":{\"gems\":-5,\"money\":100}}",

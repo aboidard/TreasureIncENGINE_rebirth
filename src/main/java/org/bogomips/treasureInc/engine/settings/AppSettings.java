@@ -30,6 +30,10 @@ public class AppSettings extends PanacheEntityBase {
     @Column(name = "maintenancereason_en")
     public String maintenanceReasonEn;
 
+    /** The Portuguese reason; null when none. */
+    @Column(name = "maintenancereason_pt")
+    public String maintenanceReasonPt;
+
     /** Null: from the moment the maintenance is switched on. */
     @Column(name = "maintenancestart")
     public LocalDateTime maintenanceStart;
@@ -58,7 +62,7 @@ public class AppSettings extends PanacheEntityBase {
 
     Settings toSettings() {
         Maintenance m = new Maintenance(Boolean.TRUE.equals(maintenance), maintenanceReason, instant(maintenanceStart),
-                instant(maintenanceEnd), maintenanceReasonEn);
+                instant(maintenanceEnd), maintenanceReasonEn, maintenanceReasonPt);
         return new Settings(m, minClientVersion == null ? Settings.DEFAULT.minClientVersion() : minClientVersion,
                 testClientVersion, instant(updatedAt));
     }

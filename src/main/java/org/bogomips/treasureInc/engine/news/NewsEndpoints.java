@@ -20,7 +20,7 @@ class NewsEndpoints {
         this.news = news;
     }
 
-    /** No params: the published articles, in their order, in French and in English: {"news": [NewsArticle#toPlayerMap]}. */
+    /** No params: the published articles, in their order, in every language: {"news": [NewsArticle#toPlayerMap]}. */
     @Produces
     RequestHandler getNews() {
         return RequestHandler.of("getNews", params -> Uni.createFrom().item(Protocol.reply(200, "OK",

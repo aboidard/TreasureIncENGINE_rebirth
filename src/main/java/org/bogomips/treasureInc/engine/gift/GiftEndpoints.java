@@ -89,6 +89,7 @@ class GiftEndpoints {
                 payload.put("gift", result.gift().id());
                 payload.put("title", result.gift().title());
                 payload.put("titleEn", result.gift().titleEn());
+                payload.put("titlePt", result.gift().titlePt());
                 payload.put("money", result.money());
                 payload.put("gems", result.gems());
                 payload.put("reward", reward);
@@ -99,8 +100,9 @@ class GiftEndpoints {
     }
 
     /**
-     * params: {"title", "titleEn", "reward": {"money", "gems", "items", "rarity"}, "players": {"activeDays", "inactiveDays",
-     * "createdDays", "publicKeys": []}, "expiresInDays"}; "titleEn" (English), "players" and "expiresInDays" are optional.
+     * params: {"title", "titleEn", "titlePt", "reward": {"money", "gems", "items", "rarity"}, "players": {"activeDays",
+     * "inactiveDays", "createdDays", "publicKeys": []}, "expiresInDays"}; "titleEn" (English), "titlePt" (Portuguese),
+     * "players" and "expiresInDays" are optional.
      * Answers {"batch", "sent"}, or 400 with what is wrong.
      */
     private Uni<Object> send(JsonNode params) {
@@ -108,10 +110,13 @@ class GiftEndpoints {
         if (title == null || title.isBlank() || title.strip().length() > MAX_TITLE) {
             return invalid("title is required, " + MAX_TITLE + " characters at most");
         }
-        String titleEn = Protocol.text(params, "titleEn");
-        titleEn = titleEn == null || titleEn.isBlank() ? null : titleEn.strip();
+        String titleEn = optionalTitle(params, "titleEn");
+        String titlePt = optionalTitle(params, "titlePt");
         if (titleEn != null && titleEn.length() > MAX_TITLE) {
             return invalid("titleEn is " + MAX_TITLE + " characters at most");
+        }
+        if (titlePt != null && titlePt.length() > MAX_TITLE) {
+            return invalid("titlePt is " + MAX_TITLE + " characters at most");
         }
         Reward reward = reward(params.get("reward"));
         if (reward == null || !reward.isValid()) {
@@ -136,7 +141,7 @@ class GiftEndpoints {
         }
         Duration expiresIn = expiresInDays == null ? null : Duration.ofDays(expiresInDays);
         String cleanTitle = title.strip();
-        return gifts.send(target, cleanTitle, titleEn, reward, expiresIn).map(report -> {
+        return gifts.send(target, cleanTitle, titleEn, titlePt, reward, expiresIn).map(report -> {
             LOG.infof("event=gift_sent batch=%s sent=%d title=\"%s\" reward=%s target=%s expiresInDays=%s",
                     report.batch(), report.sent(), cleanTitle, reward, describe(target), expiresInDays);
             Map<String, Object> payload = new LinkedHashMap<>();
@@ -144,6 +149,12 @@ class GiftEndpoints {
             payload.put("sent", report.sent());
             return Protocol.reply(200, "OK", payload);
         });
+    }
+
+    /** A translation of the title; null when there is none. */
+    private static String optionalTitle(JsonNode params, String field) {
+        String title = Protocol.text(params, field);
+        return title == null || title.isBlank() ? null : title.strip();
     }
 
     private static Uni<Object> invalid(String message) {

@@ -82,6 +82,7 @@ public record ArenaTeam(@JsonProperty("heroes") List<Member> heroes) {
             m.put("num", num);
             m.put("name", info == null ? null : info.name());
             m.put("nameEn", info == null ? null : info.nameEn());
+            m.put("namePt", info == null ? null : info.namePt());
             m.put("level", level);
             return m;
         }

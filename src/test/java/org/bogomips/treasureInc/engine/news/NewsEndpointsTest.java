@@ -174,10 +174,12 @@ class NewsEndpointsTest {
         article("b");
         publish("a", 1);
         publish("b", 2);
-        call(endpoints.saveNews(), "{\"code\":\"a\",\"title\":\"Autre\",\"titleEn\":\"Other\",\"body\":\"x\\r\\ny\",\"published\":false,\"sortOrder\":9}");
+        call(endpoints.saveNews(), "{\"code\":\"a\",\"title\":\"Autre\",\"titleEn\":\"Other\",\"titlePt\":\"Outro\",\"body\":\"x\\r\\ny\",\"published\":false,\"sortOrder\":9}");
         assertEquals(List.of("a", "b"), shown());
         JsonNode a = call(endpoints.getNews(), "{}").at("/payload/news/0");
         assertEquals("Other", a.get("titleEn").asText());
+        assertEquals("Outro", a.get("titlePt").asText());
+        assertTrue(a.get("bodyPt").isNull());
         assertEquals("x\ny", a.get("body").asText());
         assertFalse(a.has("published"));
         assertEquals(400, call(endpoints.saveNews(), "{\"code\":\"a\",\"title\":\"Autre\"}").get("status").asInt());
@@ -203,7 +205,8 @@ class NewsEndpointsTest {
                 "{\"code\":\"a\",\"title\":\"t\",\"category\":\"pub\"}", "{\"code\":\"a\",\"title\":3}",
                 "{\"code\":\"a\",\"title\":\"t\",\"image\":\"http://x.fr/a.png\"}",
                 "{\"code\":\"a\",\"title\":\"t\",\"image\":\"upload:../secret\"}",
-                "{\"code\":\"a\",\"title\":\"t\",\"bodyEn\":\"" + big + "\"}")) {
+                "{\"code\":\"a\",\"title\":\"t\",\"bodyEn\":\"" + big + "\"}",
+                "{\"code\":\"a\",\"title\":\"t\",\"bodyPt\":\"" + big + "\"}")) {
             assertEquals(400, call(endpoints.saveNews(), wrong).get("status").asInt(), wrong.substring(0, Math.min(60, wrong.length())));
         }
         for (String image : List.of("https://www.treasure-inc.fr/a.png", "Events/lancement", "upload:" + "a".repeat(32))) {
@@ -215,9 +218,11 @@ class NewsEndpointsTest {
     @Test
     void theArticlesSurviveTheRedisCopy() throws Exception {
         call(endpoints.saveNews(), "{\"code\":\"a\",\"category\":\"tip\",\"title\":\"T\",\"titleEn\":\"E\",\"summary\":\"s\","
-                + "\"summaryEn\":\"e\",\"image\":\"Events/x\",\"body\":\"b\",\"bodyEn\":\"c\"}");
+                + "\"summaryEn\":\"e\",\"image\":\"Events/x\",\"body\":\"b\",\"bodyEn\":\"c\","
+                + "\"titlePt\":\"P\",\"summaryPt\":\"r\",\"bodyPt\":\"d\"}");
         publish("a", 1);
         NewsArticle a = mirrored.getFirst();
+        assertEquals(List.of("P", "r", "d"), List.of(a.titlePt(), a.summaryPt(), a.bodyPt()));
         assertEquals(a, NewsArticle.fromJson(mapper.valueToTree(a.toMap())));
     }
 

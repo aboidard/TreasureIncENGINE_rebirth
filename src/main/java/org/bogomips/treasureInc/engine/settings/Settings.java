@@ -31,14 +31,18 @@ public record Settings(Maintenance maintenance, String minClientVersion, String 
      *
      * @param reason   what the players read
      * @param reasonEn the same in English; null when none (the client then shows the French reason)
+     * @param reasonPt the same in Portuguese (Brazil); null when none (the client then shows the English one, or else
+     * the
+     *                 French one)
      */
-    public record Maintenance(boolean enabled, String reason, Instant start, Instant end, String reasonEn) {
+    public record Maintenance(boolean enabled, String reason, Instant start, Instant end, String reasonEn,
+                              String reasonPt) {
 
-        public static final Maintenance OFF = new Maintenance(false, null, null, null, null);
+        public static final Maintenance OFF = new Maintenance(false, null, null, null, null, null);
 
-        /** A maintenance without an English reason. */
+        /** A maintenance with its French reason only. */
         public Maintenance(boolean enabled, String reason, Instant start, Instant end) {
-            this(enabled, reason, start, end, null);
+            this(enabled, reason, start, end, null, null);
         }
 
         public boolean active(Instant now) {
@@ -59,13 +63,15 @@ public record Settings(Maintenance maintenance, String minClientVersion, String 
             m.put("active", active(now));
             m.put("reason", reason);
             m.put("reasonEn", reasonEn);
+            m.put("reasonPt", reasonPt);
             m.put("start", iso(start));
             m.put("end", iso(end));
             return m;
         }
 
         /**
-         * Reads {"enabled", "reason", "reasonEn", "start", "end"} (ISO-8601 times, null or absent when not planned).
+         * Reads {"enabled", "reason", "reasonEn", "reasonPt", "start", "end"} (ISO-8601 times, null or absent when not
+         * planned).
          *
          * @throws IllegalArgumentException with what is wrong
          */
@@ -84,6 +90,7 @@ public record Settings(Maintenance maintenance, String minClientVersion, String 
                 throw new IllegalArgumentException("reason is " + MAX_REASON + " characters at most");
             }
             String reasonEn = optionalText(node, "reasonEn");
+            String reasonPt = optionalText(node, "reasonPt");
             if (enabled && reason == null) {
                 throw new IllegalArgumentException("reason is required to switch the maintenance on");
             }
@@ -92,7 +99,7 @@ public record Settings(Maintenance maintenance, String minClientVersion, String 
             if (start != null && end != null && !end.isAfter(start)) {
                 throw new IllegalArgumentException("end must be after start");
             }
-            return new Maintenance(enabled, reason, start, end, reasonEn);
+            return new Maintenance(enabled, reason, start, end, reasonEn, reasonPt);
         }
 
         private static String optionalText(JsonNode node, String field) {
@@ -165,7 +172,8 @@ public record Settings(Maintenance maintenance, String minClientVersion, String 
         JsonNode m = node.path("maintenance");
         Maintenance maintenance = m.isObject()
                 ? new Maintenance(m.path("enabled").asBoolean(false), textOrNull(m, "reason"),
-                        instantOrNull(m, "start"), instantOrNull(m, "end"), textOrNull(m, "reasonEn"))
+                        instantOrNull(m, "start"), instantOrNull(m, "end"), textOrNull(m, "reasonEn"), textOrNull(m,
+                        "reasonPt"))
                 : Maintenance.OFF;
         String version = textOrNull(node, "minClientVersion");
         return new Settings(maintenance, version == null ? DEFAULT.minClientVersion() : version,

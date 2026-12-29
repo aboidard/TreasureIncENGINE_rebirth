@@ -14,9 +14,9 @@ import java.util.random.RandomGenerator;
 
 /**
  * The titles and the words nicknames are made of, read from {@code pseudos.csv} (resources, UTF-8 with a BOM):
- * <pre>type,cle,fr,en
- * titre,comtesse,Comtesse,Countess
- * mot,radis,Radis,Radish</pre>
+ * <pre>type,cle,fr,en,pt
+ * titre,comtesse,Comtesse,Countess,Condessa
+ * mot,radis,Radis,Radish,Rabanete</pre>
  * The engine only knows the keys: a nickname is "comtesse.radis", which the client translates. A key that players
  * already have must stay in the file.
  */
@@ -62,9 +62,9 @@ final class NicknameCatalog {
                     continue;
                 }
                 String[] c = line.split(",", -1);
-                if (c.length != 4 || !c[1].matches("[a-z0-9]{1,24}") || !seen.add(c[0] + "." + c[1])) {
+                if (c.length != 5 || !c[1].matches("[a-z0-9]{1,24}") || !seen.add(c[0] + "." + c[1])) {
                     throw new IllegalStateException(RESOURCE + " line " + number
-                            + ": 4 columns and a key of its own, in small letters, expected");
+                            + ": 5 columns and a key of its own, in small letters, expected");
                 }
                 switch (c[0]) {
                     case "titre" -> TITLES.add(c[1]);

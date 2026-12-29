@@ -37,6 +37,10 @@ public class GameCharacterRow extends PanacheEntityBase {
     @Column(name = "name_en")
     public String nameEn;
 
+    /** The Portuguese name; null when none. */
+    @Column(name = "name_pt")
+    public String namePt;
+
     /** D, C, B, A, S, SS or SSS. */
     public String rank;
 
@@ -71,6 +75,7 @@ public class GameCharacterRow extends PanacheEntityBase {
         num = info.num();
         name = info.name();
         nameEn = info.nameEn();
+        namePt = info.namePt();
         rank = info.rank().name();
         sprite = info.sprite();
         baseStats = info.stats();
@@ -89,6 +94,7 @@ public class GameCharacterRow extends PanacheEntityBase {
         m.put("num", num);
         m.put("name", name);
         m.put("nameEn", nameEn);
+        m.put("namePt", namePt);
         m.put("rank", rank);
         m.put("sprite", sprite);
         m.put("stats", baseStats == null ? Map.of() : baseStats);

@@ -570,6 +570,7 @@ class ArenaEndpointsTest {
         assertEquals(10_000, gifts.get(0).reward().gems());
         assertEquals("Arène, semaine du 28 décembre : 1er sur 48", gifts.get(0).title());
         assertEquals("Arena, week of December 28: number 1 of 48", gifts.get(0).titleEn());
+        assertEquals("Arena, semana de 28 de dezembro: 1º de 48", gifts.get(0).titlePt());
         assertEquals(4, gifts.stream().filter(g -> g.reward().gems() == 5000 && g.reward().items() == 2).count());
         assertEquals(7, gifts.stream().filter(g -> g.reward().gems() == 2500).count());
         assertEquals(12, gifts.stream().filter(g -> g.reward().gems() == 1000).count());
@@ -577,7 +578,8 @@ class ArenaEndpointsTest {
         assertEquals("epic", prizes(9).get(0).reward().rarity());
         assertEquals(2, prizes(9).get(0).reward().items());
         assertEquals(10_000, prizes(1).get(0).reward().gems());
-        assertTrue(gifts.stream().allMatch(g -> g.reward().isValid() && g.title().length() <= 120));
+        assertTrue(gifts.stream().allMatch(g -> g.reward().isValid() && g.title().length() <= 120
+                && g.titlePt().length() <= 120));
     }
 
     @Test
@@ -590,6 +592,7 @@ class ArenaEndpointsTest {
         service.closeWeeks().await().indefinitely();
         // the prize, and the chest left closed
         assertEquals(List.of("epic", "uncommon"), store.gifts.stream().map(g -> g.reward().rarity()).toList());
+        assertEquals("Arena, semana de 28 de dezembro: baú dos 100 pontos", store.gifts.get(1).titlePt());
         service.closeWeeks().await().indefinitely();
         service(config(Map.of())).closeWeeks().await().indefinitely();
         assertEquals(2, store.gifts.size());

@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PortalEndpointsTest {
 
     private static final String VALID = "{\"code\":\"halloween\",\"name\":\"Portail d'Halloween\",\"image\":\"https://img/h.png\","
+            + "\"nameEn\":\"Halloween portal\",\"namePt\":\"Portal do Halloween\","
             + "\"cost\":5000,\"currency\":\"money\",\"enabled\":true,\"sortOrder\":2,"
             + "\"characters\":[{\"num\":19,\"rate\":0.125},{\"num\":2,\"rate\":59.875},{\"num\":11,\"rate\":40}]}";
 
@@ -53,6 +54,10 @@ class PortalEndpointsTest {
         Portal stored = store.database.get("halloween");
         assertEquals(Currency.MONEY, stored.currency());
         assertEquals(5000, stored.cost());
+        assertEquals("Halloween portal", stored.nameEn());
+        assertEquals("Portal do Halloween", stored.namePt());
+        assertEquals("Portal do Halloween", r.at("/payload/namePt").asText());
+        assertEquals("Portal do Halloween", stored.toPlayerMap(10).get("namePt"));
         assertEquals(List.of(new Portal.Entry(2, 59_875), new Portal.Entry(11, 40_000), new Portal.Entry(19, 125)),
                 stored.characters());
         assertEquals(1, store.redis.size(), "mirrored in Redis");

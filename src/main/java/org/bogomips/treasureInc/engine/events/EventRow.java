@@ -25,8 +25,14 @@ public class EventRow extends PanacheEntityBase {
     @Column(name = "name_en")
     public String nameEn;
 
+    @Column(name = "name_pt")
+    public String namePt;
+
     @Column(name = "description_en")
     public String descriptionEn;
+
+    @Column(name = "description_pt")
+    public String descriptionPt;
 
     public String image;
 
@@ -77,7 +83,9 @@ public class EventRow extends PanacheEntityBase {
         name = e.name();
         description = e.description();
         nameEn = e.nameEn();
+        namePt = e.namePt();
         descriptionEn = e.descriptionEn();
+        descriptionPt = e.descriptionPt();
         image = e.image();
         level = e.level();
         biome = e.biome();
@@ -102,7 +110,7 @@ public class EventRow extends PanacheEntityBase {
                 GameEvent.biomeOrDefault(biome), or(floors, GameEvent.MAX_FLOORS),
                 or(rewardGems, 0), or(rewardMoney, 0), or(rewardItems, 0), or(maxPerDay, 0), instant(startAt),
                 instant(endAt), Boolean.TRUE.equals(enabled), or(sortOrder, 0), instant(updatedAt),
-                nameEn, descriptionEn, GameEvent.kindOrDefault(kind), or(partySize, 1), boss,
+                nameEn, namePt, descriptionEn, descriptionPt, GameEvent.kindOrDefault(kind), or(partySize, 1), boss,
                 GameEvent.rarityOrNull(rewardMinRarity));
     }
 

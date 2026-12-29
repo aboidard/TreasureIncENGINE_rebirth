@@ -17,6 +17,8 @@ import java.util.regex.Pattern;
  * @param code        the id of the article, e.g. "patch-1-9"
  * @param category    one of {@link #CATEGORIES}
  * @param titleEn     the English title; null when none: the client shows the French one, as for the other texts
+ * @param titlePt     the Portuguese (Brazil) title; null when none: the client shows the English one, or else the
+ * French one
  * @param image       the cover: "upload:&lt;id&gt;" for a picture sent from Maestro ({@link NewsImage}), an https URL, or
  *                    the name of a sprite of the client; null: none
  * @param body        the content, in the small subset of Markdown the client and the administration know: "## " heading,
@@ -26,9 +28,9 @@ import java.util.regex.Pattern;
  * @param publishedAt when it was published for the last time; null: never
  * @param updatedAt   the last change of its content
  */
-public record NewsArticle(String code, String category, String title, String titleEn, String summary, String summaryEn,
-                          String image, String body, String bodyEn, boolean published, int sortOrder,
-                          Instant publishedAt, Instant updatedAt) {
+public record NewsArticle(String code, String category, String title, String titleEn, String titlePt, String summary,
+                          String summaryEn, String summaryPt, String image, String body, String bodyEn, String bodyPt,
+                          boolean published, int sortOrder, Instant publishedAt, Instant updatedAt) {
 
     public static final Pattern CODE = Pattern.compile("[a-z0-9_-]{1,40}");
     public static final String UPDATE = "update";
@@ -49,13 +51,13 @@ public record NewsArticle(String code, String category, String title, String tit
     }
 
     public NewsArticle withUpdatedAt(Instant at) {
-        return new NewsArticle(code, category, title, titleEn, summary, summaryEn, image, body, bodyEn, published,
-                sortOrder, publishedAt, at);
+        return new NewsArticle(code, category, title, titleEn, titlePt, summary, summaryEn, summaryPt, image, body,
+                bodyEn, bodyPt, published, sortOrder, publishedAt, at);
     }
 
     public NewsArticle withPublication(boolean published, int sortOrder, Instant publishedAt) {
-        return new NewsArticle(code, category, title, titleEn, summary, summaryEn, image, body, bodyEn, published,
-                sortOrder, publishedAt, updatedAt);
+        return new NewsArticle(code, category, title, titleEn, titlePt, summary, summaryEn, summaryPt, image, body,
+                bodyEn, bodyPt, published, sortOrder, publishedAt, updatedAt);
     }
 
     /** Everything about the article: the JSON mirrored in Redis and what Maestro reads. */
@@ -74,11 +76,14 @@ public record NewsArticle(String code, String category, String title, String tit
         m.put("category", category);
         m.put("title", title);
         m.put("titleEn", titleEn);
+        m.put("titlePt", titlePt);
         m.put("summary", summary);
         m.put("summaryEn", summaryEn);
+        m.put("summaryPt", summaryPt);
         m.put("image", image);
         m.put("body", body);
         m.put("bodyEn", bodyEn);
+        m.put("bodyPt", bodyPt);
         m.put("publishedAt", iso(publishedAt));
         return m;
     }
@@ -90,15 +95,17 @@ public record NewsArticle(String code, String category, String title, String tit
             return null;
         }
         return new NewsArticle(code, categoryOrDefault(textOrNull(node, "category")), textOrNull(node, "title"),
-                textOrNull(node, "titleEn"), textOrNull(node, "summary"), textOrNull(node, "summaryEn"),
-                textOrNull(node, "image"), textOrNull(node, "body"), textOrNull(node, "bodyEn"),
+                textOrNull(node, "titleEn"), textOrNull(node, "titlePt"), textOrNull(node, "summary"),
+                textOrNull(node, "summaryEn"), textOrNull(node, "summaryPt"), textOrNull(node, "image"),
+                textOrNull(node, "body"), textOrNull(node, "bodyEn"), textOrNull(node, "bodyPt"),
                 node.path("published").asBoolean(false), node.path("sortOrder").asInt(0),
                 instantOrNull(node, "publishedAt"), instantOrNull(node, "updatedAt"));
     }
 
     /**
-     * Reads an article sent by Maestro: {code, category, title, titleEn, summary, summaryEn, image, body, bodyEn}. Only
-     * code and title are required. Whether it is published, and where, is not read: see publishNews.
+     * Reads an article sent by Maestro: {code, category, title, titleEn, titlePt, summary, summaryEn, summaryPt, image,
+     * body, bodyEn, bodyPt}. Only code and title are required. Whether it is published, and where, is not read: see
+     * publishNews.
      *
      * @throws IllegalArgumentException with what is wrong
      */
@@ -121,9 +128,10 @@ public record NewsArticle(String code, String category, String title, String tit
                     + "<id of a picture sent>, an https address or the name of a sprite of the client");
         }
         return new NewsArticle(code, category, text(node, "title", MAX_TITLE, true),
-                text(node, "titleEn", MAX_TITLE, false), text(node, "summary", MAX_SUMMARY, false),
-                text(node, "summaryEn", MAX_SUMMARY, false), image, text(node, "body", MAX_BODY, false),
-                text(node, "bodyEn", MAX_BODY, false), false, 0, null, null);
+                text(node, "titleEn", MAX_TITLE, false), text(node, "titlePt", MAX_TITLE, false),
+                text(node, "summary", MAX_SUMMARY, false), text(node, "summaryEn", MAX_SUMMARY, false),
+                text(node, "summaryPt", MAX_SUMMARY, false), image, text(node, "body", MAX_BODY, false),
+                text(node, "bodyEn", MAX_BODY, false), text(node, "bodyPt", MAX_BODY, false), false, 0, null, null);
     }
 
     static boolean validImage(String image) {

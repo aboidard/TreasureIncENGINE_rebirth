@@ -24,6 +24,7 @@ class PanacheSettingsRepository implements SettingsService.Repository {
             row.maintenance = m.enabled();
             row.maintenanceReason = m.reason();
             row.maintenanceReasonEn = m.reasonEn();
+            row.maintenanceReasonPt = m.reasonPt();
             row.maintenanceStart = AppSettings.utc(m.start());
             row.maintenanceEnd = AppSettings.utc(m.end());
         });
