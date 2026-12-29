@@ -1188,6 +1188,70 @@ class ExpeditionEndpointsTest {
         assertEquals(fights, amounts.get(Metric.MONSTERS));
         assertEquals(opened.at("/payload/items").size(), amounts.get(Metric.ITEMS));
         assertEquals(0, amounts.get(Metric.EQUIPMENT));
+        assertEquals(0, amounts.get(Metric.RAIDS));
+    }
+
+    /** How often each of these was counted, by a service that keeps the maps of the story. */
+    private final Map<Metric, Integer> counts = new java.util.EnumMap<>(Metric.class);
+
+    private ExpeditionEndpoints counting() {
+        QuestTracker tracker = (publicKey, amounts) -> {
+            amounts.forEach((metric, amount) -> counts.merge(metric, amount, Integer::sum));
+            return Uni.createFrom().voidItem();
+        };
+        return new ExpeditionEndpoints(new ExpeditionService(store, users, items, lock, rules, characters,
+                ExpeditionRulesTest.NO_OBSTACLE, luck, tracker).withEvents(events).withClock(clock)
+                .withStory(story.rules(), story.store()), rules, characters, events, users);
+    }
+
+    @Test
+    void aRaidCountsWhoeverWins() throws Exception {
+        events.save(raid("gardakan", 1)).await().indefinitely();
+        ExpeditionEndpoints counting = counting();
+        // the party wears nothing: it may well lose
+        JsonNode sent = call(counting.startRaid(), "\"private_key\":\"" + PRIV
+                + "\",\"event\":\"gardakan\",\"characters\":[1,2,3]");
+        assertEquals(200, sent.get("status").asInt(), sent.toString());
+        assertNull(counts.get(Metric.RAIDS), "not before its chest is opened");
+        assertEquals(200, openIn(counting, sent).get("status").asInt());
+        assertEquals(1, counts.get(Metric.RAIDS));
+        assertNull(counts.get(Metric.NEW_CASES));
+    }
+
+    private void explore(ExpeditionEndpoints story, int caseId) throws Exception {
+        JsonNode sent = startIn(story, "\"location\":\"mordak\",\"difficulty\":1,\"case_id\":" + caseId);
+        assertEquals(200, sent.get("status").asInt(), sent.toString());
+        assertTrue(openIn(story, sent).at("/payload/map/completed").asBoolean());
+    }
+
+    @Test
+    void aCaseOfTheStoryIsNewOnce() throws Exception {
+        ExpeditionEndpoints counting = counting();
+        explore(counting, VILLAGE);
+        assertEquals(1, counts.get(Metric.NEW_CASES));
+        explore(counting, VILLAGE);
+        assertEquals(1, counts.get(Metric.NEW_CASES), "already done");
+        explore(counting, VILLAGE + 1);
+        assertEquals(2, counts.get(Metric.NEW_CASES));
+    }
+
+    @Test
+    void anyCaseCountsOnceTooFewNewOnesAreLeft() throws Exception {
+        ExpeditionEndpoints counting = counting();
+        // 21 cases of Mordak done, the next region still closed: 3 new ones are left, enough for the journal
+        played("mordak", 20, 1);
+        explore(counting, 0);
+        assertNull(counts.get(Metric.NEW_CASES));
+        played("mordak", 20, 2);
+        explore(counting, 0);
+        assertEquals(1, counts.get(Metric.NEW_CASES), "2 new ones are left");
+        // everything is done in Mordak, but the next region is open
+        played("mordak", 24, 0);
+        explore(counting, 0);
+        assertEquals(1, counts.get(Metric.NEW_CASES));
+        played("mordak", 24, 0, "gardakan", 24, 0, "ondrakar", 24, 0);
+        explore(counting, 0);
+        assertEquals(2, counts.get(Metric.NEW_CASES), "nothing is new any more");
     }
 
     @Test

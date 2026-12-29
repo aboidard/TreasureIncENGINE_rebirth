@@ -678,6 +678,36 @@ class ItemEndpointsTest {
         assertEquals(7000, users.get(PUB).user().money());
     }
 
+    /** What the quests and the journals are told by a service of its own. */
+    private final List<Map<org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric, Integer>> counted = new ArrayList<>();
+    private final ItemService counting = new ItemService(itemRepo, cache, userService, lock, crewStore, GRAPHICS_COUNT,
+            ID_BLOCK_SIZE, 0, (publicKey, amounts) -> {
+        counted.add(amounts);
+        return io.smallrye.mutiny.Uni.createFrom().voidItem();
+    });
+
+    @Test
+    void onlyAForgingThatSucceedsCounts() throws Exception {
+        loggedInWith(6000);
+        assertEquals(ItemService.ForgeResult.Status.MISSING_MATERIALS,
+                counting.forge(PUB, PRIV, 2, forgeCosts, ingredients).await().indefinitely().status());
+        assertTrue(counted.isEmpty());
+        assertEquals(ItemService.ForgeResult.Status.OK,
+                counting.forge(PUB, PRIV, 2, forgeCosts).await().indefinitely().status());
+        counting.forge(PUB, PRIV, 2, forgeCosts).await().indefinitely();
+        assertEquals(List.of(Map.of(org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric.FORGES, 1)), counted,
+                "an item already forged counts for nothing");
+    }
+
+    @Test
+    void aSaleWithoutASessionOpensOneForTheJournals() {
+        assertNull(users.get(PUB));
+        assertEquals(ItemService.SellResult.Status.OK,
+                counting.sell(PUB, PRIV, List.of(1)).await().indefinitely().status());
+        assertNotNull(users.get(PUB), "the journals need the player");
+        assertEquals(1, counted.size());
+    }
+
     @Test
     void theForgedItemIsEquipableAndShownWithItsStats() throws Exception {
         loggedInWith(12000);

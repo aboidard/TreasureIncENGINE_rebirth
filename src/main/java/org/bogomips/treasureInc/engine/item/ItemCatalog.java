@@ -313,6 +313,14 @@ class ItemCatalog {
         return equipment(id, rarity, price(rarity), level);
     }
 
+    /** An item named and drawn like an equipment of this kind, but without stats: what the forge makes one of. */
+    ItemInfo ordinary(int id, Rarity rarity, Kind kind, int graphics) {
+        String now = Instant.now().toString();
+        String[] name = itemName(kind.nouns, rarity, random);
+        return new ItemInfo(id, name[0], name[1], randomDescription(rarity, random), graphics, price(rarity),
+                rarity.value(), now, now, null, DEFAULT_LEVEL);
+    }
+
     private int price(Rarity rarity) {
         return (random.nextInt(1000) + 1000) * rarity.coef();
     }

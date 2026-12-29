@@ -3,6 +3,7 @@ package org.bogomips.treasureInc.engine.quest;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import io.smallrye.mutiny.Uni;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Typed;
 import jakarta.inject.Inject;
 import org.bogomips.treasureInc.engine.quest.QuestCatalog.Definition;
 import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
@@ -26,9 +27,11 @@ import java.util.random.RandomGenerator;
  * The quests of each player: a daily board and a weekly one, each holding a few quests drawn from the
  * {@link QuestCatalog}. A board lasts one period (a day, or a week from Monday): the first thing a player does in
  * a new period draws a new board, and what was not claimed on the old one is lost.
+ * The other domains reach it through the only {@link QuestTracker} bean, which also moves the journals.
  * The boards only live in Redis. Read-modify-write sequences must run inside the user's lock.
  */
 @ApplicationScoped
+@Typed(QuestBoards.class)
 public class QuestBoards implements QuestTracker {
 
     private final Store store;

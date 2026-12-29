@@ -674,6 +674,45 @@ même : `daily_bonus` (`QuestCatalog.BONUS`, métrique `quests`), « accomplir 3
 - Elle se récupère comme les autres, avec `claimQuest` et `quest: "daily_bonus"`, et compte dans `claimable`.
 - `engine.quests.daily-count` ne doit pas descendre sous 3, sans quoi le bonus ne pourrait plus être terminé.
 
+### Journal
+
+Un **journal** est une liste d'étapes que le joueur fait une seule fois, dans n'importe quel ordre, chacune avec sa
+récompense, et une récompense finale quand tout est fait et récupéré. Le domaine `journal` ne connaît pas le tutoriel :
+`JournalCatalog` décrit chaque journal (id, chapitres, étapes, ce que chaque étape compte, objectif, récompense, fin).
+En ajouter un (des hauts faits, par exemple) est une entrée du catalogue et ses textes dans le client : ni table, ni
+requête. Les ids sont enregistrés chez les joueurs : ne jamais les renommer.
+
+Le journal du tutoriel (`tutorial`) :
+
+| Étape | Compte (`Metric`) | Récompense |
+|---|---|---|
+| `chest` | `EXPEDITIONS`, un coffre ouvert | 1 000 pièces |
+| `equip` | `EQUIPS`, un objet équipé | 1 000 pièces |
+| `sell` | `SALES` | 100 gemmes |
+| `summon` | `RECRUITS` | 5 000 pièces |
+| `mine` | `MINES`, une partie réglée (`finishMine`) | 10 000 pièces, 2 `ingot_1`, un bouclier commun ordinaire |
+| `forge` | `FORGES`, `forgeItem` réussi (pas l'affinage) | 1 potion d'expérience |
+| `explore` | `NEW_CASES`, 3 cases terminées pour la première fois | 1 carte au trésor peu commune |
+| `raid` | `RAIDS`, le coffre d'un raid ouvert, gagné ou perdu | 200 gemmes |
+| `arena` | `ARENA_TEAMS`, l'équipe inscrite | 300 gemmes |
+| `fin` | tout est récupéré | 1 équipement rare au moins, 1 000 gemmes |
+
+- **Progression.** Les autres domaines ne font qu'un signalement, à `QuestTracker` : `PlayerTracker` le passe aux quêtes
+  et aux journaux. Les métriques des journaux ne sont dans aucune quête tirée au hasard. Un journal illisible ne fait pas
+  échouer l'action du joueur (`event=journal_not_counted`).
+- **Départ.** Un joueur sans journal le reçoit à sa première requête. `JournalStart` dit ce qui compte déjà : pour un
+  compte qui a passé l'équipement dans le tutoriel, `chest` et `equip` (2/9), rien d'autre.
+- **Ne bloquer personne.** `JournalFacts` dit ce qui est vrai maintenant et ne peut pas être refait : une équipe déjà
+  inscrite pour la semaine valide `arena`. Quand il reste moins de 3 cases jamais terminées dans les régions ouvertes,
+  toute case terminée compte pour `explore` (`StoryRules.countsAsNew`).
+- **Récompense.** Prise avec `claimJournalStep`, une seule fois : l'étape est marquée avant de donner, sous le verrou du
+  joueur. Celle de la mine paie exactement une forge commune de bouclier : un test la compare à `engine.forge`.
+- **Stockage.** Une ligne par joueur et par journal (`user_journals`, `V035`), écrite par la synchronisation ; dans Redis,
+  `treasure_inc.journals.<publicKey>`.
+
+Requêtes : `getJournals`, `claimJournalStep` (`journal`, `step` ; l'id de la fin pour la dernière récompense),
+`presentJournal` (`journal` : le client l'a montré au joueur, une fois pour toutes).
+
 ### Gemmes
 
 Les **gemmes** sont la monnaie premium du jeu, à côté de l'or (`money`). Un joueur commence avec 0 gemme.
@@ -875,6 +914,7 @@ src/main/java/.../engine
 ├── combat      combats : le personnage en combat, les monstres, le déroulement d'un combat ; `skill` : une classe par compétence
 ├── expedition  expéditions : creusage, envoi, obstacles, coffres, règles, noms générés
 ├── quest       quêtes quotidiennes et hebdomadaires, super-bonus : catalogue, tableaux des joueurs, récompenses, handlers
+├── journal     journaux : catalogue, progression, récompenses, cache, persistance, handlers
 ├── news        nouveautés : articles et images publiés depuis Maestro, copie Redis, persistance, handlers
 ├── shop        boutique : coffres mystère, équipements du jour, cartes au trésor, persistance, handlers
 ├── gift        boîte à cadeaux : envoi (Maestro), récupération, persistance, handlers

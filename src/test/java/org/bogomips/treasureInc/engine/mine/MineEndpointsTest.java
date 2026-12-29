@@ -15,6 +15,7 @@ import org.bogomips.treasureInc.engine.item.ItemService.SellResult;
 import org.bogomips.treasureInc.engine.material.MaterialStore;
 import org.bogomips.treasureInc.engine.material.Materials;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
+import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
 import org.bogomips.treasureInc.engine.user.UserInfo;
 import org.bogomips.treasureInc.engine.user.UserService;
 import org.bogomips.treasureInc.engine.user.UserService.CachedSession;
@@ -341,6 +342,22 @@ class MineEndpointsTest {
         // the balances are those of now
         users.credit(PUB, 1000, true).await().indefinitely();
         assertEquals(97_895, finish(game, 0, 0, 0, 0).at("/payload/money").asInt());
+    }
+
+    @Test
+    void aGameSettledCountsOnce() throws Exception {
+        List<Map<Metric, Integer>> counted = new ArrayList<>();
+        MineEndpoints counting = new MineEndpoints(new MineService(store, users, items, materials,
+                new CharacterService(crews, items, users, lock, activity), activity, lock, config(), LOOTS, clock,
+                new java.util.Random(7), (publicKey, amounts) -> {
+            counted.add(amounts);
+            return Uni.createFrom().voidItem();
+        }));
+        String mine = AUTH + ",\"plants\":0,\"ore\":0,\"monsters\":0,\"chests\":0,\"mine\":\"" + start() + "\"";
+        assertTrue(counted.isEmpty());
+        assertEquals(200, call(counting.finishMine(), mine).get("status").asInt());
+        assertEquals(200, call(counting.finishMine(), mine).get("status").asInt());
+        assertEquals(List.of(Map.of(Metric.MINES, 1)), counted, "even empty-handed; asked again, it is told again");
     }
 
     @Test

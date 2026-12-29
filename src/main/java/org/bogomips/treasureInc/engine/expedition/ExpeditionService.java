@@ -759,14 +759,18 @@ class ExpeditionService implements UserService.UnderWay {
             return Uni.createFrom().nullItem();
         }
         int caseId = expedition.caseId();
-        return maps.map(publicKey, userId, layout).flatMap(state -> {
+        return maps.get(publicKey, userId).flatMap(atlas -> {
+            StoryMap.State state = atlas.map(layout);
             if (expedition.completed() < expedition.difficulty()) {
                 return Uni.createFrom().item(new Explored(layout.region(), caseId, false, List.of(),
                         state.passes(caseId)));
             }
             StoryMap.Completion done = state.complete(layout, caseId);
+            boolean isNew = story.countsAsNew(layout.region(), caseId, atlas);
             return maps.save(publicKey, userId, layout.region(), done.state())
                     .flatMap(v -> users.markDirty(publicKey))
+                    .flatMap(v -> !isNew ? Uni.createFrom().voidItem()
+                            : quests.addLocked(publicKey, Map.of(Metric.NEW_CASES, 1)))
                     .replaceWith(new Explored(layout.region(), caseId, true, done.revealed(),
                             done.state().passes(caseId)));
         });
@@ -790,6 +794,7 @@ class ExpeditionService implements UserService.UnderWay {
         amounts.put(Metric.EXPEDITIONS, 1);
         amounts.put(Metric.FLOORS, expedition.completed());
         amounts.put(Metric.CLEARS, expedition.completed() == expedition.difficulty() ? 1 : 0);
+        amounts.put(Metric.RAIDS, expedition.raid() ? 1 : 0);
         amounts.put(Metric.MONSTERS, expedition.monsters() == null ? 0 : expedition.monsters());
         amounts.put(Metric.ITEMS, found.size());
         amounts.put(Metric.EQUIPMENT, (int) found.stream().filter(ItemInfo::equipable).count());

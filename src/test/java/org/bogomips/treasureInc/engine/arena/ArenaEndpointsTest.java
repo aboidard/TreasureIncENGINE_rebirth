@@ -21,6 +21,7 @@ import org.bogomips.treasureInc.engine.item.SkillValues.Source;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
 import org.bogomips.treasureInc.engine.user.InMemoryNicknames;
 import org.bogomips.treasureInc.engine.user.NicknameService;
+import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
 import org.bogomips.treasureInc.engine.user.UserInfo;
 import org.bogomips.treasureInc.engine.user.UserService;
 import org.bogomips.treasureInc.engine.user.UserService.CachedSession;
@@ -208,6 +209,37 @@ class ArenaEndpointsTest {
     private void score(int player, int points, int attacks, Instant at) {
         store.scores.computeIfAbsent(WEEK, w -> new HashMap<>())
                 .put(player, new ArenaScore(points, at, attacks, null, 0, null, 0, 0));
+    }
+
+    // ---- the journals
+
+    @Test
+    void aTeamCountsWhenItIsEnrolledAndWhileItIsThatOfTheWeek() throws Exception {
+        List<Map<Metric, Integer>> counted = new ArrayList<>();
+        ArenaService counting = new ArenaService(store, characters, users, lock, items, nicknames, config(Map.of()),
+                new ArenaService.Worker() {
+                    public <T> Uni<T> run(Supplier<T> work) { return Uni.createFrom().item(work); }
+                }, publicKey -> Uni.createFrom().item(1), clock, new Random(7), (publicKey, amounts) -> {
+            counted.add(amounts);
+            return Uni.createFrom().voidItem();
+        });
+        UserInfo me = new UserInfo(ME, key(ME), 1000, "t", "t", "t");
+        assertEquals(Map.of(), counting.nowLocked(me).await().indefinitely());
+        ArenaEndpoints requests = new ArenaEndpoints(counting);
+        assertEquals(400, status(call(requests.enrolArenaTeam(), ME, "\"heroes\":[{\"num\":1,\"skills\":[]}]")));
+        assertTrue(counted.isEmpty());
+        assertEquals(200, status(call(requests.enrolArenaTeam(), ME, TEAM)));
+        assertEquals(409, status(call(requests.enrolArenaTeam(), ME, TEAM)));
+        Map<Metric, Integer> once = Map.of(Metric.ARENA_TEAMS, 1);
+        assertEquals(List.of(once), counted);
+        assertEquals(once, counting.nowLocked(me).await().indefinitely());
+        // the week after, it can be enrolled again; not any more once it attacked
+        store.teams.put(ME, new ArenaStore.Entry(store.teams.get(ME).team(), WEEK.minusWeeks(1)));
+        assertEquals(Map.of(), counting.nowLocked(me).await().indefinitely());
+        score(ME, 0, 1, now);
+        assertEquals(once, counting.nowLocked(me).await().indefinitely());
+        ArenaService closed = service(config(Map.of("engine.arena.enabled", "false")));
+        assertEquals(Map.of(), closed.nowLocked(me).await().indefinitely());
     }
 
     // ---- the team

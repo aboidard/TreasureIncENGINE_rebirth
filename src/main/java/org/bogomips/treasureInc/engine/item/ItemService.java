@@ -43,7 +43,7 @@ public class ItemService {
      * @param graphicsCount number of item sprites in the client (ItemManager.sprites); a graphics id is below it
      * @param idBlockSize   how many ids are reserved from the database sequence at once
      * @param equipableChance chance, in percent, that a generated item is an equipment
-     * @param quests        where the items sold are counted
+     * @param quests        where the items sold and forged are counted
      */
     @Inject
     public ItemService(Repository repository, Cache itemCache, UserService users, UserService.Lock lock,
@@ -162,6 +162,15 @@ public class ItemService {
     /** An equipment drawn now, of exactly this rarity, without an id: a mystery chest of the shop. */
     public ItemInfo rollEquipment(String rarity) {
         return catalog.generateEquipment(0, ItemCatalog.Rarity.fromValue(rarity));
+    }
+
+    /** The sprite of {@link #rollOrdinaryShield}: the first shield of the client's sheet. */
+    public static final int ORDINARY_SHIELD_GRAPHICS = 148;
+
+    /** A shield of this rarity that is no equipment yet, without an id: the forge makes one of it. */
+    public ItemInfo rollOrdinaryShield(String rarity) {
+        return catalog.ordinary(0, ItemCatalog.Rarity.fromValue(rarity), Equipment.Kind.SHIELD,
+                ORDINARY_SHIELD_GRAPHICS);
     }
 
     /**
@@ -289,7 +298,9 @@ public class ItemService {
     public Uni<SellResult> sell(String publicKey, String privateKey, List<Integer> ids) {
         return lock.withLock(publicKey, () -> sellLocked(publicKey, privateKey, ids).flatMap(result ->
                 result.status() != SellResult.Status.OK ? Uni.createFrom().item(result)
-                        : quests.addLocked(publicKey, Map.of(Metric.SALES, result.soldIds().size()))
+                        // the journals are kept with the session: a sale does without one
+                        : users.openSession(publicKey, privateKey)
+                                .flatMap(user -> quests.addLocked(publicKey, Map.of(Metric.SALES, result.soldIds().size())))
                                 .replaceWith(result)));
     }
 
@@ -405,6 +416,7 @@ public class ItemService {
                             yield ingredients.take(user, recipe)
                                     .flatMap(v -> itemCache.persist(publicKey, list.withModified(forged)))
                                     .flatMap(v -> users.markDirty(publicKey))
+                                    .flatMap(v -> quests.addLocked(publicKey, Map.of(Metric.FORGES, 1)))
                                     .replaceWith(new ForgeResult(ForgeResult.Status.OK, forged, spent.money(), cost,
                                             recipe));
                         }

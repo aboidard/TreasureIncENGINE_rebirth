@@ -11,6 +11,7 @@ import org.bogomips.treasureInc.engine.item.ItemService.ItemList;
 import org.bogomips.treasureInc.engine.item.ItemService.SellResult;
 import org.bogomips.treasureInc.engine.messaging.RequestHandler;
 import org.bogomips.treasureInc.engine.sync.CacheSyncService;
+import org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric;
 import org.bogomips.treasureInc.engine.user.UserInfo;
 import org.bogomips.treasureInc.engine.user.UserService;
 import org.bogomips.treasureInc.engine.user.UserService.CachedSession;
@@ -267,6 +268,28 @@ class CharacterEndpointsTest {
         assertTrue(crews.cache.get(PUB).dirty());
         assertTrue(sessions.get(PUB).dirty(), "the next synchronization must write the equipment");
         assertEquals(Map.of(), crews.database.get(PUB).get(1), "only Redis is written");
+    }
+
+    @Test
+    void onlyAnItemReallyPutOnCounts() throws Exception {
+        List<Map<Metric, Integer>> counted = new ArrayList<>();
+        CharacterEndpoints counting = new CharacterEndpoints(new CharacterService(crewStore, items, users, lock,
+                publicKey -> Uni.createFrom().item(Map.copyOf(busy)), (publicKey, amounts) -> {
+            counted.add(amounts);
+            return Uni.createFrom().voidItem();
+        }));
+        String sword = "\"character\":1,\"slot\":3,\"item\":" + SWORD;
+        call(counting.equipItem(), "wrong", sword);
+        call(counting.equipItem(), PRIV, "\"character\":1,\"slot\":3,\"item\":" + SHIELD);
+        call(counting.equipItem(), PRIV, "\"character\":1,\"slot\":3,\"item\":987654");
+        busy.put(1, new CharacterService.Busy("exp-1", null));
+        assertEquals(409, call(counting.equipItem(), PRIV, sword).get("status").asInt());
+        busy.clear();
+        assertTrue(counted.isEmpty(), "every one was refused");
+        assertEquals(200, call(counting.equipItem(), PRIV, sword).get("status").asInt());
+        assertEquals(List.of(Map.of(Metric.EQUIPS, 1)), counted);
+        call(counting.unequipItem(), PRIV, "\"character\":1,\"slot\":3");
+        assertEquals(1, counted.size(), "taking it off counts for nothing");
     }
 
     @Test

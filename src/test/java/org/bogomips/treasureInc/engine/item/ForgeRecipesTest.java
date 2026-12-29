@@ -64,6 +64,22 @@ class ForgeRecipesTest {
         assertEquals(Kind.values().length, recipes.byKind().size());
     }
 
+    /** The reward of the mine in the journal pays exactly one forging of its shield, with the values of application.yml. */
+    @Test
+    void theJournalPaysTheFirstForging() throws Exception {
+        io.smallrye.config.SmallRyeConfig config = new io.smallrye.config.SmallRyeConfigBuilder()
+                .withMapping(ForgeRecipesConfig.class).withValidateUnknown(false)
+                .withSources(new io.smallrye.config.source.yaml.YamlConfigSource(
+                        ForgeRecipesTest.class.getResource("/application.yml"))).build();
+        ItemInfo shield = new ItemCatalog(new java.util.Random(1), 325, 0)
+                .ordinary(1, Rarity.COMMON, Kind.SHIELD, ItemService.ORDINARY_SHIELD_GRAPHICS);
+        assertTrue(ItemCatalog.forgeable(shield));
+        var step = org.bogomips.treasureInc.engine.journal.JournalCatalog.get("tutorial").step("mine");
+        assertEquals(new ForgeRecipes(config.getConfigMapping(ForgeRecipesConfig.class)).of(shield),
+                step.reward().materials());
+        assertEquals(config.getValue("engine.forge.costs.common", Integer.class), step.reward().money());
+    }
+
     @Test
     void aSpriteOfTheForgeHasARecipeAndAPotionHasNone() {
         ForgeRecipes recipes = recipes();

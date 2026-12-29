@@ -68,6 +68,11 @@ public class UserService {
         return openSession(publicKey, privateKey, repository::authenticate);
     }
 
+    /** The user of the cached session; null when there is none. Call it inside the user's {@link Lock}. */
+    public Uni<UserInfo> sessionLocked(String publicKey) {
+        return cache.get(publicKey).map(cached -> cached == null ? null : cached.user());
+    }
+
     /** Flags the session as holding changes (e.g. Redis-only items) that the next synchronization must write. */
     public Uni<Void> markDirty(String publicKey) {
         return cache.get(publicKey).flatMap(cached -> cached == null || cached.dirty()
