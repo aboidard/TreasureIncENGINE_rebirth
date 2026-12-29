@@ -47,7 +47,7 @@ FROM (VALUES
     (17, 'Rakham, o velho paladino'),
     (18, 'Aurélio, o guerreiro de ouro'),
     (19, 'Barão Meia-Noite, o cavaleiro púrpura'),
-    (20, 'Malphas, o Chifrudo')
+    (20, 'Malphas, a Chifruda')
 ) AS v(num, name_pt)
 WHERE g.num = v.num AND (g.name_pt IS NULL OR g.name_pt = '');
 

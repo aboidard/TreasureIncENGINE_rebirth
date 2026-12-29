@@ -222,7 +222,7 @@ public final class CharacterCatalog {
                     "crew_plumed_knight", 18, 16, 12, 16,
                     List.of(Skill.DRAIN_1, Skill.POISON_1, Skill.FINISH_HIM_1, Skill.KEEN_EYE_1), Skill.RIPOSTE_1,
                     Skill.LAST_STAND_1),
-            character(20, "Malphas le Cornu", "Malphas, o Chifrudo", Rank.SSS, "crew_horned_adventurer", 22, 22, 18, 26,
+            character(20, "Malphas le Cornu", "Malphas, a Chifruda", Rank.SSS, "crew_horned_adventurer", 22, 22, 18, 26,
                     List.of(Skill.LAST_STAND_1, Skill.SECOND_WIND_1, Skill.RIPOSTE_1, Skill.REGENERATION_1, Skill.LOOTER_1),
                     Skill.THORNS_1, Skill.BERSERK_1));
 
