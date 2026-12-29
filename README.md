@@ -704,7 +704,8 @@ Le journal du tutoriel (`tutorial`) :
   et aux journaux. Les métriques des journaux ne sont dans aucune quête tirée au hasard. Un journal illisible ne fait pas
   échouer l'action du joueur (`event=journal_not_counted`).
 - **Départ.** Un joueur sans journal le reçoit à sa première requête. `JournalStart` dit ce qui compte déjà : pour un
-  compte qui a passé l'équipement dans le tutoriel, `chest` et `equip` (2/9), rien d'autre.
+  compte qui a passé la vente dans le tutoriel (ou qui n'a jamais eu de tutoriel), `chest`, `equip` et `sell` (3/9, comme un
+  nouveau joueur à la fin du sien), rien d'autre. Un compte arrêté à la vente n'a que les deux premiers : il vend ensuite.
 - **Ne bloquer personne.** `JournalFacts` dit ce qui est vrai maintenant et ne peut pas être refait : une équipe déjà
   inscrite pour la semaine valide `arena`. Quand il reste moins de 3 cases jamais terminées dans les régions ouvertes,
   toute case terminée compte pour `explore` (`StoryRules.countsAsNew`).
