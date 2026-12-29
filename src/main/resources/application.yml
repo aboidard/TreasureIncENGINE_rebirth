@@ -335,6 +335,9 @@ engine:
   journals:
     # how long the journals read from the database stay in Redis; no expiry while a change waits for the sync
     cache-ttl-seconds: 300
+  showcase:
+    # how long the showcases read from the database stay in Redis; no expiry while a change waits for the sync
+    cache-ttl-seconds: 300
   sync:
     # how often the scheduler looks at the logged users
     check-interval: 30s

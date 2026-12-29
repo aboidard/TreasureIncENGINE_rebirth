@@ -87,6 +87,9 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `setTutorialStep` | `user`, `private_key`, `step` (0 à 7) | 200 comme `getTutorial` (une étape déjà dépassée ne change rien) · 400 · 401 |
 | `startTutorialExpedition` | `user`, `private_key` | 200 comme `startExpedition`, plus `location` · 401 · 409 (tutoriel au-delà de l'expédition, ou Kentucky déjà parti) |
 | `tutorialRecruit` | `user`, `private_key`, `portal` | 200 comme `recruit`, payé en or · 401 · 402 `{currency, money}` · 404 (portail) · 409 (tutoriel au-delà de l'invocation) |
+| `getShowcase` | `user`, `private_key` | 200 `{places: 10, items: {"<place>": objet}}` (voir « Vitrine ») · 401 |
+| `exposeItem` | `user`, `private_key`, `place` (1 à 10), `item` (id) | 200 comme `getShowcase` · 400 · 401 · 404 (objet absent de l'inventaire, équipé ou déjà exposé ailleurs) · 422 (ni équipement ni trésor) |
+| `removeExposedItem` | `user`, `private_key`, `place` | 200 comme `getShowcase` (place vide : rien ne change) · 400 · 401 |
 | `healthcheck` | — | `{name, status, data, checks: [{name, status}]}` (checks de readiness : base, Redis) |
 | `forceSync` | — | 200 `{startedAt, durationMs, syncedUsers, errors}` (administration, voir « Synchronisation forcée ») |
 | `sendGift` | `title`, `reward`, `players` (optionnel), `expiresInDays` (optionnel) | 200 `{batch, sent}` · 400 avec la raison (administration, voir « Boîte à cadeaux ») |
@@ -125,7 +128,7 @@ Chaque lieu de l'histoire est sur la carte d'une **région** (`engine.story.regi
 - **Persistance** : la carte de chaque région vit dans la session Redis (`treasure_inc.story.<publicKey>`), écrite dans la table `user_story_maps` (`state` jsonb `{revealed, passes}`, une ligne par joueur et région) par la synchronisation (`sync`), comme l'équipement. Migration : `V024__story_maps.sql`.
 
 ### Cache « write-behind »
-L'état chaud des sessions de jeu (solde d'or et de gemmes, inventaire, équipement des personnages) vit dans **Redis** pour des temps de réponse très faibles.
+L'état chaud des sessions de jeu (solde d'or et de gemmes, inventaire, équipement des personnages, vitrine) vit dans **Redis** pour des temps de réponse très faibles.
 Un **job planifié** (Quarkus Scheduler) écrit périodiquement en base les sessions modifiées, puis évince les sessions inactives.
 Le compromis est assumé : peu d'écritures en base pendant le jeu, et une fenêtre de resynchronisation bornée et configurable.
 
@@ -713,6 +716,19 @@ Le journal du tutoriel (`tutorial`) :
 Requêtes : `getJournals`, `claimJournalStep` (`journal`, `step` ; l'id de la fin pour la dernière récompense),
 `presentJournal` (`journal` : le client l'a montré au joueur, une fois pour toutes).
 
+### Vitrine
+
+La salle des trophées du repaire a **10 places** où le joueur expose ses plus beaux objets, sans aucun bonus. On y met un
+équipement ou un trésor, pas ce qui se consomme (cartes au trésor, potions d'expérience ; les matières ne sont pas des objets).
+
+- **Hors de l'inventaire.** Comme un objet équipé, un objet exposé reste un objet du joueur mais quitte l'inventaire
+  (`ItemService.Shown`) : ni vendable, ni forgeable, ni utilisable, ni équipable tant qu'il n'est pas retiré (404).
+  Remplacer un objet rend l'ancien ; redemander ce qui est déjà en place ne change rien.
+- **Ni perdu, ni doublé.** La vitrine ne garde que des ids : l'objet lui-même ne bouge pas de la liste du joueur. Tout se fait
+  sous le verrou du joueur. Une place dont l'objet n'existe plus (vendu par un moteur plus ancien) est vide.
+- **Stockage.** Une ligne par joueur (`user_showcases`, `V036`), écrite par la synchronisation après les objets ; dans Redis,
+  `treasure_inc.showcase.<publicKey>`.
+
 ### Gemmes
 
 Les **gemmes** sont la monnaie premium du jeu, à côté de l'or (`money`). Un joueur commence avec 0 gemme.
@@ -915,6 +931,7 @@ src/main/java/.../engine
 ├── expedition  expéditions : creusage, envoi, obstacles, coffres, règles, noms générés
 ├── quest       quêtes quotidiennes et hebdomadaires, super-bonus : catalogue, tableaux des joueurs, récompenses, handlers
 ├── journal     journaux : catalogue, progression, récompenses, cache, persistance, handlers
+├── showcase    vitrine du repaire : objets exposés, cache, persistance, handlers
 ├── news        nouveautés : articles et images publiés depuis Maestro, copie Redis, persistance, handlers
 ├── shop        boutique : coffres mystère, équipements du jour, cartes au trésor, persistance, handlers
 ├── gift        boîte à cadeaux : envoi (Maestro), récupération, persistance, handlers

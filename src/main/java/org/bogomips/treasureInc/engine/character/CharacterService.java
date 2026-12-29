@@ -87,10 +87,11 @@ public class CharacterService {
      * Refused while the character, or the one that wears the item, is on an expedition.
      */
     public Uni<Result> equip(String publicKey, String privateKey, int num, int slot, int itemId) {
-        return change(publicKey, privateKey, num, Map.of(Metric.EQUIPS, 1), (crew, busy) -> items.list(publicKey).map(list -> {
+        return change(publicKey, privateKey, num, Map.of(Metric.EQUIPS, 1), (crew, busy) -> items.list(publicKey).flatMap(list -> items.isShownLocked(publicKey, itemId).map(shown -> {
             ItemInfo item = list.items().stream().filter(i -> i.id() == itemId).findFirst().orElse(null);
             Integer wearer = crew.wearer(itemId);
-            if (item == null || (wearer != null && wearer == num)) {
+            // an item of the showcase must be taken back first
+            if (item == null || shown || (wearer != null && wearer == num)) {
                 return Change.refused(Status.NOT_FOUND);
             }
             Integer itemSlot = Equipment.slot(item.stats());
@@ -100,7 +101,7 @@ public class CharacterService {
             // what a character took on an expedition stays with it until its chest is opened
             return wearer != null && busy.containsKey(wearer) ? Change.refused(Status.BUSY)
                     : Change.to(crew.without(itemId).with(num, slot, itemId));
-        }));
+        })));
     }
 
     /** Empties a slot of a character: the item goes back to the inventory. Nothing happens if the slot is empty. */
