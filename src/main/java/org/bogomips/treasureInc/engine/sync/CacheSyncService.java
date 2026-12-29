@@ -12,6 +12,7 @@ import org.bogomips.treasureInc.engine.journal.JournalStore;
 import org.bogomips.treasureInc.engine.material.MaterialStore;
 import org.bogomips.treasureInc.engine.shop.ShopStore;
 import org.bogomips.treasureInc.engine.showcase.ShowcaseStore;
+import org.bogomips.treasureInc.engine.stamp.StampStore;
 import org.bogomips.treasureInc.engine.story.StoryStore;
 import org.bogomips.treasureInc.engine.user.UserService.CachedSession;
 import org.bogomips.treasureInc.engine.user.UserService;
@@ -25,7 +26,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * Writes what only lives in Redis (user balances, generated items, equipment of the characters, maps of the story, shops of the day, materials, journals, showcases) to the database, and evicts idle sessions.
+ * Writes what only lives in Redis (user balances, generated items, equipment of the characters, maps of the story, shops of the day, materials, journals, showcases, stamps) to the database, and evicts idle sessions.
  * A session is synchronized when it has pending changes and its last synchronization is older than {@code maxAge}.
  * A session without pending changes and idle for longer than {@code sessionTtl} is removed from Redis.
  */
@@ -57,6 +58,9 @@ public class CacheSyncService {
     /** The items the players show; null in the tests that keep none. */
     @Inject
     ShowcaseStore showcases;
+    /** The stamps of the daily reward; null in the tests that keep none. */
+    @Inject
+    StampStore stamps;
 
     public CacheSyncService(UserService.Cache userCache, ItemService.Cache itemCache, UserService.Repository userRepository,
                             ItemService.Repository itemRepository, UserService.Lock lock, CrewStore crews,
@@ -167,6 +171,7 @@ public class CacheSyncService {
                 .flatMap(v -> materials == null ? Uni.createFrom().voidItem() : materials.evict(publicKey))
                 .flatMap(v -> journals == null ? Uni.createFrom().voidItem() : journals.evict(publicKey))
                 .flatMap(v -> showcases == null ? Uni.createFrom().voidItem() : showcases.evict(publicKey))
+                .flatMap(v -> stamps == null ? Uni.createFrom().voidItem() : stamps.evict(publicKey))
                 .flatMap(v -> userCache.evict(publicKey))
                 .invoke(() -> LOG.debugf("event=session_evicted user=%s idleLongerThan=%s", publicKey, sessionTtl));
     }
@@ -192,6 +197,8 @@ public class CacheSyncService {
                         .replaceWith(counts))
                 // after the items: the showcase only names them
                 .flatMap(counts -> (showcases == null ? Uni.createFrom().voidItem() : showcases.sync(publicKey, userId))
+                        .replaceWith(counts))
+                .flatMap(counts -> (stamps == null ? Uni.createFrom().voidItem() : stamps.sync(publicKey, userId))
                         .replaceWith(counts))
                 .flatMap(counts -> markSynced(publicKey, money, gems)
                         .invoke(() -> LOG.debugf("event=sync_done user=%s money=%d gems=%d itemsInserted=%d itemsUpdated=%d",

@@ -8,10 +8,10 @@ import java.util.Map;
 import java.util.random.RandomGenerator;
 
 /**
- * Which ore and which plants a game of the mine brings back: the client only counts ore and plants, the server draws
+ * Which ore and which plants a game of the mine brings back (and the ore of the daily reward): the client only counts ore and plants, the server draws
  * the kind of each unit it hands over, the rarer kinds being less likely (the weights of {@code engine.mine.drops}).
  */
-class MineDrops {
+public class MineDrops {
 
     private final int[] oreWeights;
     private final int[] plantWeights;
@@ -21,14 +21,14 @@ class MineDrops {
      * @param ore    one weight for each ore, from the most common to the rarest ({@link Materials#GRADES} of them)
      * @param plants one weight for each plant ({@link Materials#PLANT_KINDS} of them)
      */
-    MineDrops(List<Integer> ore, List<Integer> plants, RandomGenerator random) {
+    public MineDrops(List<Integer> ore, List<Integer> plants, RandomGenerator random) {
         this.oreWeights = checked("ore", ore, Materials.GRADES);
         this.plantWeights = checked("plants", plants, Materials.PLANT_KINDS);
         this.random = random;
     }
 
     /** The materials of this many units of ore and of plants, by key ("ore_1"...): only the kinds that came. */
-    Map<String, Integer> roll(int ore, int plants) {
+    public Map<String, Integer> roll(int ore, int plants) {
         Map<String, Integer> drawn = new LinkedHashMap<>();
         draw(drawn, oreWeights, ore, Materials::ore);
         draw(drawn, plantWeights, plants, Materials::plant);

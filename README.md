@@ -90,6 +90,8 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `getShowcase` | `user`, `private_key` | 200 `{places: 10, items: {"<place>": objet}}` (voir « Vitrine ») · 401 |
 | `exposeItem` | `user`, `private_key`, `place` (1 à 10), `item` (id) | 200 comme `getShowcase` · 400 · 401 · 404 (objet absent de l'inventaire, équipé ou déjà exposé ailleurs) · 422 (ni équipement ni trésor) |
 | `removeExposedItem` | `user`, `private_key`, `place` | 200 comme `getShowcase` (place vide : rien ne change) · 400 · 401 |
+| `getStamps` | `user`, `private_key` | 200 `{map, location, stamps, available, resetIn, won, lots, wheel}` (voir « Tampons ») · 401 |
+| `claimStamp` | `user`, `private_key`, `map`, `stamp` (1 à 7) | 200 comme `getStamps`, plus `{stamp, reward: {money, gems, materials, items}, money, gems, materials}` · 400 · 401 · 409 avec le chemin à jour, comme `getStamps` (déjà tamponné aujourd'hui, ou le chemin a changé) |
 | `healthcheck` | — | `{name, status, data, checks: [{name, status}]}` (checks de readiness : base, Redis) |
 | `forceSync` | — | 200 `{startedAt, durationMs, syncedUsers, errors}` (administration, voir « Synchronisation forcée ») |
 | `sendGift` | `title`, `reward`, `players` (optionnel), `expiresInDays` (optionnel) | 200 `{batch, sent}` · 400 avec la raison (administration, voir « Boîte à cadeaux ») |
@@ -128,7 +130,7 @@ Chaque lieu de l'histoire est sur la carte d'une **région** (`engine.story.regi
 - **Persistance** : la carte de chaque région vit dans la session Redis (`treasure_inc.story.<publicKey>`), écrite dans la table `user_story_maps` (`state` jsonb `{revealed, passes}`, une ligne par joueur et région) par la synchronisation (`sync`), comme l'équipement. Migration : `V024__story_maps.sql`.
 
 ### Cache « write-behind »
-L'état chaud des sessions de jeu (solde d'or et de gemmes, inventaire, équipement des personnages, vitrine) vit dans **Redis** pour des temps de réponse très faibles.
+L'état chaud des sessions de jeu (solde d'or et de gemmes, inventaire, équipement des personnages, vitrine, tampons) vit dans **Redis** pour des temps de réponse très faibles.
 Un **job planifié** (Quarkus Scheduler) écrit périodiquement en base les sessions modifiées, puis évince les sessions inactives.
 Le compromis est assumé : peu d'écritures en base pendant le jeu, et une fenêtre de resynchronisation bornée et configurable.
 
@@ -730,6 +732,38 @@ La salle des trophées du repaire a **10 places** où le joueur expose ses plus 
 - **Stockage.** Une ligne par joueur (`user_showcases`, `V036`), écrite par la synchronisation après les objets ; dans Redis,
   `treasure_inc.showcase.<publicKey>`.
 
+### Tampons
+
+La récompense quotidienne (`engine.stamps`) est un **chemin de 7 tampons**, un par jour ; le septième fait tourner la
+**grande roue**. Les lots et les chances sont dans la configuration ; le client affiche ceux qu'il reçoit.
+
+| Tampon | Lot |
+|---|---|
+| 1 | 2 000 pièces |
+| 2 | 20 minerais, sortes tirées comme à la mine (`engine.mine.drops`) |
+| 3 | 100 gemmes |
+| 4 | 1 potion d'expérience |
+| 5 | 5 000 pièces |
+| 6 | 1 équipement peu commun |
+| 7 | la grande roue |
+
+La roue a 8 parts, dans le sens horaire depuis le haut (chances en %, 100 en tout) : 500 gemmes 25, carte au trésor peu
+commune 22, 20 000 pièces 18, carte rare 3, 2 potions 14, 1 000 gemmes 7, équipement rare 10, carte épique 1. Les raretés
+sont exactes. Une configuration fausse (total différent de 100, rareté inconnue…) empêche le moteur de démarrer.
+
+- **Le jour** est celui du moteur, dans `engine.quests.zone`. Un jour raté ne coûte rien : le chemin avance au nombre de
+  jours de visite.
+- **Le chemin suivant.** Un chemin terminé reste affiché, avec la part gagnée (`won`, à partir de 0), jusqu'à minuit. Le
+  lendemain commence le suivant, sur la carte suivante (Mordak, Gardakan, Ondrakar, puis on recommence). Ce passage est
+  calculé à la lecture, qui n'enregistre rien.
+- **Une seule fois.** Le tampon est noté avant de donner le lot, sous le verrou du joueur. Le client envoie le chemin
+  (`map`, un numéro qui ne fait que grandir ; `location` est la carte) et le tampon qu'il voit : s'ils ne correspondent
+  plus, ou si le tampon du jour est pris, rien n'est donné et la réponse 409 porte l'état à jour.
+- **Tous les joueurs** commencent au premier tampon, anciens compris. Le moteur ne regarde pas le tutoriel : c'est le client
+  qui ne montre rien avant sa fin.
+- **Stockage.** Une ligne par joueur (`user_stamps`, `V037`), écrite par la synchronisation ; dans Redis,
+  `treasure_inc.stamps.<publicKey>`.
+
 ### Gemmes
 
 Les **gemmes** sont la monnaie premium du jeu, à côté de l'or (`money`). Un joueur commence avec 0 gemme.
@@ -933,6 +967,7 @@ src/main/java/.../engine
 ├── quest       quêtes quotidiennes et hebdomadaires, super-bonus : catalogue, tableaux des joueurs, récompenses, handlers
 ├── journal     journaux : catalogue, progression, récompenses, cache, persistance, handlers
 ├── showcase    vitrine du repaire : objets exposés, cache, persistance, handlers
+├── stamp       récompense quotidienne : chemin de tampons, grande roue, cache, persistance, handlers
 ├── news        nouveautés : articles et images publiés depuis Maestro, copie Redis, persistance, handlers
 ├── shop        boutique : coffres mystère, équipements du jour, cartes au trésor, persistance, handlers
 ├── gift        boîte à cadeaux : envoi (Maestro), récupération, persistance, handlers
