@@ -173,13 +173,26 @@ class CharacterTemplateTest {
     @Test
     void anEmptyTableIsFilledWithTheDefaults() {
         service.reload().await().indefinitely();
-        assertEquals(20, store.database.size());
+        assertEquals(21, store.database.size());
         assertEquals(CharacterCatalog.defaults(), List.copyOf(store.database.values()));
-        assertEquals(20, store.redis.size());
+        assertEquals(21, store.redis.size());
         assertTrue(store.database.values().stream().allMatch(c -> c.namePt() != null && !c.namePt().isBlank()));
         assertEquals("Malphas, a Chifruda", store.database.get(20).namePt());
         service.reload().await().indefinitely();
         assertEquals(1, store.saves, "written once");
+    }
+
+    @Test
+    void aNewCharacterIsAddedToTheTableWithoutTouchingTheOthers() {
+        service.reload().await().indefinitely();
+        Info changed = new Info(5, "Maëlle", Rank.D, null, 9, 9, 9, 9, List.of(), List.of());
+        store.database.put(5, changed);
+        store.database.remove(21);
+        service.reload().await().indefinitely();
+        assertEquals("Corvina la comtesse corbeau", store.database.get(21).name());
+        assertEquals("Corvina, a condessa corvo", store.database.get(21).namePt());
+        assertEquals("crew_raven_countess", store.redis.get(20).get("sprite"));
+        assertEquals(changed, store.database.get(5));
     }
 
     @Test
@@ -192,7 +205,7 @@ class CharacterTemplateTest {
         assertEquals("Malphas", store.database.get(20).name());
         assertEquals("Malphas", store.redis.get(19).get("name"));
         assertEquals(Map.of("for", 11, "con", 11, "agi", 11, "luk", 11), Leveling.stats(CharacterCatalog.get(20), 1, 1));
-        assertEquals(20, CharacterCatalog.all().size());
+        assertEquals(21, CharacterCatalog.all().size());
     }
 
     @Test
@@ -232,16 +245,16 @@ class CharacterTemplateTest {
     void failedStartupPublicationIsRetried() {
         store.failedWrites = 1;
         assertThrows(IllegalStateException.class, () -> service.reload().await().indefinitely());
-        assertEquals(20, store.database.size());
+        assertEquals(21, store.database.size());
         service.refresh().await().indefinitely();
         assertEquals(0, store.reads);
-        assertEquals(20, store.redis.size());
+        assertEquals(21, store.redis.size());
     }
 
     @Test
     void theAdministrationNeitherAddsNorBreaksCharacters() throws Exception {
         service.reload().await().indefinitely();
-        assertEquals(404, call("save", malphas("[]").replace("\"num\":20", "\"num\":21")).get("status").asInt());
+        assertEquals(404, call("save", malphas("[]").replace("\"num\":20", "\"num\":22")).get("status").asInt());
         JsonNode bad = call("save", malphas("[{\"duplicates\":2,\"skill\":\"riposte\"}]"));
         assertEquals(400, bad.get("status").asInt());
         assertTrue(bad.get("message").asText().contains("twice"), bad.toString());
@@ -252,7 +265,7 @@ class CharacterTemplateTest {
     void theListHasWhatTheAdministrationNeeds() throws Exception {
         JsonNode r = call("list", "{}");
         assertEquals(200, r.get("status").asInt());
-        assertEquals(20, r.at("/payload/characters").size());
+        assertEquals(21, r.at("/payload/characters").size());
         assertEquals("crew_horned_adventurer", r.at("/payload/characters/19/sprite").asText());
         assertEquals("thorns_1", r.at("/payload/characters/19/tiers/1/skill").asText());
         assertEquals("SSS", r.at("/payload/ranks/0/rank").asText());

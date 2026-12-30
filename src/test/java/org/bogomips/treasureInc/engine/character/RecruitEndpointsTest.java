@@ -227,8 +227,8 @@ class RecruitEndpointsTest {
     // ---- catalog
 
     @Test
-    void theCatalogHasTwentyCharactersOfEveryRank() {
-        assertEquals(20, CharacterCatalog.all().size());
+    void theCatalogHasTwentyOneCharactersOfEveryRank() {
+        assertEquals(21, CharacterCatalog.all().size());
         Set<String> names = new HashSet<>();
         Map<Rank, Integer> byRank = new EnumMap<>(Rank.class);
         for (Info c : CharacterCatalog.all()) {
@@ -237,7 +237,7 @@ class RecruitEndpointsTest {
         }
         assertEquals(Rank.values().length, byRank.size(), "every rank can be drawn: " + byRank);
         assertNull(CharacterCatalog.get(0));
-        assertNull(CharacterCatalog.get(21));
+        assertNull(CharacterCatalog.get(22));
         assertEquals("Kentucky Johanes", CharacterCatalog.get(1).name());
     }
 

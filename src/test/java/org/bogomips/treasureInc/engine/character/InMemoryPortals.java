@@ -56,15 +56,16 @@ class InMemoryPortals implements PortalService.Repository, PortalService.Mirror 
     }
 
     /**
-     * The portal of update_011_portals.sql: every character of the catalog, the usual chance of a rank shared out
-     * equally between the characters of this rank.
+     * The portal of V011__portals.sql: the characters of the catalog at that time (1 to 20, a newer one is not in this
+     * portal), the usual chance of a rank shared out equally between the characters of this rank.
      */
     static Portal masterpack() {
+        List<Info> characters = CharacterCatalog.all().subList(0, 20);
         Map<Rank, Long> perRank = new LinkedHashMap<>();
-        for (Info c : CharacterCatalog.all()) {
+        for (Info c : characters) {
             perRank.merge(c.rank(), 1L, Long::sum);
         }
-        List<Portal.Entry> entries = CharacterCatalog.all().stream()
+        List<Portal.Entry> entries = characters.stream()
                 .map(c -> new Portal.Entry(c.num(),
                         (int) (c.rank().weight() * (long) Portal.TOTAL_WEIGHT / Rank.TOTAL_WEIGHT / perRank.get(c.rank()))))
                 .toList();

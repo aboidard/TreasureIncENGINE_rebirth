@@ -224,7 +224,11 @@ public final class CharacterCatalog {
                     Skill.LAST_STAND_1),
             character(20, "Malphas le Cornu", "Malphas, a Chifruda", Rank.SSS, "crew_horned_adventurer", 22, 22, 18, 26,
                     List.of(Skill.LAST_STAND_1, Skill.SECOND_WIND_1, Skill.RIPOSTE_1, Skill.REGENERATION_1, Skill.LOOTER_1),
-                    Skill.THORNS_1, Skill.BERSERK_1));
+                    Skill.THORNS_1, Skill.BERSERK_1),
+            character(21, "Corvina la comtesse corbeau", "Corvina, a condessa corvo", Rank.SS,
+                    "crew_raven_countess", 16, 14, 16, 16,
+                    List.of(Skill.DOUBLE_STRIKE_1, Skill.DODGE_1, Skill.POISON_1, Skill.WAR_CRY_1), Skill.SWIFT_1,
+                    Skill.AMBUSH_1));
 
     /** Never empty, numbered from 1 without a gap. */
     private static volatile List<Info> current = DEFAULTS;
