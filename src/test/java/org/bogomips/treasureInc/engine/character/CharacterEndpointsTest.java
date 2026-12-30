@@ -429,7 +429,7 @@ class CharacterEndpointsTest {
         assertEquals(400, call(h, PRIV, "\"character\":1,\"item\":" + SWORD).get("status").asInt());
         assertEquals(400, call(h, PRIV, "\"character\":1,\"slot\":3").get("status").asInt());
         assertEquals(400, equip(0, 3, SWORD).get("status").asInt());
-        assertEquals(400, equip(21, 3, SWORD).get("status").asInt(), "no such character");
+        assertEquals(400, equip(22, 3, SWORD).get("status").asInt(), "no such character");
         assertEquals(404, equip(4, 3, SWORD).get("status").asInt(), "a character the user does not have");
         assertEquals(400, equip(1, 0, SWORD).get("status").asInt());
         assertEquals(400, equip(1, 10, SWORD).get("status").asInt());
@@ -461,7 +461,7 @@ class CharacterEndpointsTest {
         assertEquals(401, call(h, "bad", "\"character\":1,\"slot\":3").get("status").asInt());
         assertEquals(400, call(h, PRIV, "\"slot\":3").get("status").asInt());
         assertEquals(400, call(h, PRIV, "\"character\":1").get("status").asInt());
-        assertEquals(400, unequip(21, 3).get("status").asInt());
+        assertEquals(400, unequip(22, 3).get("status").asInt());
         assertEquals(404, unequip(4, 3).get("status").asInt(), "a character the user does not have");
         assertEquals(400, unequip(1, 10).get("status").asInt());
     }

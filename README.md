@@ -591,7 +591,18 @@ L'admin propose la même répartition pour un nouveau portail (`rankRates` de `l
   client n'a aucune de ces valeurs en dur.
 - Il n'y a pas de garantie (« pity ») : chaque tirage est indépendant.
 
-Ajouter un personnage : une ligne dans `CharacterCatalog` (les numéros ne changent jamais) et son portrait dans le client.
+Ajouter un personnage (21 aujourd'hui) :
+
+1. **Moteur** : une ligne à la fin de `CharacterCatalog.DEFAULTS` (les numéros ne changent jamais). Pas de migration : au
+   démarrage, le moteur écrit dans `game_characters` ceux qui y manquent, sans toucher aux autres.
+2. **Client** : sa planche (`Assets/import/crew/<sprite>.png`, 12 cases de 48x64), son dormeur
+   (`Assets/Sprites/Repaire/Dormeurs/<sprite>.png`), son portrait (case 1) et son profil (case 7) à la fin des deux listes
+   de `Resources/CharacterPortraits.asset`, sa feuille dans `Sprites/Repaire/RepaireCrew.asset`, et ses noms anglais et
+   portugais (`tools/i18n-names.js`, `tools/i18n-names-pt.json`).
+3. **Web** : son image `public/assets/characters/<sprite>.png` (48x64) et `data/characterNames.json`
+   (`node scripts/sync-item-texts.js`).
+4. **Portail** : il n'entre dans aucun portail tout seul. L'ajouter à un portail depuis l'admin une fois le client publié :
+   un client plus ancien lui donne le portrait d'un autre personnage.
 
 Les migrations sont jouées par **Flyway** : un Job Kubernetes (hook ArgoCD `PreSync`, image publique `redgate/flyway`, scripts clonés du dépôt au tag de la release) passe `flyway migrate` avant le déploiement du moteur ; si une migration échoue, le sync s'arrête et rien n'est déployé. Règles : un script `VNNN__nom.sql` par changement, jamais modifié une fois joué, sans `BEGIN`/`COMMIT`, rétrocompatible avec la version précédente du moteur (ajouter avant de supprimer). Une base existante doit être baselinée une fois (`flyway baseline -baselineVersion=025`), ainsi qu'une base neuve créée avec `create_db.sql`. `check_migrations.sql` dit quelles migrations une base a déjà.
 
