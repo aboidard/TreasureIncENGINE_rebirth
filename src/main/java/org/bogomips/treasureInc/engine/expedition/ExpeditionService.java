@@ -397,7 +397,7 @@ class ExpeditionService implements UserService.UnderWay {
                     ExpeditionConfig.Timing timing = rules.timing();
                     Expedition timed = expedition.withTiming(ExpeditionTiming.ofRaid(fight, timing),
                             timing.toleranceMs());
-                    return drawRaidChest(publicKey, timed).flatMap(drawn -> {
+                    return drawRaidChest(publicKey, timed, Boss.loot(event.boss())).flatMap(drawn -> {
                         RaidStart raid = new RaidStart(new StartResult(SpendResult.Status.OK, drawn, user.money(),
                                 false, false, null, false), boss, fight, ItemService.bestRarity(drawn.loot()));
                         return store.put(publicKey, drawn)
@@ -413,12 +413,15 @@ class ExpeditionService implements UserService.UnderWay {
     /**
      * The chest of a raid, drawn when the party leaves: the items of the event, those the luck charms of the
      * characters add, and the item of at least the rarity the event promises. Empty when the boss won.
+     *
+     * @param bossLoot the chances of each rarity in the chest of this boss (see {@link Boss#loot}); null: those of the
+     *                 level of the raid
      */
-    private Uni<Expedition> drawRaidChest(String publicKey, Expedition expedition) {
+    private Uni<Expedition> drawRaidChest(String publicKey, Expedition expedition, List<Integer> bossLoot) {
         if (expedition.completed() < RAID_FLOORS) {
             return Uni.createFrom().item(expedition.withLoot(List.of()));
         }
-        List<Integer> loot = lootOf(expedition);
+        List<Integer> loot = bossLoot == null ? lootOf(expedition) : bossLoot;
         Uni<Integer> lucky = expedition.itemCount() > 0 ? luckyItems(publicKey, expedition) : Uni.createFrom().item(0);
         return lucky.map(bonus -> {
             List<ItemInfo> chest = new ArrayList<>(items.roll(expedition.itemCount() + bonus, loot));

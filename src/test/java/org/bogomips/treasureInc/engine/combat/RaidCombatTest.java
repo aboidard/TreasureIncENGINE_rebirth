@@ -111,6 +111,138 @@ class RaidCombatTest {
         assertEquals(100, Boss.xpPercent(null));
     }
 
+    /** A boss of this life and attack that shuts itself in like the crabe-coffre; smashEvery 0: no big blow. */
+    private static Boss shelled(int hp, int attack, int smashEvery) {
+        return new Boss("test", "Test", hp, attack, 0, 2600, smashEvery, 150, 1500, 0, 125, 115, 0, 0,
+                new Boss.Shell(8_000, 11_000, 4_000, 15, 3_000, 150));
+    }
+
+    private static List<Event> hitsBy(Result result, String by) {
+        return of(result, Event.HIT).stream().filter(e -> e.by().equals(by)).toList();
+    }
+
+    @Test
+    void theCrabeCoffreShutsItselfInThenComesOutDazed() {
+        Fighter hero = Fighter.of(47, 200, 0, 0, Set.of());
+        Result r = RaidCombat.fight(List.of(hero, hero), shelled(1_000_000, 10, 0), UNLUCKY);
+        List<Event> shells = of(r, Event.SHELL);
+        List<Event> unshells = of(r, Event.UNSHELL);
+        assertEquals(8_000, shells.get(0).time());
+        assertEquals(4_000, shells.get(0).amount(), "the client knows how long it stays in");
+        assertEquals(12_000, unshells.get(0).time());
+        assertEquals(3_000, unshells.get(0).amount(), "and how long it is dazed");
+        assertEquals(23_000, shells.get(1).time(), "11 s after it came out");
+        assertEquals(27_000, unshells.get(1).time());
+        assertEquals(-1, shells.get(0).hero());
+        assertFalse(shells.get(0).toMap().containsKey("hero"));
+
+        // out of its shell 100, in it 15, dazed 150, then 100 again
+        assertEquals(100, hero.attack());
+        for (Event hit : hitsBy(r, RaidCombat.CHARACTER)) {
+            int t = hit.time();
+            // the characters hit before the boss acts: on the very moment it shuts itself in or comes out, as before
+            int expected = t <= 8_000 ? 100 : t <= 12_000 ? 15 : t < 15_000 ? 150 : t <= 23_000 ? 100 : -1;
+            if (expected > 0) {
+                assertEquals(expected, hit.amount(), "at " + t);
+            }
+        }
+        assertTrue(hitsBy(r, RaidCombat.BOSS).stream().noneMatch(e -> e.time() >= 8_000 && e.time() < 15_000),
+                "no attack in its shell nor dazed");
+        assertEquals(15_000, hitsBy(r, RaidCombat.BOSS).stream().mapToInt(Event::time).filter(t -> t > 8_000).min()
+                .orElseThrow(), "it attacks as soon as it recovers");
+    }
+
+    @Test
+    void theShellWeakensThePoisonTooButNeverBelowOne() {
+        Fighter poisoner = Fighter.of(47, 200, 0, 0, Set.of(Skill.POISON_1));
+        Result r = RaidCombat.fight(List.of(poisoner), shelled(1_000_000, 1, 0), rolling(0));
+        List<Event> poison = r.events().stream().filter(e -> e.skill() == Family.POISON && e.type().equals(Event.HIT))
+                .toList();
+        int open = poison.stream().filter(e -> e.time() < 8_000).mapToInt(Event::amount).max().orElseThrow();
+        int closed = poison.stream().filter(e -> e.time() > 8_000 && e.time() < 12_000).mapToInt(Event::amount).max()
+                .orElseThrow();
+        assertEquals(Math.max(1, Math.round(open * 0.15f)), closed);
+
+        Fighter weak = Fighter.of(0, 200, 0, 0, Set.of());
+        Result scratches = RaidCombat.fight(List.of(weak), new Boss("test", "Test", 1_000_000, 1, 1000, 2600, 0, 150,
+                1500, 0, 125, 115, 0, 0, new Boss.Shell(8_000, 11_000, 4_000, 15, 3_000, 150)), UNLUCKY);
+        assertTrue(hitsBy(scratches, RaidCombat.CHARACTER).stream().allMatch(e -> e.amount() >= 1));
+    }
+
+    @Test
+    void theCrabeCoffreNeverShutsItselfInWhileItChargesItsBlow() {
+        Fighter tank = Fighter.of(0, 500, 0, 0, Set.of());
+        int waited = 0;
+        for (int smashEvery = 1; smashEvery <= 4; smashEvery++) {
+            Result r = RaidCombat.fight(List.of(tank, tank, tank), shelled(1_000_000, 20, smashEvery), UNLUCKY);
+            boolean charging = false;
+            boolean shut = false;
+            for (Event e : r.events()) {
+                switch (e.type()) {
+                    case Event.CHARGE -> {
+                        assertFalse(shut, "it charges nothing in its shell");
+                        charging = true;
+                    }
+                    case Event.SMASH -> charging = false;
+                    case Event.SHELL -> {
+                        assertFalse(charging, "it waits until its blow fell");
+                        shut = true;
+                    }
+                    case Event.UNSHELL -> shut = false;
+                    default -> {
+                    }
+                }
+            }
+            waited += of(r, Event.SHELL).get(0).time() > 8_000 ? 1 : 0;
+        }
+        assertTrue(waited > 0, "one of these fights made it wait");
+    }
+
+    @Test
+    void theOtherBossesHaveNoShell() {
+        for (String kind : List.of(Boss.FULBUBULG, Boss.POULE_PHOQUE)) {
+            assertNull(Boss.of(kind, 2, 3).shell());
+            assertNull(Boss.loot(kind), "their chests have the chances of the level of the raid");
+            Result r = RaidCombat.fight(List.of(S20_EPIC, S20_EPIC, S20_EPIC), Boss.of(kind, 2, 3), new Random(5));
+            assertTrue(of(r, Event.SHELL).isEmpty() && of(r, Event.UNSHELL).isEmpty());
+        }
+        assertNull(Boss.loot(null));
+    }
+
+    @Test
+    void theCrabeCoffreIsMadeForThreeCharactersOfLevelTwelve() {
+        Boss boss = Boss.of(Boss.CRABE_COFFRE, 2, 3);
+        assertEquals("crabe_coffre", boss.kind());
+        assertEquals(6400, boss.hp());
+        assertEquals(82, boss.attack());
+        assertEquals(15, boss.defense());
+        assertEquals(new Boss.Shell(8_000, 11_000, 4_000, 15, 3_000, 150), boss.shell());
+        assertEquals(150, Boss.xpPercent(Boss.CRABE_COFFRE));
+        assertEquals(List.of(0, 900, 100, 0, 0), Boss.loot(Boss.CRABE_COFFRE), "uncommon, one out of ten rare");
+        // level 12 of rank B, with the average stats of 9 common, uncommon or rare items (without their skills)
+        Fighter common = Fighter.of(23, 26, 10, 20, Set.of());
+        Fighter uncommon = Fighter.of(31, 38, 14, 33, Set.of());
+        Fighter rare = Fighter.of(43, 56, 20, 52, Set.of());
+        Fighter weaker = Fighter.of(23, 29, 15, 33, Set.of());
+        Random random = new Random(42);
+        int commonWins = 0;
+        int uncommonWins = 0;
+        int weakerWins = 0;
+        int rareWins = 0;
+        for (int i = 0; i < 300; i++) {
+            weakerWins += RaidCombat.fight(List.of(weaker, weaker, weaker), boss, random).win() ? 1 : 0;
+            commonWins += RaidCombat.fight(List.of(common, common, common), boss, random).win() ? 1 : 0;
+            uncommonWins += RaidCombat.fight(List.of(uncommon, uncommon, uncommon), boss, random).win() ? 1 : 0;
+            Result fight = RaidCombat.fight(List.of(rare, rare, rare), boss, random);
+            rareWins += fight.win() ? 1 : 0;
+            assertTrue(of(fight, Event.FETTER).isEmpty(), "it never fetters anyone");
+        }
+        assertEquals(0, commonWins, "in common equipment they lose");
+        assertTrue(uncommonWins > 240, "in uncommon equipment they mostly win: " + uncommonWins);
+        assertTrue(weakerWins < 60, "rank C in uncommon equipment mostly loses: " + weakerWins);
+        assertTrue(rareWins > 290, "in rare equipment they nearly always win: " + rareWins);
+    }
+
     @Test
     void theHealingAuraHealsTheWholePartyEveryFifteenSeconds() {
         Boss boss = new Boss("test", "Test", 1_000_000, 40, 0, 2000, 0, 150, 1500, 0, 140, 125, 0, 0);

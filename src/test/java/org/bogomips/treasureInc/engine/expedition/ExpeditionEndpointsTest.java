@@ -583,6 +583,43 @@ class ExpeditionEndpointsTest {
     }
 
     @Test
+    void theCrabeCoffreGivesTwoUncommonItemsOneOutOfTenRare() throws Exception {
+        // level 1: the armed beginners beat it; the chances of its chest are its own, whatever the level
+        events.save(new GameEvent("crabe", "Raid du Crabe-coffre", null, null, 1, "mine", 1, 0, 0, 2, 0, null, null,
+                true, 0, null, null, null, null, null, GameEvent.RAID, 3, "crabe_coffre", null)).await().indefinitely();
+        armParty();
+        int rare = 0;
+        int total = 0;
+        for (int i = 0; i < 500; i++) {
+            JsonNode sent = startRaid("crabe", "[1,2,3]");
+            assertEquals(200, sent.get("status").asInt(), sent.toString());
+            assertTrue(sent.at("/payload/raid/win").asBoolean());
+            JsonNode chest = open(sent.at("/payload/expeditionId").asText());
+            assertEquals(2, chest.at("/payload/items").size());
+            for (JsonNode item : chest.at("/payload/items")) {
+                String rarity = item.get("rarity").asText();
+                assertTrue(rarity.equals("uncommon") || rarity.equals("rare"), rarity);
+                rare += rarity.equals("rare") ? 1 : 0;
+                total++;
+            }
+        }
+        // 1000 items: 100 rare ones expected, 9.5 of standard deviation
+        assertEquals(1000, total);
+        assertTrue(rare > 50 && rare < 150, "one out of ten: " + rare);
+    }
+
+    @Test
+    void theCrabeCoffreGivesHalfMoreExperienceThanAnExpedition() throws Exception {
+        events.save(new GameEvent("crabe", "Raid du Crabe-coffre", null, null, 1, "mine", 1, 0, 0, 2, 0, null, null,
+                true, 0, null, null, null, null, null, GameEvent.RAID, 3, "crabe_coffre", null)).await().indefinitely();
+        armParty();
+        JsonNode sent = startRaid("crabe", "[1,2,3]");
+        for (JsonNode xp : open(sent.at("/payload/expeditionId").asText()).at("/payload/xps")) {
+            assertEquals(150, xp.get("gained").asInt(), "an expedition of 10 floors at level 1 gives 100");
+        }
+    }
+
+    @Test
     void aPartyBeatenByTheBossBringsBackAnEmptyChest() throws Exception {
         events.save(raid("gardakan", 3)).await().indefinitely();
         JsonNode sent = startRaid("gardakan", "[1,2,3]");

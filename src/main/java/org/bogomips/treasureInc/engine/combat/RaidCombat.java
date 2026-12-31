@@ -15,7 +15,7 @@ import java.util.random.RandomGenerator;
  * <p>
  * Each character attacks every "interval" milliseconds; the boss hits one of those still standing, at random, and
  * every {@link Boss#smashEvery} attacks charges a blow that strikes them all, and now and then fetters one of them,
- * who cannot attack for a while (see {@link Boss}). A character whose
+ * who cannot attack for a while, or shuts itself in its shell (see {@link Boss}). A character whose
  * life falls to zero is out of the fight. The party wins when the boss dies; it loses when every character fell, or
  * after {@value #MAX_DURATION} ms.
  * <p>
@@ -101,12 +101,19 @@ public final class RaidCombat extends Fight {
         private boolean rage;
         /** When the boss fetters a character next; 0 when it never does. */
         private int nextFetter;
+        /** When the boss shuts itself in its shell next; 0 when it never does, or while it is in. */
+        private int nextShell;
+        /** When the boss comes out of its shell; 0 when it is not in. */
+        private int shellUntil;
+        /** Until when the boss is dazed, once out of its shell. */
+        private int dazedUntil;
 
         BossSide(Boss boss) {
             this.boss = boss;
             this.hp = boss.hp();
             this.nextAttack = boss.interval();
             this.nextFetter = boss.fetterEvery() > 0 && boss.fetterMs() > 0 ? boss.fetterEvery() / 2 : 0;
+            this.nextShell = boss.shell() == null ? 0 : boss.shell().firstMs();
         }
 
         @Override
@@ -125,6 +132,14 @@ public final class RaidCombat extends Fight {
             }
             if (alive() && nextFetter > 0 && time >= nextFetter) {
                 fetter();
+            }
+            if (shellUntil > 0 && time >= shellUntil) {
+                comeOut();
+            } else if (nextShell > 0 && time >= nextShell && smashAt == 0) {
+                shutIn();
+            }
+            if (shellUntil > 0) {
+                return;
             }
             if (alive() && smashAt > 0 && time >= smashAt) {
                 smash();
@@ -187,14 +202,41 @@ public final class RaidCombat extends Fight {
             eachStanding(hero -> strike(hero, boss.smashPercent()));
         }
 
+        /** The boss shuts itself in its shell: it does not attack until it comes out. */
+        private void shutIn() {
+            nextShell = 0;
+            shellUntil = time + boss.shell().closedMs();
+            alone(Event.SHELL, boss.shell().closedMs());
+        }
+
+        /** The boss comes out of its shell, dazed: its next attack waits until it recovers. */
+        private void comeOut() {
+            shellUntil = 0;
+            dazedUntil = time + boss.shell().dazedMs();
+            nextShell = time + boss.shell().everyMs();
+            nextAttack = Math.max(nextAttack, dazedUntil);
+            alone(Event.UNSHELL, boss.shell().dazedMs());
+        }
+
+        /** What the boss suffers of this damage: hardly any in its shell, more while it is dazed. */
+        private int felt(int damage) {
+            int percent = shellUntil > 0 ? boss.shell().closedPercent()
+                    : time < dazedUntil ? boss.shell().dazedPercent() : 100;
+            return percent == 100 || damage <= 0 ? damage : (int) Math.max(1, Math.round(damage * percent / 100.0));
+        }
+
         /** An event that concerns no character. */
         private void alone(String type) {
-            events.add(new Event(time, type, BOSS, -1, null, 0, false, -1, hp));
+            alone(type, 0);
+        }
+
+        private void alone(String type, int amount) {
+            events.add(new Event(time, type, BOSS, -1, null, amount, false, -1, hp));
         }
 
         @Override
         public int struck(Blow blow) {
-            int damage = Math.min(hp, blow.damage(boss.defense()));
+            int damage = Math.min(hp, felt(blow.damage(boss.defense())));
             hp -= damage;
             hit(blow.by(), this, blow.skill(), damage, blow.critical());
             return damage;
@@ -202,7 +244,7 @@ public final class RaidCombat extends Fight {
 
         @Override
         public void suffer(int damage, Hero by, Family skill) {
-            int done = Math.min(hp, damage);
+            int done = Math.min(hp, felt(damage));
             hp -= done;
             hit(by, this, skill, done, false);
         }
@@ -271,13 +313,14 @@ public final class RaidCombat extends Fight {
      * @param time   milliseconds since the fight started
      * @param type   {@link #HIT}, {@link #HEAL}, {@link #DODGE}, {@link #SKILL} (a skill used, with no hit),
      *               {@link #DOWN} (a character fell), {@link #CHARGE} (the boss starts charging its blow),
-     *               {@link #SMASH} (the blow falls: the hits on each character follow), {@link #RAGE} or
-     *               {@link #FETTER} (the character cannot attack for "amount" ms)
+     *               {@link #SMASH} (the blow falls: the hits on each character follow), {@link #RAGE},
+     *               {@link #FETTER} (the character cannot attack for "amount" ms), {@link #SHELL} (the boss shuts
+     *               itself in for "amount" ms) or {@link #UNSHELL} (it comes out, dazed for "amount" ms)
      * @param by     who did it: {@link RaidCombat#CHARACTER} or {@link RaidCombat#BOSS}
      * @param hero   the index of the character concerned in the party: the one who acts, or the one the boss hits;
      *               -1 for what concerns the boss alone
      * @param skill  the skill of the character it comes from; null for a plain hit
-     * @param amount the damage of a hit, the life of a heal
+     * @param amount the damage of a hit, the life of a heal, the milliseconds of a fetter or of a shell
      * @param hp     the life of that character afterwards; -1 when no character is concerned
      * @param bossHp the life of the boss afterwards
      */
@@ -294,6 +337,10 @@ public final class RaidCombat extends Fight {
         public static final String RAGE = "rage";
         /** The boss fetters a character: it cannot attack for "amount" ms. */
         public static final String FETTER = "fetter";
+        /** The boss shuts itself in its shell for "amount" ms: it does not attack and hardly feels the hits. */
+        public static final String SHELL = "shell";
+        /** The boss comes out of its shell, dazed for "amount" ms: it does not attack and feels the hits more. */
+        public static final String UNSHELL = "unshell";
 
         public Map<String, Object> toMap() {
             Map<String, Object> m = new LinkedHashMap<>();

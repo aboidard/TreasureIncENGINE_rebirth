@@ -521,8 +521,8 @@ envoyé qu'une fois, dans la réponse de `startExpedition`.
 Un évènement de type `raid` (champ `kind` de `game_events`, `expedition` par défaut) n'a pas d'étages : un **groupe** de
 `partySize` personnages différents (3 pour l'instant, 6 au plus) affronte ensemble un **boss** (`boss`), en un seul
 combat (`RaidCombat`), décidé par le moteur à l'envoi comme une expédition. Les personnages du groupe sont tous occupés
-jusqu'à l'ouverture du coffre. Deux raids : « Raid à Gardakan » (`V021__raids.sql`) et « Raid du Poule-phoque »
-(`V031__raid_poule_phoque.sql`).
+jusqu'à l'ouverture du coffre. Trois raids : « Raid à Gardakan » (`V021__raids.sql`), « Raid du Poule-phoque »
+(`V031__raid_poule_phoque.sql`) et « Raid du Crabe-coffre » (`V040__raid_crabe_coffre.sql`).
 
 - **Le boss** (`Boss`) : Fulbubulg le terrible (`fulbubulg`), troll des cavernes. Sa vie, son attaque et sa défense sont
   en pourcentage d'un monstre moyen du premier étage du niveau du raid (1 813 %, 67 %, 67 %) ; sa vie est donnée pour
@@ -534,6 +534,14 @@ jusqu'à l'ouverture du coffre. Deux raids : « Raid à Gardakan » (`V021__raid
   victoire sur deux). Dans ce même équipement, trois rangs B gagnent presque toujours ; en équipement commun, trois
   rangs C perdent. Pas d'entrave, rage plus faible (20 % plus vite, 10 % plus fort). Son raid donne un objet au moins
   peu commun.
+- **Crabe-coffre** (`crabe_coffre`) : le boss du niveau 2 (3 077 %, 241 %, 188 %), soit 6 400 points de vie, 82 d'attaque,
+  15 de défense, pour trois personnages de niveau 12. Avec un équipement complet tiré au hasard et ses compétences,
+  trois rangs B de niveau 12 gagnent environ 86 fois sur 100 en peu commun, toujours en rare, jamais en commun ; trois
+  rangs C perdent presque toujours en peu commun. Pas d'entrave, rage à 25 % plus vite et 15 % plus fort.
+- **Coquille** (`Boss.Shell`, Crabe-coffre seulement) : à 8 s, puis 11 s après chaque sortie, il s'enferme 4 s
+  (`shell`) : il n'attaque pas et ne subit que 15 % des dégâts, poison compris (1 au moins). Quand il ressort
+  (`unshell`), il est sonné 3 s : il n'attaque pas et subit 150 % des dégâts ; il attaque dès qu'il se reprend. Il ne
+  s'enferme pas pendant qu'il charge son gros coup : il attend que le coup soit tombé.
 - **Cible** : chaque attaque frappe un personnage encore debout, au hasard.
 - **Gros coup** : toutes les 4 attaques, le boss charge 1,5 s (événement `charge`), puis frappe tous les personnages
   debout à 150 % de son attaque (`smash`, suivi d'un `hit` par personnage).
@@ -546,7 +554,9 @@ jusqu'à l'ouverture du coffre. Deux raids : « Raid à Gardakan » (`V021__raid
 - **Récompenses** : si le boss meurt, le coffre contient l'or, les gemmes et les `rewardItems` objets de l'évènement
   (tirés comme un coffre du même niveau), ce qu'ajoutent les porte-bonheur de tout le groupe, et un objet d'au moins la
   rareté `rewardMinRarity` (les chances des raretés inférieures sont reportées sur les autres). Chaque personnage gagne
-  l'expérience de 10 étages du niveau du raid, le double contre le Poule-phoque (`Boss.xpPercent`). Si le groupe
+  l'expérience de 10 étages du niveau du raid, le double contre le Poule-phoque, moitié plus contre le Crabe-coffre
+  (`Boss.xpPercent`). Un boss peut avoir ses propres chances de rareté (`Boss.loot`), à la place de celles du niveau :
+  chaque objet du Crabe-coffre est peu commun (90 %) ou rare (10 %), jamais mieux, ceux des porte-bonheur aussi. Si le groupe
   perd, le coffre est vide mais chaque personnage gagne quand même un peu d'expérience : la moitié de celle d'une
   victoire, au prorata de la vie enlevée au boss (`RAID_LOST_XP_PERCENT`).
 - **Durée** : 3 s d'arrivée du groupe, le combat, puis 2,5 s (ou la pause de la mort) : rien à accélérer.
@@ -557,9 +567,9 @@ jusqu'à l'ouverture du coffre. Deux raids : « Raid à Gardakan » (`V021__raid
 Réponse de `startRaid` : `raid` vaut `{boss: {kind, name, hp, attack, defense, interval, smashEvery, chargeMs,
 ragePercent, fetterMs}, party: [{character, maxHp, hpEnd}], win, duration, bossHp, events, chest}` (`chest` : meilleure rareté du
 coffre, `null` s'il est vide). Un événement : `{t, type, by, hero, skill, amount, crit, hp, bossHp}` ; `type` vaut `hit`,
-`heal`, `dodge`, `skill`, `down`, `charge`, `smash`, `rage` ou `fetter` ; `by` vaut `c` (personnage) ou `m` (boss) ; `hero` est
+`heal`, `dodge`, `skill`, `down`, `charge`, `smash`, `rage`, `fetter`, `shell` ou `unshell` (`amount` = durée en ms) ; `by` vaut `c` (personnage) ou `m` (boss) ; `hero` est
 l'indice du personnage concerné dans `party` (celui qui agit, ou celui que le boss frappe ; absent pour `charge`,
-`smash`, `rage`) et `hp` sa vie après l'événement. À l'ouverture du coffre (`generateItemsForUser`), `xps` donne
+`smash`, `rage`, `shell`, `unshell`) et `hp` sa vie après l'événement. À l'ouverture du coffre (`generateItemsForUser`), `xps` donne
 l'expérience de chaque personnage du groupe (`xp` : celle du premier) et `characters` le groupe.
 
 ### Recrutement
