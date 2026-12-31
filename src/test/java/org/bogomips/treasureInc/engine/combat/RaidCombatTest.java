@@ -45,13 +45,13 @@ class RaidCombatTest {
 
     @Test
     void fulbubulgIsMadeForThreeCharactersOfLevelTwenty() {
-        Boss fulbubulg = Boss.of(Boss.FULBUBULG, 2, 3);
+        Boss fulbubulg = Boss.of(Boss.FULBUBULG, 3, 3);
         assertEquals("fulbubulg", fulbubulg.kind());
-        assertEquals(28288, fulbubulg.hp());
-        assertEquals(163, fulbubulg.attack());
+        assertEquals(28283, fulbubulg.hp());
+        assertEquals(162, fulbubulg.attack());
         assertEquals(5000, fulbubulg.fetterMs());
         assertEquals(40, fulbubulg.defense());
-        assertEquals(2 * fulbubulg.hp(), Boss.of(Boss.FULBUBULG, 2, 6).hp(), "a bigger party meets a stronger boss");
+        assertEquals(2 * fulbubulg.hp(), Boss.of(Boss.FULBUBULG, 3, 6).hp(), "a bigger party meets a stronger boss");
         assertTrue(Boss.exists("fulbubulg"));
         assertFalse(Boss.exists("troll"), "the troll of the expeditions is not a boss");
         assertThrows(IllegalArgumentException.class, () -> Boss.of("smaug", 2, 3));
@@ -59,7 +59,7 @@ class RaidCombatTest {
 
     @Test
     void onlyTheBestPartiesOfLevelTwentyWin() {
-        Boss fulbubulg = Boss.of(Boss.FULBUBULG, 2, 3);
+        Boss fulbubulg = Boss.of(Boss.FULBUBULG, 3, 3);
         Random random = new Random(42);
         int best = 0;
         int epic = 0;
@@ -216,7 +216,7 @@ class RaidCombatTest {
 
     @Test
     void theEventsNameTheCharacterTheyConcern() {
-        Result r = RaidCombat.fight(List.of(B20_RARE, B20_UNCOMMON, C20_COMMON), Boss.of(Boss.FULBUBULG, 2, 3),
+        Result r = RaidCombat.fight(List.of(B20_RARE, B20_UNCOMMON, C20_COMMON), Boss.of(Boss.FULBUBULG, 3, 3),
                 new Random(3));
         for (Event e : r.events()) {
             if (e.type().equals(Event.CHARGE) || e.type().equals(Event.SMASH) || e.type().equals(Event.RAGE)) {

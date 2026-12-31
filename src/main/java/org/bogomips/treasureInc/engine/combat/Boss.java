@@ -38,7 +38,7 @@ public record Boss(String kind, String name, int hp, int attack, int defense, in
                 int fetterEvery, int fetterMs, int xpPercent) {
     }
 
-    /** Fulbubulg the terrible, the cave troll of Gardakan: made for 3 characters of level 20. */
+    /** Fulbubulg the terrible, the cave troll of Gardakan: made for 3 characters of level 20, in a raid of level 3. */
     public static final String FULBUBULG = "fulbubulg";
 
     /**
@@ -48,7 +48,7 @@ public record Boss(String kind, String name, int hp, int attack, int defense, in
     public static final String POULE_PHOQUE = "poule_phoque";
 
     static final List<Kind> KINDS = List.of(
-            new Kind(FULBUBULG, "Fulbubulg le terrible", 13600, 480, 500, 2600, 4, 150, 1500, 30, 140, 125,
+            new Kind(FULBUBULG, "Fulbubulg le terrible", 1813, 67, 67, 2600, 4, 150, 1500, 30, 140, 125,
                     12_000, 5_000, 100),
             new Kind(POULE_PHOQUE, "Poule-phoque", 13000, 1100, 500, 2600, 4, 150, 1500, 30, 120, 110,
                     0, 0, 200));
