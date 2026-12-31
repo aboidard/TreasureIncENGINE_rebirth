@@ -1260,7 +1260,7 @@ class ExpeditionEndpointsTest {
         played("mordak", 24, 0);
         explore(counting, 0);
         assertEquals(1, counts.get(Metric.NEW_CASES));
-        played("mordak", 24, 0, "gardakan", 24, 0, "ondrakar", 24, 0);
+        played("mordak", 24, 0, "gardakan", 24, 0, "ondrakar", 24, 0, "vulkarak", 24, 0);
         explore(counting, 0);
         assertEquals(2, counts.get(Metric.NEW_CASES), "nothing is new any more");
     }
@@ -1661,6 +1661,24 @@ class ExpeditionEndpointsTest {
         assertEquals("gardakan", map.at("/payload/unlockAfter").asText());
         assertEquals(200, startIn(story, "\"location\":\"ondrakar\",\"difficulty\":10,\"case_id\":" + VILLAGE)
                 .get("status").asInt());
+    }
+
+    @Test
+    void vulkarakOpensOnceTheWholeMapOfOndrakarIsFinished() throws Exception {
+        ExpeditionEndpoints story = storyEndpoints();
+        played("mordak", 24, 0, "gardakan", 24, 0, "ondrakar", 23, 1);
+        JsonNode map = call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"vulkarak\"");
+        assertFalse(map.at("/payload/unlocked").asBoolean());
+        assertEquals("ondrakar", map.at("/payload/unlockAfter").asText());
+        assertEquals(23, map.at("/payload/unlockProgress").asInt());
+        assertEquals(24, map.at("/payload/unlockCompleted").asInt());
+        String send = "\"location\":\"vulkarak\",\"difficulty\":10,\"case_id\":" + VILLAGE;
+        assertEquals(403, startIn(story, send).get("status").asInt(), "one case of Ondrakar is not finished");
+
+        played("mordak", 24, 0, "gardakan", 24, 0, "ondrakar", 24, 0);
+        map = call(story.getMap(), "\"private_key\":\"" + PRIV + "\",\"location\":\"vulkarak\"");
+        assertTrue(map.at("/payload/unlocked").asBoolean());
+        assertEquals(200, startIn(story, send).get("status").asInt());
     }
 
     @Test

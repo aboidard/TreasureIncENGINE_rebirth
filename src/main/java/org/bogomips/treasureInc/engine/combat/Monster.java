@@ -7,7 +7,7 @@ import java.util.random.RandomGenerator;
 
 /**
  * A monster met in an expedition. Its strength comes from where it is met (see {@link #scale}): the level of the
- * location makes it much stronger (8 times at level 2, 60 times at level 3), and each floor below the first makes
+ * location makes it much stronger (8 times at level 2, 60 times at level 3, 95 times at level 4), and each floor below the first makes
  * it {@value #FLOOR_PERCENT} % stronger.
  *
  * @param kind     which monster it is; the client draws it from this id: never rename one
@@ -18,9 +18,10 @@ public record Monster(String kind, String name, boolean guardian, int hp, int at
 
     /**
      * How strong a location is, in percent of a location of level 1, by level. The second level asks for a
-     * character that gained levels and wears some equipment; the third one for a high level and a good equipment.
+     * character that gained levels and wears some equipment; the third one for a high level and a good equipment;
+     * the fourth one for the highest level and the best equipment (a step as big as the others could not be won).
      */
-    private static final int[] LEVEL_SCALE = {100, 800, 6000};
+    private static final int[] LEVEL_SCALE = {100, 800, 6000, 9500};
     static final int FLOOR_PERCENT = 12;
     // the stats of an average monster on the first floor of a location of level 1; attack also grows with the scale
     static final int HP = 26;

@@ -66,7 +66,7 @@ public class InMemoryStory {
         return new StoryConfig() {
             public Map<String, Region> regions() {
                 return Map.of("mordak", region("mordak", null), "gardakan", region("gardakan", "mordak"),
-                        "ondrakar", region("ondrakar", "gardakan"));
+                        "ondrakar", region("ondrakar", "gardakan"), "vulkarak", region("vulkarak", "ondrakar"));
             }
 
             private Region region(String location, String after) {

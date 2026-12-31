@@ -117,7 +117,7 @@ sans atteindre son handler (`retryAfter` : secondes jusqu'à la fin prévue, `nu
 Un paramètre manquant ou invalide renvoie 400.
 
 ### Mode histoire
-Chaque lieu de l'histoire est sur la carte d'une **région** (`engine.story.regions`) : pour l'instant une région par lieu (`mordak`, la mine ; `gardakan` ; `ondrakar`), chacune avec son propre brouillard de guerre. Les régions se **déverrouillent** l’une après l’autre : une région avec `unlock-after` (`gardakan` après `mordak`, `ondrakar` après `gardakan`) reste verrouillée tant que le joueur n’a pas terminé `engine.story.unlock-completed` cases (24, toute la carte) de la région d’avant. Une case est terminée (coche verte dans le jeu) quand elle est réussie et que son butin de base est tombé à `min-loot-percent` : 4 passages avec la configuration actuelle. Sa carte se lit, mais `digCase` et `startExpedition` y répondent 403 `{reason: "location_closed"}` (« The location is not available yet ») ; `getMap` renvoie `unlocked`, `unlockAfter`, `unlockProgress` (cases terminées de la région d’avant) et `unlockCompleted`. Les évènements et raids ne sont pas concernés. La carte est une grille de 6 colonnes × 4 lignes ; une case vaut `ligne × colonnes + colonne` (0 en haut à gauche). Le **village** (colonne 2, ligne 1 : case 8) est la seule case dévoilée au départ ; les joueurs existants partent aussi du village.
+Chaque lieu de l'histoire est sur la carte d'une **région** (`engine.story.regions`) : pour l'instant une région par lieu (`mordak`, la mine ; `gardakan` ; `ondrakar` ; `vulkarak`, le volcan), chacune avec son propre brouillard de guerre. Les régions se **déverrouillent** l’une après l’autre : une région avec `unlock-after` (`gardakan` après `mordak`, `ondrakar` après `gardakan`, `vulkarak` après `ondrakar`) reste verrouillée tant que le joueur n’a pas terminé `engine.story.unlock-completed` cases (24, toute la carte) de la région d’avant. Une case est terminée (coche verte dans le jeu) quand elle est réussie et que son butin de base est tombé à `min-loot-percent` : 4 passages avec la configuration actuelle. Sa carte se lit, mais `digCase` et `startExpedition` y répondent 403 `{reason: "location_closed"}` (« The location is not available yet ») ; `getMap` renvoie `unlocked`, `unlockAfter`, `unlockProgress` (cases terminées de la région d’avant) et `unlockCompleted`. Les évènements et raids ne sont pas concernés. La carte est une grille de 6 colonnes × 4 lignes ; une case vaut `ligne × colonnes + colonne` (0 en haut à gauche). Le **village** (colonne 2, ligne 1 : case 8) est la seule case dévoilée au départ ; les joueurs existants partent aussi du village.
 
 - **Brouillard de guerre** : une case n'est **terminée** que si son expédition va au bout (tous les étages, personnage debout). Elle dévoile alors ses 4 voisines haut, bas, gauche, droite (pas de diagonale). La carte se met à jour à l'ouverture du coffre (`generateItemsForUser` → `map: {region, case, completed, revealed, passes}`, `revealed` : les cases nouvellement dévoilées).
 - **Choix de case obligatoire** : `startExpedition` exige `case_id`, une case dévoilée (403 sinon) qu'aucune expédition en cours n'explore (409 `case_busy`, jusqu'à l'ouverture du coffre). Les cases en cours se déduisent des expéditions de Redis.
@@ -369,7 +369,7 @@ Chaque personnage a un **niveau**, de 1 à 100, et gagne de l'**expérience** en
 
 - **Gain.** À l'ouverture du coffre, le personnage de l'expédition gagne
   `étages × engine.expeditions.xp-per-floor (10) × niveau du lieu × (1 + 0,25 × rareté)` points (arrondi à l'entier inférieur) :
-  de 10 points pour un étage à Mordak à 600 pour dix étages à Ondrakar sur une case légendaire. Le montant est fixé à l'envoi
+  de 10 points pour un étage à Mordak à 800 pour dix étages à Vulkarak sur une case légendaire. Le montant est fixé à l'envoi
   et renvoyé par `startExpedition` (`xp`).
 - **Niveaux.** Passer du niveau `n` au suivant demande `100 × n` points : chaque niveau est plus long que le précédent
   (100 points pour le niveau 2, 9 900 pour le niveau 100, 495 000 en tout). Au niveau 100 un personnage ne gagne plus rien.
@@ -430,11 +430,14 @@ qui laisse le coffre en mourant.
 - Un **monstre** se combat. Il y en a dix (`Monster.KINDS`, du rat des mines au golem de pierre), chacun avec son profil.
   L'échelle de l'étage vaut `échelle du lieu × (1 + 0,12 × (étage − 1))` : un monstre moyen a
   `26 × échelle` points de vie et `2 + 4 × échelle` d'attaque.
-  L'échelle du lieu (`Monster.LEVEL_SCALE`) dépend de son niveau : × 1 au niveau 1, × 8 au niveau 2, × 60 au niveau 3.
+  L'échelle du lieu (`Monster.LEVEL_SCALE`) dépend de son niveau : × 1 au niveau 1, × 8 au niveau 2, × 60 au niveau 3, × 95 au niveau 4.
   Le niveau 1 se fait avec un débutant ; le niveau 2 demande un personnage qui a pris des niveaux et porte un peu
   d'équipement (un rang B niveau 20 en équipement peu commun finit 10 étages environ 2 fois sur 3) ; le niveau 3
   demande un haut niveau et un bon équipement (un rang SS niveau 70 en équipement épique finit 10 étages 9 fois sur 10,
-  un rang S niveau 50 en épique environ 1 fois sur 7).
+  un rang S niveau 50 en épique environ 1 fois sur 7) ; le niveau 4 (Vulkarak)
+  demande le niveau maximum et le meilleur équipement (un rang SS niveau 100 en équipement légendaire finit 10 étages
+  environ 8 fois sur 10, le même en épique 9 fois sur 20, un SS niveau 70 en épique 1 fois sur 5). Les évènements et les
+  raids s'arrêtent au niveau 3 (`GameEvent.MAX_LEVEL`) : cette échelle ne les concerne pas.
 
 **Le personnage en combat** (`Fighter`), équipement compris :
 

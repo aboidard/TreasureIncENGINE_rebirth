@@ -1,5 +1,8 @@
 package org.bogomips.treasureInc.engine.expedition;
 
+import io.quarkus.runtime.configuration.DurationConverter;
+import io.smallrye.config.SmallRyeConfigBuilder;
+import io.smallrye.config.source.yaml.YamlConfigSource;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
@@ -118,7 +121,8 @@ class ExpeditionRulesTest {
             public Map<String, Location> locations() {
                 return Map.of("mordak", location(1, 880, 110, 10, 0, 0),
                         "gardakan", location(2, 650, 200, 140, 9, 1),
-                        "ondrakar", location(3, 450, 280, 220, 45, 5));
+                        "ondrakar", location(3, 450, 280, 220, 45, 5),
+                        "vulkarak", location(4, 300, 310, 290, 88, 12));
             }
         };
     }
@@ -154,6 +158,8 @@ class ExpeditionRulesTest {
         assertItemCounts("mordak", 10, 8, 9, 11, 13, 15);
         assertItemCounts("gardakan", 10, 10, 13, 15, 15, 15);
         assertItemCounts("ondrakar", 10, 13, 15, 15, 15, 15);
+        assertItemCounts("vulkarak", 5, 8, 9, 11, 13, 15);
+        assertItemCounts("vulkarak", 10, 15, 15, 15, 15, 15);
     }
 
     @Test
@@ -172,6 +178,7 @@ class ExpeditionRulesTest {
     void costDependsOnDifficultyAndLocation() {
         assertEquals(1000, rules.cost("gardakan", 5));
         assertEquals(3000, rules.cost("ondrakar", 10));
+        assertEquals(4000, rules.cost("vulkarak", 10));
     }
 
     @Test
@@ -185,6 +192,23 @@ class ExpeditionRulesTest {
         assertEquals(List.of(880, 110, 10, 0, 0), rules.loot("mordak"));
         assertEquals(ExpeditionService.STANDARD_LOOT, rules.loot("gardakan"));
         assertEquals(List.of(450, 280, 220, 45, 5), rules.loot("ondrakar"));
+        assertEquals(List.of(300, 310, 290, 88, 12), rules.loot("vulkarak"));
+    }
+
+    /** The file itself, not the copy of its values above: a chance forgotten there would only show in the game. */
+    @Test
+    void theLocationsOfApplicationYmlAreValid() throws Exception {
+        ExpeditionConfig real = new SmallRyeConfigBuilder().withMapping(ExpeditionConfig.class).withValidateUnknown(false)
+                .withConverter(Duration.class, 200, new DurationConverter())
+                .withSources(new YamlConfigSource(ExpeditionRulesTest.class.getResource("/application.yml")))
+                .build().getConfigMapping(ExpeditionConfig.class);
+        ExpeditionRules realRules = new ExpeditionRules(real);
+        assertEquals(config().locations().keySet(), real.locations().keySet());
+        for (String location : real.locations().keySet()) {
+            // loot() refuses chances that do not add up to 1000
+            assertEquals(rules.loot(location), realRules.loot(location), location);
+            assertEquals(rules.level(location), realRules.level(location), location);
+        }
     }
 
     @Test
@@ -212,6 +236,7 @@ class ExpeditionRulesTest {
         assertEquals(100, rules.xp("mordak", 10, 0));
         assertEquals(150, rules.xp("gardakan", 5, 2));
         assertEquals(600, rules.xp("ondrakar", 10, 4));
+        assertEquals(800, rules.xp("vulkarak", 10, 4));
     }
 
     @Test

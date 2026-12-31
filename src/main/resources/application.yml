@@ -206,6 +206,7 @@ engine:
       mordak: { level: 1, loot: [880, 110, 10, 0, 0] }
       gardakan: { level: 2, loot: [650, 200, 140, 9, 1] }
       ondrakar: { level: 3, loot: [450, 280, 220, 45, 5] }
+      vulkarak: { level: 4, loot: [300, 310, 290, 88, 12] }
   story:
     # the maps of the story mode (see StoryRules and the README, « Mode histoire »): a grid of cases under a fog of
     # war. A case is numbered row * columns + column, from 0 at the top left; at first only the village is revealed,
@@ -237,6 +238,13 @@ engine:
         village-column: 2
         village-row: 1
         locations: [ondrakar]
+      vulkarak:
+        unlock-after: ondrakar
+        columns: 6
+        rows: 4
+        village-column: 2
+        village-row: 1
+        locations: [vulkarak]
     # the region of a location no region lists
     default-region: mordak
     # a case done again gives loot-step-percent fewer base items for each expedition already done to its end there,
