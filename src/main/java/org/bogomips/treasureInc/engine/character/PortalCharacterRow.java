@@ -11,7 +11,7 @@ import java.util.Objects;
 
 /**
  * A row of the table game_portal_characters: a character of a portal and its chance of being drawn, its weight in
- * thousandths of a percent (see {@link Portal}).
+ * thousandths of a percent, and whether the portal features it (see {@link Portal}).
  */
 @Entity
 @Table(name = "game_portal_characters", schema = "public")
@@ -26,11 +26,14 @@ public class PortalCharacterRow extends PanacheEntityBase {
 
     public Integer weight;
 
+    public Boolean featured;
+
     static PortalCharacterRow of(String portal, Portal.Entry entry) {
         PortalCharacterRow row = new PortalCharacterRow();
         row.portal = portal;
         row.num = entry.num();
         row.weight = entry.weight();
+        row.featured = entry.featured();
         return row;
     }
 

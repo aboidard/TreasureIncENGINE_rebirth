@@ -62,7 +62,7 @@ public class PortalRow extends PanacheEntityBase {
         Currency c = Portal.currencyOf(currency);
         List<Portal.Entry> entries = characters.stream()
                 .filter(row -> CharacterCatalog.exists(row.num) && row.weight != null && row.weight > 0)
-                .map(row -> new Portal.Entry(row.num, row.weight))
+                .map(row -> new Portal.Entry(row.num, row.weight, Boolean.TRUE.equals(row.featured)))
                 .toList();
         Instant at = updatedAt == null ? null : updatedAt.toInstant(ZoneOffset.UTC);
         return new Portal(code, name, image, cost == null ? 0 : cost, c == null ? Currency.GEMS : c,

@@ -100,7 +100,7 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `setMinClientVersion` | `version` (ex. `0.22`) | 200 les réglages · 400 (administration) |
 | `setTestClientVersion` | `version` (ex. `0.32` ; vide : aucune) | 200 les réglages · 400 si elle n'est pas plus récente que `minClientVersion` (administration) |
 | `listPortals` | — | 200 `{portals, characters, rankRates, multi}` (administration, voir « Recrutement ») |
-| `savePortal` | `code`, `name`, `image`, `cost`, `currency`, `enabled`, `sortOrder`, `characters: [{num, rate}]` | 200 le portail · 400 avec la raison (administration) |
+| `savePortal` | `code`, `name`, `image`, `cost`, `currency`, `enabled`, `sortOrder`, `characters: [{num, rate, featured}]` | 200 le portail · 400 avec la raison (administration) |
 | `deletePortal` | `code` | 200 `{code}` · 404 (administration) |
 | `getNews` | — | 200 `{news: [{code, category, title, titleEn, titlePt, summary, summaryEn, summaryPt, image, body, bodyEn, bodyPt, publishedAt}]}` : les articles publiés, dans l'ordre (voir « Nouveautés ») |
 | `getNewsImage` | `id` | 200 `{id, mime, data}` (`data` en base64) · 400 · 404 (servie aussi pendant une maintenance : Maestro s'en sert) |
@@ -585,6 +585,10 @@ Un portail a un titre, une image (un sprite `Resources/Portals/<image>` du clien
 anneaux animés), un **prix par tirage en gemmes ou en or** (`currency` : `gems` ou `money`), un ordre d'affichage et un
 interrupteur : seuls les portails activés sont montrés aux joueurs. `recruit` fait 1 ou `engine.recruitment.multi` (10)
 tirages d'un coup, au prix de 1 ou 10 tirages.
+
+Un portail peut avoir un ou plusieurs **personnages vedettes** (`featured`, colonne de `game_portal_characters`,
+`V041__portal_featured_characters.sql`) : quand l'un d'eux est tiré, le client l'annonce par une animation. Cela ne change
+rien à sa chance.
 
 Chaque personnage du portail a **sa propre chance** d'être tiré (en pour cent, trois décimales au plus, gardée en base en
 millièmes de pour cent) ; les chances d'un portail font 100 %. `masterpack1` (« Masterpack vol. 1 », créé par

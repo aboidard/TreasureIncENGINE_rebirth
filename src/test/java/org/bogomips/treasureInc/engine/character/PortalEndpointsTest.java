@@ -89,6 +89,27 @@ class PortalEndpointsTest {
     }
 
     @Test
+    void aPortalFeaturesSomeOfItsCharacters() throws Exception {
+        JsonNode r = call(endpoints.savePortal(),
+                withCharacters("[{\"num\":19,\"rate\":1,\"featured\":true},{\"num\":2,\"rate\":99}]"));
+        assertEquals(200, r.get("status").asInt(), r.toString());
+        assertTrue(r.at("/payload/characters/1/featured").asBoolean());
+        assertTrue(r.at("/payload/characters/0/featured").isMissingNode(), "told only for the featured ones");
+        Portal stored = store.database.get("p");
+        assertEquals(List.of(new Portal.Entry(2, 99_000), new Portal.Entry(19, 1_000, true)), stored.characters());
+
+        JsonNode seen = mapper.valueToTree(stored.toPlayerMap(10));
+        assertFalse(seen.at("/characters/0/featured").asBoolean(true));
+        assertTrue(seen.at("/characters/1/featured").asBoolean());
+
+        PortalService other = new PortalService(new InMemoryPortals(), store);
+        other.refresh().await().indefinitely();
+        assertEquals(stored, other.openPortal("p"), "kept in Redis");
+
+        assertTrue(reasonOf(withCharacters("[{\"num\":1,\"rate\":100,\"featured\":\"yes\"}]")).contains("featured"));
+    }
+
+    @Test
     void aPortalIsDeleted() throws Exception {
         call(endpoints.savePortal(), VALID);
         assertEquals(200, call(endpoints.deletePortal(), "{\"code\":\"halloween\"}").get("status").asInt());
