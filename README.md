@@ -534,9 +534,9 @@ jusqu'à l'ouverture du coffre. Trois raids : « Raid à Gardakan » (`V021__rai
   victoire sur deux). Dans ce même équipement, trois rangs B gagnent presque toujours ; en équipement commun, trois
   rangs C perdent. Pas d'entrave, rage plus faible (20 % plus vite, 10 % plus fort). Son raid donne un objet au moins
   peu commun.
-- **Crabe-coffre** (`crabe_coffre`) : le boss du niveau 2 (3 077 %, 241 %, 188 %), soit 6 400 points de vie, 82 d'attaque,
+- **Crabe-coffre** (`crabe_coffre`) : le boss du niveau 2 (3 375 %, 259 %, 188 %), soit 7 020 points de vie, 88 d'attaque,
   15 de défense, pour trois personnages de niveau 12. Avec un équipement complet tiré au hasard et ses compétences,
-  trois rangs B de niveau 12 gagnent environ 86 fois sur 100 en peu commun, toujours en rare, jamais en commun ; trois
+  trois rangs B de niveau 12 gagnent environ une fois sur deux en peu commun, toujours en rare, jamais en commun ; trois
   rangs C perdent presque toujours en peu commun. Pas d'entrave, rage à 25 % plus vite et 15 % plus fort.
 - **Coquille** (`Boss.Shell`, Crabe-coffre seulement) : à 8 s, puis 11 s après chaque sortie, il s'enferme 4 s
   (`shell`) : il n'attaque pas et ne subit que 15 % des dégâts, poison compris (1 au moins). Quand il ressort

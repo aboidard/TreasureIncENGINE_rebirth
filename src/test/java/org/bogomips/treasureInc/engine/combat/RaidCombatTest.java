@@ -213,15 +213,19 @@ class RaidCombatTest {
     void theCrabeCoffreIsMadeForThreeCharactersOfLevelTwelve() {
         Boss boss = Boss.of(Boss.CRABE_COFFRE, 2, 3);
         assertEquals("crabe_coffre", boss.kind());
-        assertEquals(6400, boss.hp());
-        assertEquals(82, boss.attack());
+        assertEquals(7020, boss.hp());
+        assertEquals(88, boss.attack());
         assertEquals(15, boss.defense());
         assertEquals(new Boss.Shell(8_000, 11_000, 4_000, 15, 3_000, 150), boss.shell());
         assertEquals(150, Boss.xpPercent(Boss.CRABE_COFFRE));
         assertEquals(List.of(0, 900, 100, 0, 0), Boss.loot(Boss.CRABE_COFFRE), "uncommon, one out of ten rare");
-        // level 12 of rank B, with the average stats of 9 common, uncommon or rare items (without their skills)
+        // level 12 of rank B, with the average stats of 9 common, uncommon (which bring a skill here and there) or rare
+        // items; with random items and all their skills, the real characters of rank B win half of the time
         Fighter common = Fighter.of(23, 26, 10, 20, Set.of());
-        Fighter uncommon = Fighter.of(31, 38, 14, 33, Set.of());
+        List<Fighter> uncommon = List.of(
+                Fighter.of(31, 38, 14, 33, Set.of(), List.of(Set.of(Skill.SECOND_WIND_1))),
+                Fighter.of(31, 38, 14, 33, Set.of(), List.of(Set.of(Skill.POISON_1))),
+                Fighter.of(31, 38, 14, 33, Set.of(), List.of(Set.of(Skill.BERSERK_1))));
         Fighter rare = Fighter.of(43, 56, 20, 52, Set.of());
         Fighter weaker = Fighter.of(23, 29, 15, 33, Set.of());
         Random random = new Random(42);
@@ -232,13 +236,13 @@ class RaidCombatTest {
         for (int i = 0; i < 300; i++) {
             weakerWins += RaidCombat.fight(List.of(weaker, weaker, weaker), boss, random).win() ? 1 : 0;
             commonWins += RaidCombat.fight(List.of(common, common, common), boss, random).win() ? 1 : 0;
-            uncommonWins += RaidCombat.fight(List.of(uncommon, uncommon, uncommon), boss, random).win() ? 1 : 0;
+            uncommonWins += RaidCombat.fight(uncommon, boss, random).win() ? 1 : 0;
             Result fight = RaidCombat.fight(List.of(rare, rare, rare), boss, random);
             rareWins += fight.win() ? 1 : 0;
             assertTrue(of(fight, Event.FETTER).isEmpty(), "it never fetters anyone");
         }
         assertEquals(0, commonWins, "in common equipment they lose");
-        assertTrue(uncommonWins > 240, "in uncommon equipment they mostly win: " + uncommonWins);
+        assertTrue(uncommonWins > 60 && uncommonWins < 240, "a close fight in uncommon equipment: " + uncommonWins);
         assertTrue(weakerWins < 60, "rank C in uncommon equipment mostly loses: " + weakerWins);
         assertTrue(rareWins > 290, "in rare equipment they nearly always win: " + rareWins);
     }

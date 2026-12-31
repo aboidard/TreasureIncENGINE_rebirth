@@ -92,7 +92,7 @@ public record Boss(String kind, String name, int hp, int attack, int defense, in
                     12_000, 5_000, 100),
             new Kind(POULE_PHOQUE, "Poule-phoque", 13000, 1100, 500, 2600, 4, 150, 1500, 30, 120, 110,
                     0, 0, 200),
-            new Kind(CRABE_COFFRE, "Crabe-coffre", 3077, 241, 188, 2600, 4, 150, 1500, 30, 125, 115,
+            new Kind(CRABE_COFFRE, "Crabe-coffre", 3375, 259, 188, 2600, 4, 150, 1500, 30, 125, 115,
                     0, 0, 150, new Shell(8_000, 11_000, 4_000, 15, 3_000, 150), List.of(0, 900, 100, 0, 0)));
 
     /** Whether a boss of this id exists. */
