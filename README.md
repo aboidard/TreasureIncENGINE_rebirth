@@ -522,8 +522,8 @@ jusqu'à l'ouverture du coffre. Deux raids : « Raid à Gardakan » (`V021__raid
 (`V031__raid_poule_phoque.sql`).
 
 - **Le boss** (`Boss`) : Fulbubulg le terrible (`fulbubulg`), troll des cavernes. Sa vie, son attaque et sa défense sont
-  en pourcentage d'un monstre moyen du premier étage du niveau du raid (13 600 %, 480 %, 500 %) ; sa vie est donnée pour
-  3 personnages et suit la taille du groupe. Au niveau 2 : 28 288 points de vie, 163 d'attaque, 40 de défense, une
+  en pourcentage d'un monstre moyen du premier étage du niveau du raid (1 813 %, 67 %, 67 %) ; sa vie est donnée pour
+  3 personnages et suit la taille du groupe. Au niveau 3 : 28 283 points de vie, 162 d'attaque, 40 de défense, une
   attaque toutes les 2,6 s. Réservé aux meilleures équipes de niveau 20 : trois rangs S en équipement épique gagnent
   presque toujours, trois rangs A en épique presque jamais, trois rangs B en rare jamais.
 - **Poule-phoque** (`poule_phoque`) : le boss du niveau 1 (13 000 %, 1 100 %, 500 %), soit 3 380 points de vie, 66 d'attaque,

@@ -604,7 +604,7 @@ class ExpeditionEndpointsTest {
 
     @Test
     void aLostRaidEarnsUpToHalfTheExperienceInProportionToTheLifeTakenFromTheBoss() {
-        Boss boss = Boss.of(Boss.FULBUBULG, 2, 3);
+        Boss boss = Boss.of(Boss.FULBUBULG, 3, 3);
         assertEquals(200, ExpeditionService.raidXp(200, lostWith(0, true), boss), "a victory gives everything");
         assertEquals(0, ExpeditionService.raidXp(200, lostWith(boss.hp(), false), boss), "the boss is unhurt");
         assertEquals(50, ExpeditionService.raidXp(200, lostWith(boss.hp() / 2, false), boss));
