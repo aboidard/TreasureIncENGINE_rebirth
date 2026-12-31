@@ -401,8 +401,9 @@ class CombatTest {
         assertEquals(800, Monster.scale(2, 1));
         assertEquals(6000, Monster.scale(3, 1));
         assertEquals(12480, Monster.scale(3, 10));
+        assertEquals(9500, Monster.scale(4, 1));
         // a level above the last one known grows as the last one did
-        assertEquals(45000, Monster.scale(4, 1));
+        assertEquals(15041, Monster.scale(5, 1));
         Monster deep = Monster.of(goblin, 3, 10, false);
         assertEquals(3245, deep.hp());
         assertEquals(501, deep.attack());
