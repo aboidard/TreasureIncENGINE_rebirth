@@ -56,8 +56,16 @@ public record Portal(String code, String name, String image, int cost, Currency 
 
     /**
      * A character of the portal and its chance of being drawn, in thousandths of a percent.
+     *
+     * @param featured the portal is about this character: the client announces it with a special animation when it is
+     *                 drawn. It changes nothing to its chance.
      */
-    public record Entry(int num, int weight) {
+    public record Entry(int num, int weight, boolean featured) {
+
+        /** A character the portal does not feature. */
+        public Entry(int num, int weight) {
+            this(num, weight, false);
+        }
 
         public Info info() {
             return CharacterCatalog.get(num);
@@ -140,6 +148,10 @@ public record Portal(String code, String name, String image, int cost, Currency 
             Map<String, Object> c = new LinkedHashMap<>();
             c.put("num", e.num());
             c.put("rate", e.percent());
+            // only when it is: a configuration exported before this setting existed still compares as the same
+            if (e.featured()) {
+                c.put("featured", true);
+            }
             return c;
         }).toList());
         m.put("rates", rates());
@@ -149,7 +161,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
 
     /**
      * What a player sees: {id, name, image, cost, currency, multi, rates: [{rank, percent}], characters: [{num, name,
-     * rank, stats, skills, rate}]}, the rate of a character in percent.
+     * rank, stats, skills, rate, featured}]}, the rate of a character in percent.
      */
     public Map<String, Object> toPlayerMap(int multi) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -165,6 +177,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
         m.put("characters", characters.stream().map(e -> {
             Map<String, Object> c = new LinkedHashMap<>(e.info().toMap());
             c.put("rate", e.percent());
+            c.put("featured", e.featured());
             return c;
         }).toList());
         return m;
@@ -198,7 +211,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
             int num = c.path("num").asInt(0);
             int weight = (int) Math.round(c.path("rate").asDouble(0) * 1000);
             if (CharacterCatalog.exists(num) && weight > 0) {
-                entries.add(new Entry(num, weight));
+                entries.add(new Entry(num, weight, c.path("featured").asBoolean(false)));
             }
         });
         Currency currency = currencyOf(textOrNull(node, "currency"));
@@ -217,8 +230,8 @@ public record Portal(String code, String name, String image, int cost, Currency 
 
     /**
      * Reads a portal sent by Maestro: {code, name, image, cost, currency ("gems" by default, or "money"), enabled
-     * (true by default), sortOrder, characters: [{num, rate}]}, rate the chance of the character in percent, three
-     * decimals at most; the rates add up to 100.
+     * (true by default), sortOrder, characters: [{num, rate, featured (false by default)}]}, rate the chance of the
+     * character in percent, three decimals at most; the rates add up to 100.
      *
      * @throws IllegalArgumentException with what is wrong
      */
@@ -282,7 +295,11 @@ public record Portal(String code, String name, String image, int cost, Currency 
             if (Math.abs(thousandths - Math.round(thousandths)) > 1e-6) {
                 throw new IllegalArgumentException("the rate of " + who + " has three decimals at most");
             }
-            entries.add(new Entry(num.asInt(), (int) Math.round(thousandths)));
+            JsonNode featured = c.get("featured");
+            if (featured != null && !featured.isNull() && !featured.isBoolean()) {
+                throw new IllegalArgumentException("featured is true or false for " + who);
+            }
+            entries.add(new Entry(num.asInt(), (int) Math.round(thousandths), featured != null && featured.asBoolean()));
         }
         int total = entries.stream().mapToInt(Entry::weight).sum();
         if (total != TOTAL_WEIGHT) {

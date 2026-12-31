@@ -44,5 +44,6 @@ SELECT m, ok AS deja_applique, note FROM (VALUES
  ('035', to_regclass('public.user_journals') IS NOT NULL, ''),
  ('036', to_regclass('public.user_showcases') IS NOT NULL, ''),
  ('037', to_regclass('public.user_stamps') IS NOT NULL, ''),
- ('038', EXISTS(SELECT 1 FROM c WHERE n='news_articles.body_pt'), '')
+ ('038', EXISTS(SELECT 1 FROM c WHERE n='news_articles.body_pt'), ''),
+ ('041', EXISTS(SELECT 1 FROM c WHERE n='game_portal_characters.featured'), '')
 ) AS t(m, ok, note) ORDER BY m;
