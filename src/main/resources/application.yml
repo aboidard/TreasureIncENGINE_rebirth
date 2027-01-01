@@ -160,6 +160,14 @@ engine:
     # game_portals, game_portal_characters), changed from Maestro and mirrored in Redis: see portals below
     # how many draws the "several draws at once" request makes
     multi: 10
+  summons:
+    # the tokens of the summons (see the README, « Jetons et échange »): what a character costs, by rank. A rank without a
+    # price is not exchanged. How many tokens a draw brings is set on each portal, from Maestro: 10 in gems, 1 in gold
+    prices:
+      A: 200
+      S: 500
+      SS: 1000
+      SSS: 2000
   expeditions:
     # number of cases of the map of a region of the story (columns x rows of engine.story.regions): a case id is
     # in [0, grid-size)

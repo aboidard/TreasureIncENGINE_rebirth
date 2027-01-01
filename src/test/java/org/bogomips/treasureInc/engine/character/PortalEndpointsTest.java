@@ -153,4 +153,67 @@ class PortalEndpointsTest {
         assertEquals(Portal.TOTAL_WEIGHT, p.totalWeight());
         assertEquals(Map.of("rank", "C", "percent", 33.333), p.rates().get(0));
     }
+
+    // ---- the guarantee, the tokens and the exchange
+
+    private static final String BARON = "[{\"num\":19,\"rate\":1},{\"num\":2,\"rate\":99}]";
+
+    private static String with(String fields, String characters) {
+        return withCharacters(characters).replace("\"cost\"", fields + ",\"cost\"");
+    }
+
+    @Test
+    void aPortalHasNeitherGuaranteeNorTokensUntilTheyAreSet() throws Exception {
+        JsonNode r = call(endpoints.savePortal(), withCharacters(BARON)).get("payload");
+        assertTrue(r.get("pityRank").isNull());
+        assertTrue(r.get("pityDraws").isNull());
+        assertEquals(0, r.get("tokens").asInt());
+        assertTrue(r.at("/characters/1/exchangeFrom").isNull());
+        assertNull(store.database.get("p").pity());
+    }
+
+    @Test
+    void whatIsLeftOutKeepsItsValueAndNullErasesIt() throws Exception {
+        String dated = BARON.replace("\"rate\":1}", "\"rate\":1,\"exchangeFrom\":\"2027-02-14T00:00:00Z\"}");
+        JsonNode r = call(endpoints.savePortal(), with("\"pityRank\":\"SS\",\"pityDraws\":80,\"tokens\":10", dated));
+        assertEquals(200, r.get("status").asInt(), r.toString());
+        assertEquals("SS", r.at("/payload/pityRank").asText());
+        Portal set = store.database.get("p");
+        assertEquals(new Portal.Pity(CharacterCatalog.Rank.SS, 80), set.pity());
+        assertEquals(10, set.tokens());
+
+        // a file exported before these settings
+        r = call(endpoints.savePortal(), withCharacters(BARON));
+        assertEquals(200, r.get("status").asInt(), r.toString());
+        Portal kept = store.database.get("p");
+        assertEquals(set.withUpdatedAt(null), kept.withUpdatedAt(null));
+
+        PortalService other = new PortalService(new InMemoryPortals(), store);
+        other.refresh().await().indefinitely();
+        assertEquals(kept, other.openPortal("p"), "kept in Redis");
+
+        assertEquals(40, call(endpoints.savePortal(), with("\"pityDraws\":40", BARON)).at("/payload/pityDraws").asInt());
+        call(endpoints.savePortal(), with("\"pityRank\":null,\"pityDraws\":null,\"tokens\":null",
+                dated.replace("\"2027-02-14T00:00:00Z\"", "null")));
+        Portal off = store.database.get("p");
+        assertNull(off.pity());
+        assertEquals(0, off.tokens());
+        assertTrue(off.characters().stream().allMatch(e -> e.exchangeFrom() == null));
+    }
+
+    @Test
+    void aWrongGuaranteeIsRefusedWithTheReason() throws Exception {
+        String weak = "[{\"num\":18,\"rate\":1},{\"num\":2,\"rate\":99}]";
+        assertTrue(reasonOf(with("\"pityRank\":\"SS\",\"pityDraws\":80", weak)).contains("or better but has none"));
+        assertTrue(reasonOf(with("\"pityRank\":\"SS\"", BARON)).contains("both"));
+        assertTrue(reasonOf(with("\"pityDraws\":80", BARON)).contains("both"));
+        assertTrue(reasonOf(with("\"pityRank\":\"X\",\"pityDraws\":80", BARON)).contains("pityRank is one of"));
+        assertTrue(reasonOf(with("\"pityRank\":\"SS\",\"pityDraws\":0", BARON)).contains("pityDraws"));
+        assertTrue(reasonOf(with("\"tokens\":-1", BARON)).contains("tokens"));
+        assertTrue(reasonOf(withCharacters("[{\"num\":1,\"rate\":100,\"exchangeFrom\":\"demain\"}]")).contains("exchangeFrom"));
+        assertTrue(store.database.isEmpty(), "nothing was written");
+
+        call(endpoints.savePortal(), with("\"pityRank\":\"SS\",\"pityDraws\":80", BARON));
+        assertTrue(reasonOf(withCharacters(weak)).contains("or better but has none"), "the guarantee it keeps, too");
+    }
 }

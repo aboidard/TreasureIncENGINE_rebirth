@@ -48,7 +48,8 @@ class RecruitEndpoints {
 
     /**
      * Draws 1 or "multi" characters in an enabled portal, paid in its currency: {draws, currency, gems or money: the
-     * balance afterwards, characters}; 402 {currency, gems or money} if the user cannot pay, 404 when the portal does
+     * balance afterwards, tokens: the balance of tokens afterwards, tokensEarned, pity: the draws made in this portal
+     * since the last character of the guaranteed rank or better, characters}; 402 {currency, gems or money} if the user cannot pay, 404 when the portal does
      * not exist or is disabled.
      */
     @Produces
@@ -125,6 +126,9 @@ class RecruitEndpoints {
                 Map<String, Object> payload = new LinkedHashMap<>();
                 payload.put("draws", result.draws().stream().map(RecruitEndpoints::draw).toList());
                 payload.putAll(balance(result));
+                payload.put("tokens", result.tokens());
+                payload.put("tokensEarned", result.tokensEarned());
+                payload.put("pity", result.pity());
                 payload.put("characters", result.characters().stream().map(CharacterView::toMap).toList());
                 yield Protocol.reply(200, "OK", payload);
             }
@@ -142,15 +146,16 @@ class RecruitEndpoints {
     /**
      * A character drawn: {num, name, rank, sprite, stats, skills, tiers, isNew, copies, duplicates, tiersReached:
      * [{duplicates, statsPercent} or {duplicates, skill}] what this duplicate gave, empty most of the time,
-     * statsPercent: the bonus of all its duplicates on its stats}.
+     * statsPercent: the bonus of all its duplicates on its stats, guaranteed: the guarantee of the portal gave it}.
      */
-    private static Map<String, Object> draw(RecruitService.Draw draw) {
+    static Map<String, Object> draw(RecruitService.Draw draw) {
         Map<String, Object> m = new LinkedHashMap<>(draw.character().toMap());
         m.put("isNew", draw.isNew());
         m.put("copies", draw.copies());
         m.put("duplicates", draw.duplicates());
         m.put("tiersReached", draw.tiersReached().stream().map(CharacterCatalog.Tier::toMap).toList());
         m.put("statsPercent", draw.character().statsPercent(draw.duplicates()));
+        m.put("guaranteed", draw.guaranteed());
         return m;
     }
 }

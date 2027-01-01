@@ -77,8 +77,10 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `getArenaRanking` | `user`, `private_key` | 200 `{weekEndsIn, points, chests, rank, ranked, attacksToRank, players, prizes}` · 401 · 403 |
 | `startMine` | `user`, `private_key`, `character` | 200 `{mine, character, depths, cargo: {itemLoad, boats: [{name, maxLoad, rate}]}}` (voir « La mine ») · 400 · 401 · 404 (personnage non recruté) · 409 (personnage en expédition) |
 | `finishMine` | `user`, `private_key`, `mine`, `plants`, `ore`, `monsters`, `chests`, `chestDepths` (facultatif) | 200 `{items, ore, plant, loot, monsters, chests, bill, fullPrice, left, money, materials}` (`ore` et `plant` : totaux, `loot` : le détail par matière) · 400 · 401 · 404 (pas la dernière partie du joueur) |
-| `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money`) |
-| `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut) | 200 `{draws, currency, gems ou money, characters}` · 401 · 402 `{currency, gems ou money}` (solde insuffisant) · 404 (portail inconnu ou désactivé) |
+| `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, pity, tokens, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money`) |
+| `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut) | 200 `{draws, currency, gems ou money, tokens, tokensEarned, pity, characters}` · 401 · 402 `{currency, gems ou money}` (solde insuffisant) · 404 (portail inconnu ou désactivé) |
+| `getSummons` | `user`, `private_key` | 200 `{tokens, pity: {"<portail>": tirages}, characters: [{num, name, nameEn, namePt, rank, price, copies, maxCopies}]}` (voir « Jetons et échange ») · 401 |
+| `exchangeCharacter` | `user`, `private_key`, `num`, `copies` (les exemplaires que le joueur croit avoir) | 200 `{draw, price, tokens, summons, characters}` · 400 · 401 · 402 (pas assez de jetons) · 404 (pas échangeable) · 409 (`copies` a changé) · 410 (au maximum) ; ces quatre refus avec `{price, tokens, summons}`, sans rien débiter |
 | `getQuests` | `user`, `private_key` | 200 `{claimable, daily, weekly}` (voir « Quêtes ») · 401 |
 | `claimQuest` | `user`, `private_key`, `quest` (ou `daily_bonus`) | 200 `{quest, money, gems, reward: {money, gems, items, xpBoostMinutes}, quests, xpBoost}` · 401 · 404 (quête absente des tableaux du joueur) · 409 (quête non terminée ou déjà récupérée) |
 | `getGifts` | `user`, `private_key` | 200 `{count, gifts}` (voir « Boîte à cadeaux ») · 401 |
@@ -100,7 +102,7 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `setMinClientVersion` | `version` (ex. `0.22`) | 200 les réglages · 400 (administration) |
 | `setTestClientVersion` | `version` (ex. `0.32` ; vide : aucune) | 200 les réglages · 400 si elle n'est pas plus récente que `minClientVersion` (administration) |
 | `listPortals` | — | 200 `{portals, characters, rankRates, multi}` (administration, voir « Recrutement ») |
-| `savePortal` | `code`, `name`, `image`, `cost`, `currency`, `enabled`, `sortOrder`, `characters: [{num, rate, featured}]` | 200 le portail · 400 avec la raison (administration) |
+| `savePortal` | `code`, `name`, `image`, `cost`, `currency`, `enabled`, `sortOrder`, `pityRank`, `pityDraws`, `tokens`, `characters: [{num, rate, featured, exchangeFrom}]` | 200 le portail · 400 avec la raison (administration) |
 | `deletePortal` | `code` | 200 `{code}` · 404 (administration) |
 | `getNews` | — | 200 `{news: [{code, category, title, titleEn, titlePt, summary, summaryEn, summaryPt, image, body, bodyEn, bodyPt, publishedAt}]}` : les articles publiés, dans l'ordre (voir « Nouveautés ») |
 | `getNewsImage` | `id` | 200 `{id, mime, data}` (`data` en base64) · 400 · 404 (servie aussi pendant une maintenance : Maestro s'en sert) |
@@ -601,12 +603,51 @@ L'admin propose la même répartition pour un nouveau portail (`rankRates` de `l
 
 - Un personnage que le joueur n'a pas rejoint son équipe : il peut aussitôt être équipé et mener une expédition.
 - Un personnage déjà possédé est un **doublon** : seul son compteur `copies` augmente (sans effet en jeu pour l'instant).
-- `recruit` répond avec les tirages dans l'ordre, `draws: [{num, name, rank, stats, isNew, copies}]`, la monnaie du
-  portail (`currency`), le nouveau solde de cette monnaie (`gems` ou `money`) et tous les personnages du joueur ;
+- `recruit` répond avec les tirages dans l'ordre, `draws: [{num, name, rank, stats, isNew, copies, guaranteed}]`, la monnaie du
+  portail (`currency`), le nouveau solde de cette monnaie (`gems` ou `money`), les jetons (`tokens`, et `tokensEarned`
+  pour ces tirages), le compteur de la garantie (`pity`) et tous les personnages du joueur ;
   402 `{currency, gems ou money}` quand le solde ne suffit pas. Le client s'appuie sur les rangs tirés pour son animation.
 - `getPortals` décrit les portails activés (prix, monnaie, image, chances par rang et par personnage, personnages) : le
   client n'a aucune de ces valeurs en dur.
-- Il n'y a pas de garantie (« pity ») : chaque tirage est indépendant.
+
+#### Garantie (« pity »)
+
+Un portail peut garantir un personnage d'un rang **ou mieux** (`pity_rank`) au plus tard à un tirage (`pity_draws`),
+réglés dans l'admin et nuls par défaut (`V042__pity_and_tokens.sql`). Valeurs prévues : SS au 80e tirage pour les portails
+en gemmes, au 300e pour `masterpack1`.
+
+- Le moteur compte, par joueur et par portail, les tirages faits depuis le dernier personnage de ce rang ou mieux. Le
+  tirage qui atteint le seuil se fait seulement parmi ces personnages, qui gardent leurs chances relatives
+  (`guaranteed: true`). Chanceux ou garanti, l'un d'eux remet le compteur à zéro.
+- Un multiple compte tirage par tirage : ceux qui suivent une garantie comptent pour la prochaine.
+- Le compteur n'expire pas et reste quand le portail ferme. L'invocation du tutoriel compte. Si le seuil est baissé sous
+  le compteur d'un joueur, son prochain tirage est garanti. Sans garantie, rien n'est compté.
+- La chance réelle d'un SS ou mieux passe de 3 % à 3,29 % (seuil 80) et de 0,5 % à 0,64 % (seuil 300). `rates` ne change pas.
+
+#### Jetons et échange
+
+Chaque tirage rapporte les jetons de son portail (`game_portals.tokens`, 0 par défaut ; prévu : 10 en gemmes, 1 en or).
+Le solde est commun à tous les portails et n'expire pas. `exchangeCharacter` achète un personnage au prix de son rang
+(`engine.summons.prices`) :
+
+| Rang | A | S | SS | SSS |
+|---|---|---|---|---|
+| Jetons | 200 | 500 | 1 000 | 2 000 |
+
+- Un rang sans prix (B, C, D) ne s'échange pas. Les autres s'échangent s'ils sont dans un portail ouvert et si leur date
+  d'entrée y est passée ou absente (`exchange_from`, par personnage de portail) ; un seul portail suffit.
+- Un **nouveau personnage** entre dans l'échange 30 jours après sa sortie : poser sa date à l'activation de son portail.
+- Un personnage déjà possédé donne un doublon, qui compte pour ses paliers ; au dernier palier, l'échange est refusé (410).
+- `copies` évite le double achat : une demande envoyée deux fois trouve un autre nombre d'exemplaires (409).
+- Un échange ne change aucun compteur et ne compte pas pour la quête `recruits`.
+
+Jetons et compteurs sont dans l'entrée Redis des personnages (`treasure_inc.characters.<clé>`, champ `summons`), pour
+s'écrire en une fois avec eux, puis dans `user_summons` à la synchronisation. Une entrée écrite par un moteur plus ancien
+n'a pas ce champ : il est alors relu en base. Un moteur plus ancien l'efface en réécrivant l'entrée : **n'activer la
+garantie et les jetons qu'une fois toutes les instances à jour.**
+
+`savePortal` garde la valeur actuelle de `pityRank`, `pityDraws`, `tokens` et `exchangeFrom` quand ils sont absents (un
+export plus ancien ne coupe rien) ; `null` les efface. Une garantie sans personnage du rang demandé ou mieux est refusée.
 
 Ajouter un personnage (21 aujourd'hui) :
 
@@ -619,7 +660,7 @@ Ajouter un personnage (21 aujourd'hui) :
 3. **Web** : son image `public/assets/characters/<sprite>.png` (48x64) et `data/characterNames.json`
    (`node scripts/sync-item-texts.js`).
 4. **Portail** : il n'entre dans aucun portail tout seul. L'ajouter à un portail depuis l'admin une fois le client publié :
-   un client plus ancien lui donne le portrait d'un autre personnage.
+   un client plus ancien lui donne le portrait d'un autre personnage. Poser sa date d'entrée dans l'échange (30 jours après).
 
 Les migrations sont jouées par **Flyway** : un Job Kubernetes (hook ArgoCD `PreSync`, image publique `redgate/flyway`, scripts clonés du dépôt au tag de la release) passe `flyway migrate` avant le déploiement du moteur ; si une migration échoue, le sync s'arrête et rien n'est déployé. Règles : un script `VNNN__nom.sql` par changement, jamais modifié une fois joué, sans `BEGIN`/`COMMIT`, rétrocompatible avec la version précédente du moteur (ajouter avant de supprimer). Une base existante doit être baselinée une fois (`flyway baseline -baselineVersion=025`), ainsi qu'une base neuve créée avec `create_db.sql`. `check_migrations.sql` dit quelles migrations une base a déjà.
 

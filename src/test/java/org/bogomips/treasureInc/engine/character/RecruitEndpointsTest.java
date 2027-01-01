@@ -20,8 +20,10 @@ import org.bogomips.treasureInc.engine.user.UserService;
 import org.bogomips.treasureInc.engine.user.UserService.CachedSession;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Deque;
@@ -542,7 +544,7 @@ class RecruitEndpointsTest {
     // ---- portals changed from Maestro
 
     private Portal savePortal(String json) throws Exception {
-        return portals.save(Portal.parse(mapper.readTree(json))).await().indefinitely();
+        return portals.save(Portal.parse(mapper.readTree(json), null)).await().indefinitely();
     }
 
     @Test
@@ -624,5 +626,364 @@ class RecruitEndpointsTest {
         assertEquals(4, list.size());
         assertEquals(20, list.at("/3/num").asInt());
         assertEquals(2, list.at("/3/copies").asInt());
+    }
+
+    // ---- the guarantee
+
+    /** A portal in gems with 3 % of SS or better: the count of its guarantee, its tokens, its characters at will. */
+    private Portal pityPortal(int draws, int tokens) throws Exception {
+        return savePortal("{\"code\":\"pacte\",\"name\":\"Le Pacte\",\"cost\":0,\"pityRank\":\"SS\",\"pityDraws\":" + draws
+                + ",\"tokens\":" + tokens + ",\"characters\":[{\"num\":2,\"rate\":90},{\"num\":18,\"rate\":7},"
+                + "{\"num\":19,\"rate\":2},{\"num\":20,\"rate\":1}]}");
+    }
+
+    private JsonNode summon(int count) throws Exception {
+        return recruit(PRIV, ",\"portal\":\"pacte\",\"count\":" + count).get("payload");
+    }
+
+    private void unlucky(Portal portal, int draws) {
+        for (int i = 0; i < draws; i++) {
+            nextDraw(portal, 2);
+        }
+    }
+
+    @Test
+    void theEightiethDrawWithoutASsGivesOne() throws Exception {
+        Portal portal = pityPortal(80, 0);
+        unlucky(portal, 79);
+        JsonNode r = null;
+        for (int i = 0; i < 7; i++) {
+            r = summon(MULTI);
+        }
+        for (int i = 0; i < 9; i++) {
+            r = summon(1);
+        }
+        assertEquals(79, r.get("pity").asInt());
+        assertFalse(r.at("/draws/0/guaranteed").asBoolean(true));
+
+        // the rolls of the guarantee are among 2 % + 1 %: the last one is Malphas, the first one the Baron
+        script.add(2999);
+        r = summon(1);
+        assertEquals(20, r.at("/draws/0/num").asInt());
+        assertTrue(r.at("/draws/0/guaranteed").asBoolean());
+        assertEquals(0, r.get("pity").asInt(), "it starts again");
+        assertEquals(0, crews.cache.get(PUB).summons().pity("pacte"));
+        assertEquals(3000, portal.guaranteedWeight());
+        assertEquals(19, portal.drawGuaranteed(1999).num());
+        assertEquals(20, portal.drawGuaranteed(2000).num());
+    }
+
+    @Test
+    void theGuaranteeFallsInTheMiddleOfTenDraws() throws Exception {
+        Portal portal = pityPortal(14, 0);
+        unlucky(portal, 13);
+        script.add(0);
+        unlucky(portal, 6);
+        assertEquals(10, summon(MULTI).get("pity").asInt());
+        JsonNode r = summon(MULTI);
+        for (int i = 0; i < MULTI; i++) {
+            assertEquals(i == 3, r.at("/draws/" + i + "/guaranteed").asBoolean(), "draw " + i);
+        }
+        assertEquals(19, r.at("/draws/3/num").asInt());
+        assertEquals(6, r.get("pity").asInt(), "the next ones count for the next guarantee");
+    }
+
+    @Test
+    void aLuckySsStartsTheCountAgainAndAnSDoesNot() throws Exception {
+        Portal portal = pityPortal(80, 0);
+        unlucky(portal, 4);
+        nextDraw(portal, 18);
+        for (int i = 0; i < 5; i++) {
+            summon(1);
+        }
+        assertEquals(5, crews.cache.get(PUB).summons().pity("pacte"));
+        nextDraw(portal, 20);
+        JsonNode r = summon(1);
+        assertEquals(0, r.get("pity").asInt());
+        assertFalse(r.at("/draws/0/guaranteed").asBoolean(), "luck, not the guarantee");
+    }
+
+    @Test
+    void aThresholdLoweredBelowTheCountGuaranteesTheNextDraw() throws Exception {
+        unlucky(pityPortal(80, 0), 50);
+        for (int i = 0; i < 5; i++) {
+            summon(MULTI);
+        }
+        pityPortal(30, 0);
+        script.add(0);
+        assertTrue(summon(1).at("/draws/0/guaranteed").asBoolean());
+    }
+
+    @Test
+    void eachPortalHasItsOwnCountKeptWhileItIsClosed() throws Exception {
+        Portal portal = pityPortal(80, 0);
+        unlucky(portal, 3);
+        for (int i = 0; i < 3; i++) {
+            summon(1);
+        }
+        nextDraw(2);
+        assertEquals(0, recruit(1).at("/payload/pity").asInt(), "no guarantee in the other portal: nothing is counted");
+        assertEquals(Map.of("pacte", 3), crews.cache.get(PUB).summons().pity());
+        portals.delete("pacte").await().indefinitely();
+        nextDraw(2);
+        recruit(1);
+        portal = pityPortal(80, 0);
+        unlucky(portal, 1);
+        assertEquals(4, summon(1).get("pity").asInt());
+    }
+
+    @Test
+    void theSummonOfTheTutorialCountsAndBringsTokens() throws Exception {
+        savePortal("{\"code\":\"masterpack1\",\"name\":\"M\",\"cost\":100,\"pityRank\":\"SS\",\"pityDraws\":300,\"tokens\":1,"
+                + "\"characters\":[{\"num\":2,\"rate\":99.5},{\"num\":19,\"rate\":0.5}]}");
+        tutorialSteps.steps.put(USER_ID, Tutorial.SUMMON);
+        sessions.put(PUB, new CachedSession(new UserInfo(USER_ID, PUB, 8000, START_GEMS, "t", "t", "t"), "old",
+                CachedSession.hashKey(PRIV)));
+        script.add(0);
+        JsonNode r = tutorialRecruit().get("payload");
+        assertEquals(1, r.get("pity").asInt());
+        assertEquals(1, r.get("tokens").asInt());
+        assertEquals(1, r.get("tokensEarned").asInt());
+    }
+
+    /** The share of SS or better over many draws, the guarantee included, in percent. */
+    private double measured(double rate, int threshold) throws Exception {
+        savePortal("{\"code\":\"pacte\",\"name\":\"P\",\"cost\":0,\"pityRank\":\"SS\",\"pityDraws\":" + threshold
+                + ",\"characters\":[{\"num\":2,\"rate\":" + (100 - rate) + "},{\"num\":19,\"rate\":" + rate + "}]}");
+        Portal portal = portals.openPortal("pacte");
+        int draws = 2_000_000;
+        int got = 0;
+        int since = 0;
+        int longest = 0;
+        // 1000 draws at once rather than 10: the same code, fewer replies to build
+        RecruitService many = new RecruitService(crewStore, characters, users, lock, 1000, random);
+        for (int i = 0; i < draws; i += 1000) {
+            for (RecruitService.Draw d : many.recruit(PUB, PRIV, portal, 1000).await().indefinitely().draws()) {
+                since++;
+                longest = Math.max(longest, since);
+                if (d.character().rank() == Rank.SS) {
+                    got++;
+                    since = 0;
+                }
+            }
+        }
+        assertEquals(threshold, longest, "never later than the threshold");
+        return got * 100.0 / draws;
+    }
+
+    @Test
+    void theRealChancesAreThoseOfTheSpecification() throws Exception {
+        assertEquals(3.29, measured(3, 80), 0.06);
+        assertEquals(0.64, measured(0.5, 300), 0.03);
+    }
+
+    @Test
+    void thePortalsTellTheirGuaranteeAndTheirTokens() throws Exception {
+        pityPortal(80, 10);
+        JsonNode list = call(endpoints.getPortals(), "{}").at("/payload/portals");
+        assertTrue(list.at("/0/pity").isNull(), "none in the masterpack");
+        assertEquals(0, list.at("/0/tokens").asInt());
+        assertEquals("SS", list.at("/1/pity/rank").asText());
+        assertEquals(80, list.at("/1/pity/draws").asInt());
+        assertEquals(10, list.at("/1/tokens").asInt());
+    }
+
+    // ---- the tokens
+
+    private static final Instant NOW = Instant.parse("2027-01-15T12:00:00Z");
+    private final SummonEndpoints summons = new SummonEndpoints(new SummonService(crewStore, characters, users, lock,
+            portals, () -> Map.of("A", 200, "S", 500, "SS", 1000, "SSS", 2000), Clock.fixed(NOW, ZoneOffset.UTC)));
+
+    private JsonNode getSummons() throws Exception {
+        return call(summons.getSummons(), "{\"user\":\"" + PUB + "\",\"private_key\":\"" + PRIV + "\"}").get("payload");
+    }
+
+    private JsonNode exchange(int num, int copies) throws Exception {
+        return call(summons.exchangeCharacter(), "{\"user\":\"" + PUB + "\",\"private_key\":\"" + PRIV + "\",\"num\":" + num
+                + ",\"copies\":" + copies + "}");
+    }
+
+    /** The user as the database has it, with these tokens. */
+    private void tokens(int tokens, Map<String, Integer> pity) {
+        crews.cache.clear();
+        crews.summons.put(PUB, new CrewStore.Summons(tokens, pity));
+    }
+
+    @Test
+    void theDrawsBringTheTokensOfTheirPortal() throws Exception {
+        unlucky(pityPortal(80, 10), 11);
+        assertEquals(10, summon(1).get("tokens").asInt());
+        JsonNode r = summon(MULTI);
+        assertEquals(110, r.get("tokens").asInt());
+        assertEquals(100, r.get("tokensEarned").asInt());
+        nextDraw(2);
+        r = recruit(1).get("payload");
+        assertEquals(110, r.get("tokens").asInt(), "one balance for every portal");
+        assertEquals(0, r.get("tokensEarned").asInt(), "the masterpack brings none");
+        assertEquals(110, getSummons().get("tokens").asInt());
+        assertEquals(11, getSummons().at("/pity/pacte").asInt());
+    }
+
+    @Test
+    void aCharacterIsBoughtWithTokens() throws Exception {
+        tokens(2500, Map.of("pacte", 12));
+        List<String> offered = new java.util.ArrayList<>();
+        getSummons().get("characters").forEach(c -> offered.add(c.get("num").asInt() + " " + c.get("rank").asText()
+                + " " + c.get("price").asInt() + " " + c.get("copies").asInt() + "/" + c.get("maxCopies").asInt()));
+        assertEquals(List.of("15 A 200 0/25", "16 A 200 0/25", "17 A 200 0/25", "18 S 500 0/11", "19 SS 1000 0/5",
+                "20 SSS 2000 0/5"), offered, "from A up, once each");
+
+        JsonNode r = exchange(20, 0);
+        assertEquals(200, r.get("status").asInt(), r.toString());
+        r = r.get("payload");
+        assertEquals(20, r.at("/draw/num").asInt());
+        assertTrue(r.at("/draw/isNew").asBoolean());
+        assertFalse(r.at("/draw/guaranteed").asBoolean());
+        assertEquals(2000, r.get("price").asInt());
+        assertEquals(500, r.get("tokens").asInt());
+        assertEquals(500, r.at("/summons/tokens").asInt());
+        assertEquals(4, r.get("characters").size());
+        assertEquals(12, r.at("/summons/pity/pacte").asInt(), "no draw: the guarantee stays where it was");
+        assertEquals(START_GEMS, gems());
+        assertTrue(sessions.get(PUB).dirty(), "the next synchronization must write it");
+    }
+
+    @Test
+    void anOrderSentTwiceIsPaidOnce() throws Exception {
+        tokens(4000, Map.of());
+        assertEquals(200, exchange(19, 0).get("status").asInt());
+        JsonNode again = exchange(19, 0);
+        assertEquals(409, again.get("status").asInt());
+        assertEquals(3000, again.at("/payload/tokens").asInt());
+        assertEquals(1, crews.cache.get(PUB).copies(19));
+
+        JsonNode duplicate = exchange(19, 1);
+        assertEquals(200, duplicate.get("status").asInt(), "a duplicate on purpose");
+        assertFalse(duplicate.at("/payload/draw/isNew").asBoolean());
+        assertEquals(1, duplicate.at("/payload/draw/duplicates").asInt());
+        assertEquals(1, duplicate.at("/payload/draw/tiersReached").size(), "it counts for its tiers");
+        assertEquals(2000, duplicate.at("/payload/tokens").asInt());
+    }
+
+    @Test
+    void nothingIsBoughtWithoutEnoughTokens() throws Exception {
+        tokens(999, Map.of());
+        JsonNode r = exchange(19, 0);
+        assertEquals(402, r.get("status").asInt());
+        assertEquals(1000, r.at("/payload/price").asInt());
+        assertEquals(999, r.at("/payload/tokens").asInt());
+        assertFalse(crews.cache.get(PUB).owns(19));
+        assertEquals(999, crews.cache.get(PUB).summons().tokens());
+    }
+
+    @Test
+    void aCharacterWithEveryTierIsNotBoughtAnyMore() throws Exception {
+        tokens(20000, Map.of());
+        for (int copies = 0; copies < 5; copies++) {
+            assertEquals(200, exchange(20, copies).get("status").asInt(), copies + " copies");
+        }
+        assertEquals(410, exchange(20, 5).get("status").asInt());
+        assertEquals(10000, crews.cache.get(PUB).summons().tokens());
+        assertEquals(5, crews.cache.get(PUB).copies(20));
+    }
+
+    @Test
+    void aCharacterEntersTheExchangeAtItsDate() throws Exception {
+        tokens(10000, Map.of());
+        String corvina = "{\"code\":\"corbeau\",\"name\":\"C\",\"cost\":100,\"characters\":[{\"num\":2,\"rate\":97},"
+                + "{\"num\":21,\"rate\":3,\"exchangeFrom\":\"%s\"}]}";
+        savePortal(corvina.formatted("2027-01-15T12:00:01Z"));
+        assertEquals(404, exchange(21, 0).get("status").asInt(), "one second too early");
+        assertEquals(404, exchange(2, 1).get("status").asInt(), "a D has no price");
+        assertEquals(404, exchange(99, 0).get("status").asInt());
+
+        // another open portal without a date is enough
+        savePortal("{\"code\":\"autre\",\"name\":\"A\",\"cost\":100,\"characters\":[{\"num\":21,\"rate\":100}]}");
+        assertEquals(200, exchange(21, 0).get("status").asInt());
+        portals.delete("autre").await().indefinitely();
+        assertEquals(404, exchange(21, 1).get("status").asInt());
+
+        savePortal(corvina.formatted("2027-01-15T12:00:00Z"));
+        assertEquals(200, exchange(21, 1).get("status").asInt());
+        savePortal(corvina.formatted("2027-01-15T12:00:00Z").replace("\"cost\"", "\"enabled\":false,\"cost\""));
+        assertEquals(404, exchange(21, 2).get("status").asInt(), "the portal is closed");
+        assertEquals(8000, crews.cache.get(PUB).summons().tokens());
+    }
+
+    @Test
+    void theExchangeChecksItsParameters() throws Exception {
+        assertEquals(400, exchange(0, 0).get("status").asInt());
+        assertEquals(400, exchange(20, -1).get("status").asInt());
+        assertEquals(400, call(summons.exchangeCharacter(), "{\"user\":\"" + PUB + "\",\"private_key\":\"" + PRIV
+                + "\",\"num\":20}").get("status").asInt(), "the copies are needed");
+        assertEquals(400, call(summons.getSummons(), "{}").get("status").asInt());
+        assertEquals(401, call(summons.getSummons(), "{\"user\":\"" + PUB + "\",\"private_key\":\"bad\"}")
+                .get("status").asInt());
+        assertEquals(401, call(summons.exchangeCharacter(), "{\"user\":\"" + PUB
+                + "\",\"private_key\":\"bad\",\"num\":20,\"copies\":0}").get("status").asInt());
+    }
+
+    @Test
+    void anExchangeCountsForNoQuest() throws Exception {
+        tokens(2000, Map.of());
+        List<Map<?, ?>> counted = new java.util.ArrayList<>();
+        CharacterService tracked = new CharacterService(crewStore, items, users, lock,
+                publicKey -> Uni.createFrom().item(Map.of()), (publicKey, amounts) -> {
+            counted.add(amounts);
+            return Uni.createFrom().voidItem();
+        });
+        SummonService service = new SummonService(crewStore, tracked, users, lock, portals, () -> Map.of("SSS", 2000));
+        assertEquals(SummonService.Status.OK, service.exchange(PUB, PRIV, 20, 0).await().indefinitely().status());
+        assertTrue(counted.isEmpty());
+    }
+
+    // ---- how they are kept
+
+    @Test
+    void theTokensAndTheGuaranteesSurviveTheLossOfRedis() throws Exception {
+        unlucky(pityPortal(80, 10), 3);
+        for (int i = 0; i < 3; i++) {
+            summon(1);
+        }
+        assertNull(crews.summons.get(PUB), "only Redis is written");
+        CacheSyncService sync = new CacheSyncService(userCache, itemCache, userRepo, itemRepo, lock, crewStore,
+                Duration.ofMinutes(3), Duration.ofHours(1));
+        sync.syncDue(Instant.now().plus(Duration.ofHours(2))).await().indefinitely();
+        assertTrue(crews.cache.isEmpty());
+        assertEquals(new CrewStore.Summons(30, Map.of("pacte", 3)), crews.summons.get(PUB));
+        assertEquals(30, getSummons().get("tokens").asInt());
+        unlucky(portals.openPortal("pacte"), 1);
+        assertEquals(4, summon(1).get("pity").asInt());
+    }
+
+    @Test
+    void anEntryOfAnOlderEngineKeepsWhatTheDatabaseHas() throws Exception {
+        CrewStore.Crew old = mapper.readValue("{\"characters\":{\"1\":{},\"2\":{},\"3\":{}},\"copies\":{\"1\":2},\"xp\":{},"
+                + "\"dirty\":true}", CrewStore.Crew.class);
+        assertNull(old.summons());
+        crews.cache.put(PUB, old);
+        assertEquals(0, getSummons().get("tokens").asInt(), "nothing in the database either");
+
+        tokens(70, Map.of("pacte", 5));
+        crews.cache.put(PUB, old);
+        crewStore.sync(PUB, USER_ID).await().indefinitely();
+        assertEquals(70, crews.summons.get(PUB).tokens(), "written without them: the database keeps them");
+        assertEquals(70, getSummons().get("tokens").asInt());
+        unlucky(pityPortal(80, 10), 1);
+        JsonNode r = summon(1);
+        assertEquals(80, r.get("tokens").asInt());
+        assertEquals(6, r.get("pity").asInt());
+
+        CrewStore.Crew saved = crews.cache.get(PUB);
+        assertEquals(saved, mapper.readValue(mapper.writeValueAsString(saved), CrewStore.Crew.class), "as Redis keeps it");
+    }
+
+    @Test
+    void wearingAnItemLosesNoToken() throws Exception {
+        tokens(70, Map.of("pacte", 5));
+        assertEquals(200, call(characterEndpoints.equipItem(), "{\"user\":\"" + PUB + "\",\"private_key\":\"" + PRIV
+                + "\",\"character\":1,\"slot\":3,\"item\":10}").get("status").asInt());
+        characters.gainXpLocked(PUB, 1, 50).await().indefinitely();
+        assertEquals(new CrewStore.Summons(70, Map.of("pacte", 5)), crews.cache.get(PUB).summons());
     }
 }

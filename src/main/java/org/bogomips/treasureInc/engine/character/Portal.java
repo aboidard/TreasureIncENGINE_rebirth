@@ -8,12 +8,14 @@ import org.bogomips.treasureInc.engine.user.UserService.Currency;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -37,14 +39,17 @@ import java.util.regex.Pattern;
  * @param updatedAt  the last change; null when never changed
  * @param nameEn     the English title; null when none
  * @param namePt     the Portuguese (Brazil) title; null when none
+ * @param pity       the guarantee of the portal; null when none
+ * @param tokens     what each draw brings, to be exchanged for a character (see {@link SummonService}); 0: nothing
  */
 public record Portal(String code, String name, String image, int cost, Currency currency, boolean enabled,
-                     int sortOrder, List<Entry> characters, Instant updatedAt, String nameEn, String namePt) {
+                     int sortOrder, List<Entry> characters, Instant updatedAt, String nameEn, String namePt,
+                     Pity pity, int tokens) {
 
-    /** A portal with its French title only. */
+    /** A portal with its French title only, neither guarantee nor tokens. */
     public Portal(String code, String name, String image, int cost, Currency currency, boolean enabled,
                   int sortOrder, List<Entry> characters, Instant updatedAt) {
-        this(code, name, image, cost, currency, enabled, sortOrder, characters, updatedAt, null, null);
+        this(code, name, image, cost, currency, enabled, sortOrder, characters, updatedAt, null, null, null, 0);
     }
 
     /** 100 %, in thousandths of a percent. */
@@ -53,18 +58,55 @@ public record Portal(String code, String name, String image, int cost, Currency 
     public static final int MAX_NAME = 100;
     public static final int MAX_IMAGE = 500;
     public static final int MAX_COST = 10_000_000;
+    public static final int MAX_PITY_DRAWS = 10_000;
+    public static final int MAX_TOKENS = 10_000;
+
+    /**
+     * The guarantee ("pity") of a portal: a player who drew no character of this rank or better for draws - 1 draws gets
+     * one at the next draw.
+     */
+    public record Pity(Rank rank, int draws) {
+
+        /** Null unless both are set. */
+        static Pity of(Rank rank, Integer draws) {
+            return rank == null || draws == null || draws < 1 ? null : new Pity(rank, draws);
+        }
+
+        /** Whether the character is one of those guaranteed: of this rank or better. */
+        public boolean covers(Info character) {
+            return character.rank().compareTo(rank) >= 0;
+        }
+
+        /** What a player sees: {rank, draws}. */
+        Map<String, Object> toMap() {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("rank", rank.name());
+            m.put("draws", draws);
+            return m;
+        }
+    }
 
     /**
      * A character of the portal and its chance of being drawn, in thousandths of a percent.
      *
      * @param featured the portal is about this character: the client announces it with a special animation when it is
      *                 drawn. It changes nothing to its chance.
+     * @param exchangeFrom when the character may be bought with tokens thanks to this portal; null: as soon as the
+     *                     portal is open. It changes nothing to the draws.
      */
-    public record Entry(int num, int weight, boolean featured) {
+    public record Entry(int num, int weight, boolean featured, Instant exchangeFrom) {
 
         /** A character the portal does not feature. */
         public Entry(int num, int weight) {
             this(num, weight, false);
+        }
+
+        public Entry(int num, int weight, boolean featured) {
+            this(num, weight, featured, null);
+        }
+
+        public boolean exchangeable(Instant now) {
+            return exchangeFrom == null || !exchangeFrom.isAfter(now);
         }
 
         public Info info() {
@@ -96,6 +138,28 @@ public record Portal(String code, String name, String image, int cost, Currency 
      * order of their number.
      */
     public Info draw(int roll) {
+        return draw(characters, roll);
+    }
+
+    /** The characters the guarantee may give, with their own weights; none without a guarantee. */
+    private List<Entry> guaranteed() {
+        return pity == null ? List.of() : characters.stream().filter(e -> pity.covers(e.info())).toList();
+    }
+
+    /** The sum of the weights of the characters the guarantee may give; 0 without any. */
+    public int guaranteedWeight() {
+        return guaranteed().stream().mapToInt(Entry::weight).sum();
+    }
+
+    /**
+     * The same as {@link #draw}, among the characters the guarantee may give only: a roll in
+     * [0, {@link #guaranteedWeight()}), so that they keep their chances relative to each other.
+     */
+    public Info drawGuaranteed(int roll) {
+        return draw(guaranteed(), roll);
+    }
+
+    private static Info draw(List<Entry> characters, int roll) {
         int limit = 0;
         for (Entry entry : characters) {
             limit += entry.weight();
@@ -103,16 +167,18 @@ public record Portal(String code, String name, String image, int cost, Currency 
                 return entry.info();
             }
         }
-        throw new IllegalArgumentException("roll " + roll + " is not below " + totalWeight());
+        throw new IllegalArgumentException("roll " + roll + " is not below " + limit);
     }
 
     public Portal withUpdatedAt(Instant at) {
-        return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, at, nameEn, namePt);
+        return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, at, nameEn, namePt,
+                pity, tokens);
     }
 
     /** The same portal at another price: the summon of the tutorial. */
     public Portal withPrice(int cost, Currency currency) {
-        return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, updatedAt, nameEn, namePt);
+        return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, updatedAt, nameEn, namePt,
+                pity, tokens);
     }
 
     /** The chance of each rank, from the strongest to the weakest; only the ranks the portal has. */
@@ -144,6 +210,10 @@ public record Portal(String code, String name, String image, int cost, Currency 
         m.put("currency", currencyName(currency));
         m.put("enabled", enabled);
         m.put("sortOrder", sortOrder);
+        // told even when there is none: a field left out of a portal sent back is a field to keep as it is
+        m.put("pityRank", pity == null ? null : pity.rank().name());
+        m.put("pityDraws", pity == null ? null : pity.draws());
+        m.put("tokens", tokens);
         m.put("characters", characters.stream().map(e -> {
             Map<String, Object> c = new LinkedHashMap<>();
             c.put("num", e.num());
@@ -152,6 +222,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
             if (e.featured()) {
                 c.put("featured", true);
             }
+            c.put("exchangeFrom", e.exchangeFrom() == null ? null : e.exchangeFrom().toString());
             return c;
         }).toList());
         m.put("rates", rates());
@@ -161,7 +232,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
 
     /**
      * What a player sees: {id, name, image, cost, currency, multi, rates: [{rank, percent}], characters: [{num, name,
-     * rank, stats, skills, rate, featured}]}, the rate of a character in percent.
+     * rank, stats, skills, rate, featured}], pity: {rank, draws} or null, tokens}, the rate of a character in percent.
      */
     public Map<String, Object> toPlayerMap(int multi) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -173,6 +244,8 @@ public record Portal(String code, String name, String image, int cost, Currency 
         m.put("cost", cost);
         m.put("currency", currencyName(currency));
         m.put("multi", multi);
+        m.put("pity", pity == null ? null : pity.toMap());
+        m.put("tokens", tokens);
         m.put("rates", rates());
         m.put("characters", characters.stream().map(e -> {
             Map<String, Object> c = new LinkedHashMap<>(e.info().toMap());
@@ -211,31 +284,33 @@ public record Portal(String code, String name, String image, int cost, Currency 
             int num = c.path("num").asInt(0);
             int weight = (int) Math.round(c.path("rate").asDouble(0) * 1000);
             if (CharacterCatalog.exists(num) && weight > 0) {
-                entries.add(new Entry(num, weight, c.path("featured").asBoolean(false)));
+                entries.add(new Entry(num, weight, c.path("featured").asBoolean(false),
+                        instantOrNull(c, "exchangeFrom")));
             }
         });
         Currency currency = currencyOf(textOrNull(node, "currency"));
-        Instant updatedAt = null;
-        try {
-            String at = textOrNull(node, "updatedAt");
-            updatedAt = at == null ? null : Instant.parse(at);
-        } catch (DateTimeParseException e) {
-            // left null
-        }
         return new Portal(code, textOrNull(node, "name"), textOrNull(node, "image"), node.path("cost").asInt(0),
                 currency == null ? Currency.GEMS : currency, node.path("enabled").asBoolean(false),
-                node.path("sortOrder").asInt(0), entries, updatedAt,
-                textOrNull(node, "nameEn"), textOrNull(node, "namePt"));
+                node.path("sortOrder").asInt(0), entries, instantOrNull(node, "updatedAt"),
+                textOrNull(node, "nameEn"), textOrNull(node, "namePt"),
+                Pity.of(Rank.of(textOrNull(node, "pityRank")),
+                        node.path("pityDraws").isInt() ? node.path("pityDraws").asInt() : null),
+                Math.max(0, node.path("tokens").asInt(0)));
     }
 
     /**
      * Reads a portal sent by Maestro: {code, name, image, cost, currency ("gems" by default, or "money"), enabled
      * (true by default), sortOrder, characters: [{num, rate, featured (false by default)}]}, rate the chance of the
      * character in percent, three decimals at most; the rates add up to 100.
+     * <p>
+     * pityRank and pityDraws (both null: no guarantee), tokens (0 or null: none) and the exchangeFrom of a character
+     * (ISO-8601, null: no date) keep their value in {@code current} when they are left out: a configuration exported
+     * before they existed switches no guarantee off and erases no date.
      *
+     * @param current the portal of this code as it is now; null when it is a new one
      * @throws IllegalArgumentException with what is wrong
      */
-    public static Portal parse(JsonNode node) {
+    public static Portal parse(JsonNode node, Portal current) {
         if (node == null || !node.isObject()) {
             throw new IllegalArgumentException("a portal is required");
         }
@@ -265,13 +340,51 @@ public record Portal(String code, String name, String image, int cost, Currency 
         if (sortOrder != null && !sortOrder.isNull() && (!sortOrder.isIntegralNumber() || !sortOrder.canConvertToInt())) {
             throw new IllegalArgumentException("sortOrder is a whole number");
         }
+        List<Entry> entries = entries(node.get("characters"), current);
         return new Portal(code, name, image, cost.asInt(), currency,
                 enabled == null || enabled.isNull() || enabled.asBoolean(),
-                sortOrder == null || sortOrder.isNull() ? 0 : sortOrder.asInt(), entries(node.get("characters")), null,
-                nameEn, namePt);
+                sortOrder == null || sortOrder.isNull() ? 0 : sortOrder.asInt(), entries, null,
+                nameEn, namePt, pity(node, current, entries),
+                node.has("tokens") ? whole(node, "tokens", 0, MAX_TOKENS, 0) : current == null ? 0 : current.tokens());
     }
 
-    private static List<Entry> entries(JsonNode characters) {
+    /** The guarantee sent, or the one the portal has for what is left out; refused when the portal cannot give it. */
+    private static Pity pity(JsonNode node, Portal current, List<Entry> entries) {
+        Pity kept = current == null ? null : current.pity();
+        Rank rank = kept == null ? null : kept.rank();
+        if (node.has("pityRank")) {
+            String name = text(node, "pityRank", 3, false);
+            rank = Rank.of(name);
+            if (name != null && rank == null) {
+                throw new IllegalArgumentException("pityRank is one of " + Arrays.toString(Rank.values()));
+            }
+        }
+        Integer draws = node.has("pityDraws") ? whole(node, "pityDraws", 1, MAX_PITY_DRAWS, null)
+                : kept == null ? null : Integer.valueOf(kept.draws());
+        if ((rank == null) != (draws == null)) {
+            throw new IllegalArgumentException("a guarantee takes both pityRank and pityDraws");
+        }
+        Pity pity = Pity.of(rank, draws);
+        if (pity != null && entries.stream().noneMatch(e -> pity.covers(e.info()))) {
+            throw new IllegalArgumentException("the portal guarantees a character of rank " + rank
+                    + " or better but has none");
+        }
+        return pity;
+    }
+
+    /** A whole number; {@code none} when it is null. */
+    private static Integer whole(JsonNode node, String field, int min, int max, Integer none) {
+        JsonNode v = node.get(field);
+        if (v.isNull()) {
+            return none;
+        }
+        if (!v.isIntegralNumber() || !v.canConvertToInt() || v.asInt() < min || v.asInt() > max) {
+            throw new IllegalArgumentException(field + " is a whole number from " + min + " to " + max);
+        }
+        return v.asInt();
+    }
+
+    private static List<Entry> entries(JsonNode characters, Portal current) {
         if (characters == null || !characters.isArray() || characters.isEmpty()) {
             throw new IllegalArgumentException("characters is a list of {num, rate}, one character at least");
         }
@@ -299,13 +412,30 @@ public record Portal(String code, String name, String image, int cost, Currency 
             if (featured != null && !featured.isNull() && !featured.isBoolean()) {
                 throw new IllegalArgumentException("featured is true or false for " + who);
             }
-            entries.add(new Entry(num.asInt(), (int) Math.round(thousandths), featured != null && featured.asBoolean()));
+            entries.add(new Entry(num.asInt(), (int) Math.round(thousandths), featured != null && featured.asBoolean(),
+                    exchangeFrom(c, num.asInt(), who, current)));
         }
         int total = entries.stream().mapToInt(Entry::weight).sum();
         if (total != TOTAL_WEIGHT) {
             throw new IllegalArgumentException("the rates add up to " + total / 1000.0 + " %, not 100 %");
         }
         return entries;
+    }
+
+    /** The date sent, or when it is left out the one the character has in the portal now. */
+    private static Instant exchangeFrom(JsonNode c, int num, String who, Portal current) {
+        if (!c.has("exchangeFrom")) {
+            return current == null ? null : current.characters().stream().filter(e -> e.num() == num)
+                    .map(Entry::exchangeFrom).filter(Objects::nonNull).findFirst().orElse(null);
+        }
+        if (c.get("exchangeFrom").isNull()) {
+            return null;
+        }
+        Instant at = instantOrNull(c, "exchangeFrom");
+        if (at == null) {
+            throw new IllegalArgumentException("exchangeFrom is a time like 2027-01-31T00:00:00Z for " + who);
+        }
+        return at;
     }
 
     private static String text(JsonNode node, String field, int max, boolean required) {
@@ -329,5 +459,14 @@ public record Portal(String code, String name, String image, int cost, Currency 
     private static String textOrNull(JsonNode node, String field) {
         JsonNode v = node.get(field);
         return v == null || !v.isTextual() ? null : v.asText();
+    }
+
+    private static Instant instantOrNull(JsonNode node, String field) {
+        try {
+            String at = textOrNull(node, field);
+            return at == null ? null : Instant.parse(at);
+        } catch (DateTimeParseException e) {
+            return null;
+        }
     }
 }
