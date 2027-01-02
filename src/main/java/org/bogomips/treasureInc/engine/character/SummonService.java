@@ -10,9 +10,12 @@ import org.bogomips.treasureInc.engine.character.CrewStore.Crew;
 import org.bogomips.treasureInc.engine.character.CrewStore.Summons;
 import org.bogomips.treasureInc.engine.character.RecruitService.Draw;
 import org.bogomips.treasureInc.engine.user.UserService;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 /**
@@ -34,10 +37,12 @@ public class SummonService {
 
     @Inject
     public SummonService(CrewStore crews, CharacterService characters, UserService users, UserService.Lock lock,
-                         PortalService portals, SummonConfig config) {
-        this(crews, characters, users, lock, portals, config, Clock.systemUTC());
+                         PortalService portals, SummonConfig config,
+                         @ConfigProperty(name = "engine.quests.zone", defaultValue = "Europe/Paris") String zone) {
+        this(crews, characters, users, lock, portals, config, Clock.system(ZoneId.of(zone)));
     }
 
+    /** @param clock gives the time and the zone of the days of the discounts */
     SummonService(CrewStore crews, CharacterService characters, UserService users, UserService.Lock lock,
                   PortalService portals, SummonConfig config, Clock clock) {
         config.prices().forEach((rank, price) -> {
@@ -106,7 +111,10 @@ public class SummonService {
                 .filter(c -> config.prices().containsKey(c.rank().name()))
                 .map(c -> new Offer(c, config.prices().get(c.rank().name()), crew.copies(c.num())))
                 .toList();
-        return new View(crew.summons(), offers);
+        String today = LocalDate.now(clock).toString();
+        List<String> discounts = portals.open().stream().filter(p -> p.discountAvailable(crew.summons(), today))
+                .map(Portal::code).toList();
+        return new View(crew.summons(), offers, discounts);
     }
 
     // ---- values
@@ -124,7 +132,8 @@ public class SummonService {
         }
     }
 
-    public record View(Summons summons, List<Offer> offers) {
+    /** discounts: the open portals whose daily discount the user did not use yet. */
+    public record View(Summons summons, List<Offer> offers, List<String> discounts) {
     }
 
     /** STALE: the user does not have that many copies; COMPLETE: every tier of the duplicates is reached. */

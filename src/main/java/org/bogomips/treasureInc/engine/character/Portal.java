@@ -41,15 +41,17 @@ import java.util.regex.Pattern;
  * @param namePt     the Portuguese (Brazil) title; null when none
  * @param pity       the guarantee of the portal; null when none
  * @param tokens     what each draw brings, to be exchanged for a character (see {@link SummonService}); 0: nothing
+ * @param dailyDiscount whether each player gets one single draw a day at {@link #DISCOUNT_PERCENT} of the price; only
+ *                      for a portal paid in gems (see {@link #discountCost})
  */
 public record Portal(String code, String name, String image, int cost, Currency currency, boolean enabled,
                      int sortOrder, List<Entry> characters, Instant updatedAt, String nameEn, String namePt,
-                     Pity pity, int tokens) {
+                     Pity pity, int tokens, boolean dailyDiscount) {
 
-    /** A portal with its French title only, neither guarantee nor tokens. */
+    /** A portal with its French title only, neither guarantee, tokens nor discount. */
     public Portal(String code, String name, String image, int cost, Currency currency, boolean enabled,
                   int sortOrder, List<Entry> characters, Instant updatedAt) {
-        this(code, name, image, cost, currency, enabled, sortOrder, characters, updatedAt, null, null, null, 0);
+        this(code, name, image, cost, currency, enabled, sortOrder, characters, updatedAt, null, null, null, 0, false);
     }
 
     /** 100 %, in thousandths of a percent. */
@@ -60,6 +62,8 @@ public record Portal(String code, String name, String image, int cost, Currency 
     public static final int MAX_COST = 10_000_000;
     public static final int MAX_PITY_DRAWS = 10_000;
     public static final int MAX_TOKENS = 10_000;
+    /** What the draw of the daily discount costs, in percent of the price of a draw. */
+    public static final int DISCOUNT_PERCENT = 10;
 
     /**
      * The guarantee ("pity") of a portal: a player who drew no character of this rank or better for draws - 1 draws gets
@@ -172,13 +176,27 @@ public record Portal(String code, String name, String image, int cost, Currency 
 
     public Portal withUpdatedAt(Instant at) {
         return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, at, nameEn, namePt,
-                pity, tokens);
+                pity, tokens, dailyDiscount);
     }
 
     /** The same portal at another price: the summon of the tutorial. */
     public Portal withPrice(int cost, Currency currency) {
         return new Portal(code, name, image, cost, currency, enabled, sortOrder, characters, updatedAt, nameEn, namePt,
-                pity, tokens);
+                pity, tokens, dailyDiscount);
+    }
+
+    /** The price in gems of the draw of the daily discount, rounded up; null when the portal has none. */
+    public Integer discountCost() {
+        if (!dailyDiscount || currency != Currency.GEMS) {
+            return null;
+        }
+        int price = (int) ((cost * (long) DISCOUNT_PERCENT + 99) / 100);
+        return price < cost ? price : null;
+    }
+
+    /** Whether the player may still draw at {@link #discountCost} this day ("2027-01-15"). */
+    boolean discountAvailable(CrewStore.Summons summons, String day) {
+        return discountCost() != null && !day.equals(summons.discounts().get(code));
     }
 
     /** The chance of each rank, from the strongest to the weakest; only the ranks the portal has. */
@@ -214,6 +232,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
         m.put("pityRank", pity == null ? null : pity.rank().name());
         m.put("pityDraws", pity == null ? null : pity.draws());
         m.put("tokens", tokens);
+        m.put("dailyDiscount", dailyDiscount);
         m.put("characters", characters.stream().map(e -> {
             Map<String, Object> c = new LinkedHashMap<>();
             c.put("num", e.num());
@@ -232,7 +251,8 @@ public record Portal(String code, String name, String image, int cost, Currency 
 
     /**
      * What a player sees: {id, name, image, cost, currency, multi, rates: [{rank, percent}], characters: [{num, name,
-     * rank, stats, skills, rate, featured}], pity: {rank, draws} or null, tokens}, the rate of a character in percent.
+     * rank, stats, skills, rate, featured}], pity: {rank, draws} or null, tokens, discountCost: the price of the draw
+     * of the daily discount or null}, the rate of a character in percent.
      */
     public Map<String, Object> toPlayerMap(int multi) {
         Map<String, Object> m = new LinkedHashMap<>();
@@ -246,6 +266,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
         m.put("multi", multi);
         m.put("pity", pity == null ? null : pity.toMap());
         m.put("tokens", tokens);
+        m.put("discountCost", discountCost());
         m.put("rates", rates());
         m.put("characters", characters.stream().map(e -> {
             Map<String, Object> c = new LinkedHashMap<>(e.info().toMap());
@@ -295,7 +316,7 @@ public record Portal(String code, String name, String image, int cost, Currency 
                 textOrNull(node, "nameEn"), textOrNull(node, "namePt"),
                 Pity.of(Rank.of(textOrNull(node, "pityRank")),
                         node.path("pityDraws").isInt() ? node.path("pityDraws").asInt() : null),
-                Math.max(0, node.path("tokens").asInt(0)));
+                Math.max(0, node.path("tokens").asInt(0)), node.path("dailyDiscount").asBoolean(false));
     }
 
     /**
@@ -303,8 +324,8 @@ public record Portal(String code, String name, String image, int cost, Currency 
      * (true by default), sortOrder, characters: [{num, rate, featured (false by default)}]}, rate the chance of the
      * character in percent, three decimals at most; the rates add up to 100.
      * <p>
-     * pityRank and pityDraws (both null: no guarantee), tokens (0 or null: none) and the exchangeFrom of a character
-     * (ISO-8601, null: no date) keep their value in {@code current} when they are left out: a configuration exported
+     * pityRank and pityDraws (both null: no guarantee), tokens (0 or null: none), dailyDiscount (null: false; only in gems)
+     * and the exchangeFrom of a character (ISO-8601, null: no date) keep their value in {@code current} when they are left out: a configuration exported
      * before they existed switches no guarantee off and erases no date.
      *
      * @param current the portal of this code as it is now; null when it is a new one
@@ -345,7 +366,23 @@ public record Portal(String code, String name, String image, int cost, Currency 
                 enabled == null || enabled.isNull() || enabled.asBoolean(),
                 sortOrder == null || sortOrder.isNull() ? 0 : sortOrder.asInt(), entries, null,
                 nameEn, namePt, pity(node, current, entries),
-                node.has("tokens") ? whole(node, "tokens", 0, MAX_TOKENS, 0) : current == null ? 0 : current.tokens());
+                node.has("tokens") ? whole(node, "tokens", 0, MAX_TOKENS, 0) : current == null ? 0 : current.tokens(),
+                dailyDiscount(node, current, currency));
+    }
+
+    /** The discount sent, or the one the portal has when it is left out; a portal that is now paid in gold loses it. */
+    private static boolean dailyDiscount(JsonNode node, Portal current, Currency currency) {
+        if (!node.has("dailyDiscount")) {
+            return current != null && current.dailyDiscount() && currency == Currency.GEMS;
+        }
+        JsonNode v = node.get("dailyDiscount");
+        if (!v.isNull() && !v.isBoolean()) {
+            throw new IllegalArgumentException("dailyDiscount is true or false");
+        }
+        if (v.asBoolean(false) && currency != Currency.GEMS) {
+            throw new IllegalArgumentException("dailyDiscount is for the portals paid in gems");
+        }
+        return v.asBoolean(false);
     }
 
     /** The guarantee sent, or the one the portal has for what is left out; refused when the portal cannot give it. */

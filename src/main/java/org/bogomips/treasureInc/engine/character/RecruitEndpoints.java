@@ -51,6 +51,8 @@ class RecruitEndpoints {
      * balance afterwards, tokens: the balance of tokens afterwards, tokensEarned, pity: the draws made in this portal
      * since the last character of the guaranteed rank or better, characters}; 402 {currency, gems or money} if the user cannot pay, 404 when the portal does
      * not exist or is disabled.
+     * With discount (true; one draw only), it is the draw of the daily discount, paid at the discountCost of the portal; 409
+     * when the portal has none or the player already had it today, and nothing is paid.
      */
     @Produces
     RequestHandler recruit() {
@@ -110,9 +112,18 @@ class RecruitEndpoints {
                 || !recruits.isValidCount(count)) {
             return Uni.createFrom().item(Protocol.badRequest());
         }
+        JsonNode discount = params.path("discount");
+        boolean discounted = discount.asBoolean(false);
+        if (!(discount.isMissingNode() || discount.isNull() || discount.isBoolean()) || discounted && count != 1) {
+            return Uni.createFrom().item(Protocol.badRequest());
+        }
         Portal portal = portals.openPortal(portalId);
         if (portal == null) {
             return Uni.createFrom().item(Protocol.reply(404, "Portal not found"));
+        }
+        if (discounted) {
+            return recruits.recruitDiscounted(publicKey, privateKey, portal).map(result -> result == null
+                    ? Protocol.reply(409, "No discount left today") : recruitReply(result));
         }
         return recruits.recruit(publicKey, privateKey, portal, count).map(this::recruitReply);
     }

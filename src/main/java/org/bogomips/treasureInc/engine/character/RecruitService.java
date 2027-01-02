@@ -14,6 +14,9 @@ import org.bogomips.treasureInc.engine.user.UserService.Currency;
 import org.bogomips.treasureInc.engine.user.UserService.SpendResult;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +31,9 @@ import java.util.random.RandomGenerator;
  * A portal may guarantee a character of a rank or better at the latest at some draw (see {@link Portal.Pity}), and each
  * draw may bring tokens, which {@link SummonService} exchanges for a character of one's choice. Both are written with the
  * characters drawn.
+ * <p>
+ * A portal paid in gems may also have a daily discount: one single draw a day, for each player, at a tenth of the price
+ * (see {@link #recruitDiscounted}). Apart from its price, it is a draw like the others.
  */
 @ApplicationScoped
 public class RecruitService {
@@ -39,12 +45,16 @@ public class RecruitService {
     private final int multi;
     private final RandomGenerator random;
     private final QuestTracker quests;
+    private final Clock clock;
 
+    /** @param zone the time zone whose midnight brings the daily discounts back, the same as the quests and the shop */
     @Inject
     public RecruitService(CrewStore crews, CharacterService characters, UserService users, UserService.Lock lock,
                           @ConfigProperty(name = "engine.recruitment.multi", defaultValue = "10") int multi,
-                          QuestTracker quests) {
-        this(crews, characters, users, lock, multi, RandomGenerator.getDefault(), quests);
+                          QuestTracker quests,
+                          @ConfigProperty(name = "engine.quests.zone", defaultValue = "Europe/Paris") String zone) {
+        this(crews, characters, users, lock, multi, RandomGenerator.getDefault(), quests,
+                Clock.system(ZoneId.of(zone)));
     }
 
     /** A recruitment that counts nothing for the quests. */
@@ -55,6 +65,12 @@ public class RecruitService {
 
     RecruitService(CrewStore crews, CharacterService characters, UserService users, UserService.Lock lock,
                    int multi, RandomGenerator random, QuestTracker quests) {
+        this(crews, characters, users, lock, multi, random, quests, Clock.systemUTC());
+    }
+
+    /** @param clock gives the time and the zone of the days */
+    RecruitService(CrewStore crews, CharacterService characters, UserService users, UserService.Lock lock,
+                   int multi, RandomGenerator random, QuestTracker quests, Clock clock) {
         if (multi < 2) {
             throw new IllegalArgumentException("engine.recruitment.multi is at least 2");
         }
@@ -65,6 +81,7 @@ public class RecruitService {
         this.lock = lock;
         this.multi = multi;
         this.random = random;
+        this.clock = clock;
     }
 
     /** How many draws the "several draws at once" request makes. */
@@ -84,12 +101,38 @@ public class RecruitService {
 
     /** The same, running {@code paid} once the user is debited: what fails after that must not be paid again. */
     Uni<Result> recruit(String publicKey, String privateKey, Portal portal, int count, Runnable paid) {
+        return lock.withLock(publicKey, () -> drawLocked(publicKey, privateKey, portal, count, paid, null));
+    }
+
+    /**
+     * The draw of the daily discount of the portal. Emits null, and nothing is paid, when the portal has no discount or the
+     * user already drew with it today; a user who cannot pay keeps its discount.
+     */
+    public Uni<Result> recruitDiscounted(String publicKey, String privateKey, Portal portal) {
+        return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> {
+            if (user == null) {
+                return Uni.createFrom().item(refused(SpendResult.Status.UNAUTHORIZED, portal.currency(), 0));
+            }
+            String today = LocalDate.now(clock).toString();
+            return crews.get(publicKey).flatMap(crew -> portal.discountAvailable(crew.summons(), today)
+                    ? drawLocked(publicKey, privateKey, portal.withPrice(portal.discountCost(), Currency.GEMS), 1,
+                            () -> { }, today)
+                    : Uni.createFrom().nullItem());
+        }));
+    }
+
+    private static Result refused(SpendResult.Status status, Currency currency, int balance) {
+        return new Result(status, List.of(), currency, balance, List.of(), 0, 0, 0);
+    }
+
+    /** @param discountDay the day whose discount of the portal these draws use; null: none */
+    private Uni<Result> drawLocked(String publicKey, String privateKey, Portal portal, int count, Runnable paid,
+                                   String discountDay) {
         int price = Math.multiplyExact(portal.cost(), count);
         Currency currency = portal.currency();
-        return lock.withLock(publicKey, () -> users.spendLocked(publicKey, privateKey, currency, price).flatMap(spent -> {
+        return users.spendLocked(publicKey, privateKey, currency, price).flatMap(spent -> {
             if (spent.status() != SpendResult.Status.OK) {
-                return Uni.createFrom().item(new Result(spent.status(), List.of(), currency, spent.money(), List.of(),
-                        0, 0, 0));
+                return Uni.createFrom().item(refused(spent.status(), currency, spent.money()));
             }
             paid.run();
             return crews.get(publicKey).flatMap(crew -> {
@@ -111,7 +154,10 @@ public class RecruitService {
                 }
                 int earned = Math.multiplyExact(portal.tokens(), count);
                 Summons after = before.withTokens(Math.addExact(before.tokens(), earned));
-                // one entry for the characters, the guarantee and the tokens: never one without the others
+                if (discountDay != null) {
+                    after = after.withDiscount(portal.code(), discountDay);
+                }
+                // one entry for the characters, the guarantee, the tokens and the discount: never one without the others
                 Crew saved = updated.withSummons(portal.pity() == null ? after : after.withPity(portal.code(), pity));
                 int drawsSince = pity;
                 return crews.save(publicKey, saved)
@@ -121,7 +167,7 @@ public class RecruitService {
                         .map(views -> new Result(SpendResult.Status.OK, draws, currency, spent.money(),
                                 views.characters(), saved.summons().tokens(), earned, drawsSince));
             });
-        }));
+        });
     }
 
     /** One draw: any character of the portal, by its weight. */

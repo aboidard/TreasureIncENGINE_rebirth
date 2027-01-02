@@ -932,9 +932,111 @@ class RecruitEndpointsTest {
             counted.add(amounts);
             return Uni.createFrom().voidItem();
         });
-        SummonService service = new SummonService(crewStore, tracked, users, lock, portals, () -> Map.of("SSS", 2000));
+        SummonService service = new SummonService(crewStore, tracked, users, lock, portals, () -> Map.of("SSS", 2000),
+                "Europe/Paris");
         assertEquals(SummonService.Status.OK, service.exchange(PUB, PRIV, 20, 0).await().indefinitely().status());
         assertTrue(counted.isEmpty());
+    }
+
+    // ---- the daily discount
+
+    /** The time of the discounts, in Paris: 2027-01-15 at 23:30. */
+    private Instant time = Instant.parse("2027-01-15T22:30:00Z");
+    private final Clock paris = new Clock() {
+        public java.time.ZoneId getZone() {
+            return java.time.ZoneId.of("Europe/Paris");
+        }
+
+        public Clock withZone(java.time.ZoneId zone) {
+            throw new UnsupportedOperationException();
+        }
+
+        public Instant instant() {
+            return time;
+        }
+    };
+    private final RecruitEndpoints daily = new RecruitEndpoints(new RecruitService(crewStore, characters, users, lock, MULTI,
+            random, org.bogomips.treasureInc.engine.quest.QuestTracker.NONE, paris), portals);
+    private final SummonEndpoints dailySummons = new SummonEndpoints(new SummonService(crewStore, characters, users, lock,
+            portals, () -> Map.of("SSS", 2000), paris));
+
+    private static String discountPortal(String code, int cost, String more) {
+        return "{\"code\":\"" + code + "\",\"name\":\"P\",\"cost\":" + cost + more
+                + ",\"characters\":[{\"num\":2,\"rate\":99},{\"num\":19,\"rate\":1}]}";
+    }
+
+    private JsonNode discounted(String portal, String fields) throws Exception {
+        return call(daily.recruit(), "{\"user\":\"" + PUB + "\",\"private_key\":\"" + PRIV + "\",\"portal\":\"" + portal
+                + "\"" + fields + "}");
+    }
+
+    private List<String> discountsLeft() throws Exception {
+        List<String> left = new java.util.ArrayList<>();
+        call(dailySummons.getSummons(), "{\"user\":\"" + PUB + "\",\"private_key\":\"" + PRIV + "\"}")
+                .at("/payload/discounts").forEach(code -> left.add(code.asText()));
+        return left;
+    }
+
+    @Test
+    void theDiscountIsOneDrawADayInEachPortalAtATenthOfThePrice() throws Exception {
+        savePortal(discountPortal("a", 100, ",\"dailyDiscount\":true,\"tokens\":10,\"pityRank\":\"SS\",\"pityDraws\":80"));
+        savePortal(discountPortal("b", 105, ",\"dailyDiscount\":true"));
+        assertEquals(List.of("a", "b"), discountsLeft(), "the masterpack has none");
+        unlucky(portals.openPortal("a"), 1);
+
+        JsonNode r = discounted("a", ",\"discount\":true");
+        assertEquals(200, r.get("status").asInt(), r.toString());
+        assertEquals(1, r.at("/payload/draws").size());
+        assertEquals(START_GEMS - 10, r.at("/payload/gems").asInt());
+        assertEquals(10, r.at("/payload/tokens").asInt(), "a draw like the others");
+        assertEquals(1, r.at("/payload/pity").asInt());
+        assertEquals(List.of("b"), discountsLeft());
+
+        assertEquals(409, discounted("a", ",\"discount\":true").get("status").asInt());
+        assertEquals(START_GEMS - 10, gems(), "nothing was paid");
+        assertEquals(START_GEMS - 110, discounted("a", "").at("/payload/gems").asInt(), "then the usual price");
+        assertEquals(START_GEMS - 121, discounted("b", ",\"discount\":true").at("/payload/gems").asInt(), "rounded up");
+        assertEquals(List.of(), discountsLeft());
+
+        time = Instant.parse("2027-01-15T23:00:00Z");
+        assertEquals(List.of("a", "b"), discountsLeft(), "midnight in Paris");
+        assertEquals(200, discounted("a", ",\"discount\":true").get("status").asInt());
+        assertEquals(Map.of("a", "2027-01-16"), crews.cache.get(PUB).summons().discounts(), "the day before is forgotten");
+    }
+
+    @Test
+    void thePriceIsTheUsualOneUntilTheDiscountIsAskedFor() throws Exception {
+        savePortal(discountPortal("a", 100, ",\"dailyDiscount\":true"));
+        assertEquals(START_GEMS - 100, discounted("a", "").at("/payload/gems").asInt());
+        assertEquals(List.of("a"), discountsLeft(), "still to use");
+        assertEquals(400, discounted("a", ",\"discount\":true,\"count\":10").get("status").asInt(), "one draw only");
+        assertEquals(400, discounted("a", ",\"discount\":\"yes\"").get("status").asInt());
+        assertEquals(409, discounted(PORTAL, ",\"discount\":true").get("status").asInt(), "no discount there");
+        assertEquals(401, call(daily.recruit(), "{\"user\":\"" + PUB + "\",\"private_key\":\"bad\",\"portal\":\"a\","
+                + "\"discount\":true}").get("status").asInt());
+        assertEquals(START_GEMS - 100, gems());
+        JsonNode list = call(daily.getPortals(), "{}").at("/payload/portals");
+        for (JsonNode portal : list) {
+            assertEquals(portal.get("id").asText().equals("a") ? "10" : "null", portal.get("discountCost").asText());
+        }
+    }
+
+    @Test
+    void aPlayerWhoCannotPayKeepsItsDiscount() throws Exception {
+        savePortal(discountPortal("a", 20000, ",\"dailyDiscount\":true"));
+        assertEquals(402, discounted("a", ",\"discount\":true").get("status").asInt(), "2000 gems");
+        assertEquals(List.of("a"), discountsLeft());
+    }
+
+    @Test
+    void theDiscountUsedSurvivesTheLossOfRedis() throws Exception {
+        savePortal(discountPortal("a", 100, ",\"dailyDiscount\":true"));
+        discounted("a", ",\"discount\":true");
+        crewStore.sync(PUB, USER_ID).await().indefinitely();
+        CrewStore.Crew saved = crews.cache.get(PUB);
+        assertEquals(saved, mapper.readValue(mapper.writeValueAsString(saved), CrewStore.Crew.class), "as Redis keeps it");
+        crews.cache.clear();
+        assertEquals(409, discounted("a", ",\"discount\":true").get("status").asInt());
     }
 
     // ---- how they are kept

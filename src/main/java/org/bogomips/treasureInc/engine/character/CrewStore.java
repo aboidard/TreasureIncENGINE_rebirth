@@ -195,14 +195,23 @@ public class CrewStore implements ItemService.Equipped {
     /**
      * What the summons of a user brought besides the characters: its tokens, the same for every portal, and by code of
      * portal how many draws it made since its last character of the guaranteed rank or better (0 when absent). A portal
-     * that closes, or whose guarantee is switched off, keeps its count.
+     * that closes, or whose guarantee is switched off, keeps its count. discounts holds, by code of portal, the day
+     * ("2027-01-15") the user last drew at the daily discount; the days that are over are forgotten.
      */
-    public record Summons(@JsonProperty("tokens") int tokens, @JsonProperty("pity") Map<String, Integer> pity) {
+    public record Summons(@JsonProperty("tokens") int tokens, @JsonProperty("pity") Map<String, Integer> pity,
+                          @JsonProperty("discounts") Map<String, String> discounts) {
 
         public static final Summons NONE = new Summons(0, Map.of());
 
+        /** Summons that used no discount. */
+        public Summons(int tokens, Map<String, Integer> pity) {
+            this(tokens, pity, Map.of());
+        }
+
         public Summons {
             pity = pity == null ? Map.of() : pity;
+            // an entry written by an engine that did not know the discounts
+            discounts = discounts == null ? Map.of() : discounts;
         }
 
         public int pity(String portal) {
@@ -212,11 +221,19 @@ public class CrewStore implements ItemService.Equipped {
         Summons withPity(String portal, int draws) {
             Map<String, Integer> all = new TreeMap<>(pity);
             all.put(portal, draws);
-            return new Summons(tokens, all);
+            return new Summons(tokens, all, discounts);
+        }
+
+        /** A copy where the discount of this portal is used for this day. */
+        Summons withDiscount(String portal, String day) {
+            Map<String, String> all = new TreeMap<>(discounts);
+            all.values().removeIf(used -> !used.equals(day));
+            all.put(portal, day);
+            return new Summons(tokens, pity, all);
         }
 
         Summons withTokens(int total) {
-            return new Summons(total, pity);
+            return new Summons(total, pity, discounts);
         }
     }
 
