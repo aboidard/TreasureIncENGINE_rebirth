@@ -3,6 +3,7 @@ package org.bogomips.treasureInc.engine.character;
 import io.smallrye.mutiny.Uni;
 import org.bogomips.treasureInc.engine.character.CrewStore.Crew;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.TreeMap;
@@ -25,6 +26,8 @@ public final class InMemoryCrews {
     /** The user ids given to {@link CrewStore.Repository#save}, by public key through {@link #userIds}. */
     public final Map<Integer, String> userIds = new HashMap<>();
     public int loads;
+    /** How long Redis takes to answer. */
+    public Duration delay = Duration.ZERO;
     public int saves;
 
     private final String knownPublicKey;
@@ -69,7 +72,8 @@ public final class InMemoryCrews {
             }
         }, new CrewStore.Cache() {
             public Uni<Crew> get(String publicKey) {
-                return Uni.createFrom().item(cache.get(publicKey));
+                Uni<Crew> found = Uni.createFrom().item(() -> cache.get(publicKey));
+                return delay.isZero() ? found : found.onItem().delayIt().by(delay);
             }
 
             public Uni<Void> put(String publicKey, Crew crew) {

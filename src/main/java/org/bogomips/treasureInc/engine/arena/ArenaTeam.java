@@ -47,12 +47,21 @@ public record ArenaTeam(@JsonProperty("heroes") List<Member> heroes) {
      *
      * @param scale  makes a character of Marius or a dummy stronger or weaker than its stats
      * @param skills the ones chosen, two at most
+     * @param stars    those its duplicates lit, out of maxStars; both null for a character of Marius, a dummy, and a team
+     *                 enrolled before the stars whose player did not come back
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Member(@JsonProperty("num") int num, @JsonProperty("level") int level,
                          @JsonProperty("strength") int strength, @JsonProperty("constitution") int constitution,
                          @JsonProperty("agility") int agility, @JsonProperty("luck") int luck,
-                         @JsonProperty("scale") double scale, @JsonProperty("skills") List<Chosen> skills) {
+                         @JsonProperty("scale") double scale, @JsonProperty("skills") List<Chosen> skills,
+                         @JsonProperty("stars") Integer stars, @JsonProperty("maxStars") Integer maxStars) {
+
+        /** A character without stars to show. */
+        Member(int num, int level, int strength, int constitution, int agility, int luck, double scale,
+               List<Chosen> skills) {
+            this(num, level, strength, constitution, agility, luck, scale, skills, null, null);
+        }
 
         Fighter fighter() {
             Map<Skill, Source> chosen = new EnumMap<>(Skill.class);
@@ -72,7 +81,8 @@ public record ArenaTeam(@JsonProperty("heroes") List<Member> heroes) {
         }
 
         Member scaled(double by) {
-            return new Member(num, level, strength, constitution, agility, luck, scale * by, skills);
+            return new Member(num, level, strength, constitution, agility, luck, scale * by, skills, stars,
+                    maxStars);
         }
 
         /** Who it is, for any player. */
@@ -84,6 +94,8 @@ public record ArenaTeam(@JsonProperty("heroes") List<Member> heroes) {
             m.put("nameEn", info == null ? null : info.nameEn());
             m.put("namePt", info == null ? null : info.namePt());
             m.put("level", level);
+            m.put("stars", stars);
+            m.put("maxStars", maxStars);
             return m;
         }
     }
@@ -108,7 +120,7 @@ public record ArenaTeam(@JsonProperty("heroes") List<Member> heroes) {
 
     static Member member(Contender contender, List<Chosen> skills) {
         return new Member(contender.num(), contender.level(), contender.strength(), contender.constitution(),
-                contender.agility(), contender.luck(), 1, List.copyOf(skills));
+                contender.agility(), contender.luck(), 1, List.copyOf(skills), contender.stars(), contender.maxStars());
     }
 
     List<Fighter> fighters() {

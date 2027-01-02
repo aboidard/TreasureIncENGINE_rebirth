@@ -30,6 +30,14 @@ public class UserSummons extends PanacheEntityBase {
     @JdbcTypeCode(SqlTypes.JSON)
     public Map<String, String> discounts;
 
+    /** Whether the duplicates the player had in excess became tokens: it is done once. */
+    @Column(name = "duplicates_converted")
+    public Boolean duplicatesConverted;
+
+    /** What they brought, until the player was told; 0 then. */
+    @Column(name = "converted_tokens")
+    public Integer convertedTokens;
+
     @Column(name = "updatedat")
     public LocalDateTime updatedAt;
 }

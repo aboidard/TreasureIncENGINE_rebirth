@@ -59,6 +59,11 @@ public class CrewStore implements ItemService.Equipped {
         });
     }
 
+    /** What the database knows of the tokens and the guarantees of the user. */
+    Uni<Summons> savedSummons(String publicKey) {
+        return repository.loadSummons(publicKey).map(summons -> summons == null ? Summons.NONE : summons);
+    }
+
     /** Stores changed characters in Redis only, flagged for the next synchronization. */
     public Uni<Void> save(String publicKey, Crew crew) {
         return cache.persist(publicKey, crew.withDirty(true));
@@ -197,15 +202,25 @@ public class CrewStore implements ItemService.Equipped {
      * portal how many draws it made since its last character of the guaranteed rank or better (0 when absent). A portal
      * that closes, or whose guarantee is switched off, keeps its count. discounts holds, by code of portal, the day
      * ("2027-01-15") the user last drew at the daily discount; the days that are over are forgotten.
+     * converted says whether the duplicates it had in excess became tokens (see {@link ExtraDuplicates}); null in an entry
+     * written by an engine that did not know it: the database then keeps what it has. convertedTokens is what they brought,
+     * until the player was told.
      */
     public record Summons(@JsonProperty("tokens") int tokens, @JsonProperty("pity") Map<String, Integer> pity,
-                          @JsonProperty("discounts") Map<String, String> discounts) {
+                          @JsonProperty("discounts") Map<String, String> discounts,
+                          @JsonProperty("converted") Boolean converted,
+                          @JsonProperty("convertedTokens") int convertedTokens) {
 
         public static final Summons NONE = new Summons(0, Map.of());
 
         /** Summons that used no discount. */
         public Summons(int tokens, Map<String, Integer> pity) {
             this(tokens, pity, Map.of());
+        }
+
+        /** Summons of a player whose old duplicates were not converted. */
+        public Summons(int tokens, Map<String, Integer> pity, Map<String, String> discounts) {
+            this(tokens, pity, discounts, false, 0);
         }
 
         public Summons {
@@ -221,7 +236,7 @@ public class CrewStore implements ItemService.Equipped {
         Summons withPity(String portal, int draws) {
             Map<String, Integer> all = new TreeMap<>(pity);
             all.put(portal, draws);
-            return new Summons(tokens, all, discounts);
+            return new Summons(tokens, all, discounts, converted, convertedTokens);
         }
 
         /** A copy where the discount of this portal is used for this day. */
@@ -229,11 +244,20 @@ public class CrewStore implements ItemService.Equipped {
             Map<String, String> all = new TreeMap<>(discounts);
             all.values().removeIf(used -> !used.equals(day));
             all.put(portal, day);
-            return new Summons(tokens, pity, all);
+            return new Summons(tokens, pity, all, converted, convertedTokens);
         }
 
         Summons withTokens(int total) {
-            return new Summons(total, pity, discounts);
+            return new Summons(total, pity, discounts, converted, convertedTokens);
+        }
+
+        Summons withConversion(Boolean converted, int convertedTokens) {
+            return new Summons(tokens, pity, discounts, converted, convertedTokens);
+        }
+
+        /** Nothing worth a row in the database. */
+        boolean empty() {
+            return tokens == 0 && pity.isEmpty() && discounts.isEmpty() && !Boolean.TRUE.equals(converted);
         }
     }
 

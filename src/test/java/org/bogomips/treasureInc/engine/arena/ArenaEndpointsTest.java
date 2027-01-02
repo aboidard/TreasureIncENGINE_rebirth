@@ -8,6 +8,7 @@ import io.smallrye.mutiny.Multi;
 import io.smallrye.mutiny.Uni;
 import org.bogomips.treasureInc.engine.arena.ArenaStore.Parcel;
 import org.bogomips.treasureInc.engine.arena.ArenaTeam.Level;
+import org.bogomips.treasureInc.engine.character.CrewStore;
 import org.bogomips.treasureInc.engine.character.CharacterService;
 import org.bogomips.treasureInc.engine.character.CrewStore.Crew;
 import org.bogomips.treasureInc.engine.character.InMemoryCrews;
@@ -326,6 +327,28 @@ class ArenaEndpointsTest {
         assertEquals(40, store.teams.get(ME).team().heroes().get(0).level());
     }
 
+    @Test
+    void theStarsFollowTheDuplicatesAndATeamFromBeforeTakesThemWhenItsPlayerComesBack() throws Exception {
+        enrol(ME);
+        assertEquals(0, arena(ME).at("/team/0/stars").asInt(-1));
+        assertEquals(4, arena(ME).at("/team/0/maxStars").asInt());
+        // as the engine before the stars wrote it
+        ArenaTeam old = new ArenaTeam(store.teams.get(ME).team().heroes().stream().map(m -> new ArenaTeam.Member(m.num(),
+                m.level(), m.strength(), m.constitution(), m.agility(), m.luck(), m.scale(), m.skills())).toList());
+        assertTrue(old.toMap().get(0).containsKey("stars"));
+        assertNull(old.toMap().get(0).get("stars"));
+        assertEquals(old, mapper.readValue(mapper.writeValueAsString(mapper.valueToTree(old)), ArenaTeam.class));
+        store.teams.put(ME, new ArenaStore.Entry(old, store.teams.get(ME).week()));
+        crews.cache.computeIfPresent(key(ME), (k, crew) -> {
+            Map<Integer, Integer> copies = new java.util.TreeMap<>(crew.copies());
+            copies.put(14, 46);
+            return new CrewStore.Crew(crew.characters(), copies, crew.xp(), crew.dirty(), crew.summons());
+        });
+        service.onLogin(new UserInfo(ME, key(ME), 0, "t", "t", "t")).await().indefinitely();
+        assertEquals(4, store.teams.get(ME).team().heroes().get(0).stars(), "Brunhilde has all her tiers");
+        assertEquals(0, store.teams.get(ME).team().heroes().get(1).stars());
+    }
+
     // ---- the opponents
 
     @Test
@@ -391,6 +414,8 @@ class ArenaEndpointsTest {
         JsonNode opponent = call(endpoints.getArenaOpponent(), ME, "\"token\":\"" + token + "\"").get("payload");
         assertEquals("comtesse.radis.2", opponent.get("nickname").asText());
         assertEquals("[\"thick_skin_1\"]", opponent.at("/heroes/0/skills").toString());
+        assertEquals(0, opponent.at("/heroes/0/stars").asInt(-1));
+        assertEquals(4, opponent.at("/heroes/0/maxStars").asInt());
         assertEquals(409, status(call(endpoints.getArenaOpponent(), ME, "\"token\":\"nobody.1\"")));
         assertEquals(409, status(call(endpoints.getArenaOpponent(), 2, "\"token\":\"" + token + "\"")), "of another player");
     }

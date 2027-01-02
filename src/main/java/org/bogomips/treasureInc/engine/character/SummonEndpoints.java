@@ -27,7 +27,8 @@ class SummonEndpoints {
      * params: {user, private_key}: {tokens, pity: {code of a portal: the draws made there since the last character of the
      * guaranteed rank or better, absent for none}, discounts: [the codes of the portals whose daily discount is still to use
      * today], characters: [{num, name, nameEn, namePt, rank, price, copies,
-     * maxCopies}] those to exchange, by number}.
+     * maxCopies, stars, starsAt, nextStarIn}] those to exchange, by number, convertedTokens: what the duplicates the player
+     * had in excess brought, until conversionSeen; 0 when there is nothing to tell}.
      */
     @Produces
     RequestHandler getSummons() {
@@ -39,6 +40,20 @@ class SummonEndpoints {
             }
             return summons.view(publicKey, privateKey).map(view -> view == null ? Protocol.unauthorized()
                     : Protocol.reply(200, "OK", toMap(view)));
+        });
+    }
+
+    /** params: {user, private_key}: the player read what its old duplicates brought; getSummons does not tell it again. */
+    @Produces
+    RequestHandler conversionSeen() {
+        return RequestHandler.of("conversionSeen", params -> {
+            String publicKey = Protocol.publicKey(params);
+            String privateKey = Protocol.text(params, "private_key");
+            if (publicKey == null || privateKey == null) {
+                return Uni.createFrom().item(Protocol.badRequest());
+            }
+            return summons.conversionSeen(publicKey, privateKey).map(done -> done ? Protocol.reply(200, "OK")
+                    : Protocol.unauthorized());
         });
     }
 
@@ -94,6 +109,7 @@ class SummonEndpoints {
         m.put("tokens", view.summons().tokens());
         m.put("pity", view.summons().pity());
         m.put("discounts", view.discounts());
+        m.put("convertedTokens", view.summons().convertedTokens());
         m.put("characters", view.offers().stream().map(offer -> {
             Map<String, Object> c = new LinkedHashMap<>();
             c.put("num", offer.character().num());
@@ -104,6 +120,7 @@ class SummonEndpoints {
             c.put("price", offer.price());
             c.put("copies", offer.copies());
             c.put("maxCopies", offer.maxCopies());
+            c.putAll(offer.character().starsMap(Math.max(0, offer.copies() - 1)));
             return c;
         }).toList());
         return m;

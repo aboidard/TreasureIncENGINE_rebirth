@@ -792,7 +792,7 @@ class RecruitEndpointsTest {
 
     private static final Instant NOW = Instant.parse("2027-01-15T12:00:00Z");
     private final SummonEndpoints summons = new SummonEndpoints(new SummonService(crewStore, characters, users, lock,
-            portals, () -> Map.of("A", 200, "S", 500, "SS", 1000, "SSS", 2000), Clock.fixed(NOW, ZoneOffset.UTC)));
+            portals, prices(Map.of("A", 200, "S", 500, "SS", 1000, "SSS", 2000)), Clock.fixed(NOW, ZoneOffset.UTC)));
 
     private JsonNode getSummons() throws Exception {
         return call(summons.getSummons(), "{\"user\":\"" + PUB + "\",\"private_key\":\"" + PRIV + "\"}").get("payload");
@@ -932,7 +932,7 @@ class RecruitEndpointsTest {
             counted.add(amounts);
             return Uni.createFrom().voidItem();
         });
-        SummonService service = new SummonService(crewStore, tracked, users, lock, portals, () -> Map.of("SSS", 2000),
+        SummonService service = new SummonService(crewStore, tracked, users, lock, portals, prices(Map.of("SSS", 2000)),
                 "Europe/Paris");
         assertEquals(SummonService.Status.OK, service.exchange(PUB, PRIV, 20, 0).await().indefinitely().status());
         assertTrue(counted.isEmpty());
@@ -958,7 +958,7 @@ class RecruitEndpointsTest {
     private final RecruitEndpoints daily = new RecruitEndpoints(new RecruitService(crewStore, characters, users, lock, MULTI,
             random, org.bogomips.treasureInc.engine.quest.QuestTracker.NONE, paris), portals);
     private final SummonEndpoints dailySummons = new SummonEndpoints(new SummonService(crewStore, characters, users, lock,
-            portals, () -> Map.of("SSS", 2000), paris));
+            portals, prices(Map.of("SSS", 2000)), paris));
 
     private static String discountPortal(String code, int cost, String more) {
         return "{\"code\":\"" + code + "\",\"name\":\"P\",\"cost\":" + cost + more
@@ -1087,5 +1087,306 @@ class RecruitEndpointsTest {
                 + "\",\"character\":1,\"slot\":3,\"item\":10}").get("status").asInt());
         characters.gainXpLocked(PUB, 1, 50).await().indefinitely();
         assertEquals(new CrewStore.Summons(70, Map.of("pacte", 5)), crews.cache.get(PUB).summons());
+    }
+
+    // ---- the stars, and the duplicates in excess
+
+    private static SummonConfig prices(Map<String, Integer> prices) {
+        return config(prices, false, Map.of());
+    }
+
+    private static SummonConfig config(Map<String, Integer> prices, boolean convert, Map<String, Integer> tokens) {
+        return new SummonConfig() {
+            public Map<String, Integer> prices() {
+                return prices;
+            }
+
+            public boolean convertDuplicates() {
+                return convert;
+            }
+
+            public Map<String, Integer> duplicateTokens() {
+                return tokens;
+            }
+        };
+    }
+
+    private static final Map<String, Integer> SCALE = Map.of("D", 1, "C", 2, "B", 5, "A", 20, "S", 50, "SS", 100,
+            "SSS", 200);
+
+    /** The endpoints of an engine whose conversion is on, on the same players. */
+    private class Converting {
+        final List<Map<?, ?>> counted = new java.util.ArrayList<>();
+        final CharacterService crew;
+        final RecruitEndpoints recruits;
+        final SummonEndpoints summons;
+        final CharacterEndpoints characters;
+
+        Converting(UserService.Lock lock) {
+            this(lock, config(Map.of("SSS", 2000), true, SCALE));
+        }
+
+        Converting(UserService.Lock lock, SummonConfig config) {
+            crew = new CharacterService(crewStore, items, users, lock, publicKey -> Uni.createFrom().item(Map.of()),
+                    org.bogomips.treasureInc.engine.quest.QuestTracker.NONE, config);
+            recruits = new RecruitEndpoints(new RecruitService(crewStore, crew, users, lock, MULTI, random,
+                    (publicKey, amounts) -> {
+                        counted.add(amounts);
+                        return Uni.createFrom().voidItem();
+                    }), portals);
+            summons = new SummonEndpoints(new SummonService(crewStore, crew, users, lock, portals, config,
+                    Clock.fixed(NOW, ZoneOffset.UTC)));
+            characters = new CharacterEndpoints(crew);
+        }
+
+        JsonNode summon(int count) throws Exception {
+            return call(recruits.recruit(), "{" + CREDENTIALS + ",\"portal\":\"pacte\",\"count\":" + count + "}").get("payload");
+        }
+
+        JsonNode summons() throws Exception {
+            return call(summons.getSummons(), "{" + CREDENTIALS + "}").get("payload");
+        }
+
+        JsonNode character(int num) throws Exception {
+            for (JsonNode one : call(characters.getCharacters(), "{" + CREDENTIALS + "}").at("/payload/characters")) {
+                if (one.get("num").asInt() == num) {
+                    return one;
+                }
+            }
+            return null;
+        }
+    }
+
+    private static final String CREDENTIALS = "\"user\":\"" + PUB + "\",\"private_key\":\"" + PRIV + "\"";
+
+    /** The user as the database has it, with these copies of its characters. */
+    private void owns(Map<Integer, Integer> copies) {
+        crews.cache.clear();
+        Map<Integer, Map<Integer, Integer>> equipment = new java.util.TreeMap<>();
+        copies.keySet().forEach(num -> equipment.put(num, Map.of()));
+        crews.database.put(PUB, equipment);
+        crews.copies.put(PUB, new java.util.TreeMap<>(copies));
+    }
+
+    private static Info withTiers(CharacterCatalog.Tier... tiers) {
+        return new Info(1, "x", Rank.C, null, 1, 1, 1, 1, List.of(), List.of(tiers));
+    }
+
+    @Test
+    void theStarsAreSpreadOverTheTiers() {
+        Map<Rank, List<Integer>> expected = Map.of(Rank.SSS, List.of(1, 2, 3, 4), Rank.SS, List.of(1, 2, 3, 4),
+                Rank.S, List.of(4, 6, 8, 10), Rank.A, List.of(8, 12, 20, 24), Rank.B, List.of(15, 25, 35, 45),
+                Rank.C, List.of(21, 35, 56, 70), Rank.D, List.of(30, 50, 80, 100));
+        for (Info c : CharacterCatalog.defaults()) {
+            assertEquals(expected.get(c.rank()), c.starsAt(), c.name());
+            assertEquals(c.maxCopies() - 1, c.starsAt().get(3), "the last star is the last tier");
+        }
+        Info d = CharacterCatalog.get(2);
+        assertEquals(0, d.stars(29));
+        assertEquals(1, d.stars(30));
+        assertEquals(4, d.stars(500));
+        assertEquals(20, d.starsMap(30).get("nextStarIn"));
+        assertNull(d.starsMap(100).get("nextStarIn"));
+    }
+
+    @Test
+    void aCharacterWithFewTiersHasFewerStars() {
+        assertEquals(List.of(), withTiers().starsAt());
+        assertEquals(1, withTiers().maxCopies());
+        assertEquals(0, withTiers().starsMap(7).get("stars"));
+        assertNull(withTiers().starsMap(7).get("nextStarIn"));
+        CharacterCatalog.Tier three = CharacterCatalog.Tier.stats(3, 1);
+        CharacterCatalog.Tier nine = CharacterCatalog.Tier.stats(9, 1);
+        assertEquals(List.of(3), withTiers(three).starsAt());
+        assertEquals(List.of(3, 9), withTiers(nine, three).starsAt());
+        assertEquals(List.of(3, 9), withTiers(nine, three, CharacterCatalog.Tier.skill(9, Skill.THORNS_1)).starsAt(),
+                "two gifts at the same number of duplicates are one star");
+    }
+
+    @Test
+    void aDrawTellsTheStarItLitAndWhatIsLeftBeforeTheNextOne() throws Exception {
+        Portal portal = pityPortal(80, 0);
+        owns(Map.of(1, 1, 2, 30, 3, 1, 18, 2));
+        nextDraw(portal, 2);
+        nextDraw(portal, 2);
+        nextDraw(portal, 18);
+        JsonNode draws = mapper.createArrayNode().add(summon(1).at("/draws/0")).add(summon(1).at("/draws/0"))
+                .add(summon(1).at("/draws/0"));
+        assertTrue(draws.at("/0/starGained").asBoolean(), "the 30th duplicate of a D");
+        assertEquals(1, draws.at("/0/stars").asInt());
+        assertEquals("[30,50,80,100]", draws.at("/0/starsAt").toString());
+        assertEquals(20, draws.at("/0/nextStarIn").asInt());
+        assertFalse(draws.at("/1/starGained").asBoolean());
+        assertEquals(19, draws.at("/1/nextStarIn").asInt());
+        assertEquals(2.0, draws.at("/2/tiersReached/0/statsPercent").asDouble(), "a tier of a S without a star");
+        assertFalse(draws.at("/2/starGained").asBoolean());
+        assertEquals(0, draws.at("/2/stars").asInt());
+        assertEquals(0, draws.at("/2/duplicateTokens").asInt());
+    }
+
+    @Test
+    void aDuplicateInExcessBecomesTokensWithoutReplayingTheLastTier() throws Exception {
+        Portal portal = pityPortal(80, 10);
+        owns(Map.of(1, 1, 2, 1, 3, 1, 20, 5));
+        Converting engine = new Converting(lock);
+        unlucky(portal, 3);
+        for (int i = 0; i < 3; i++) {
+            engine.summon(1);
+        }
+        nextDraw(portal, 20);
+        JsonNode r = engine.summon(1);
+        JsonNode draw = r.at("/draws/0");
+        assertEquals(200, draw.get("duplicateTokens").asInt());
+        assertEquals(5, draw.get("copies").asInt(), "no more copy");
+        assertEquals(0, draw.get("tiersReached").size(), "the last tier is not given again");
+        assertFalse(draw.get("starGained").asBoolean());
+        assertEquals(4, draw.get("stars").asInt());
+        assertTrue(draw.get("nextStarIn").isNull());
+        assertEquals(10, r.get("tokensEarned").asInt(), "what the portal gives, apart");
+        assertEquals(200, r.get("duplicateTokens").asInt());
+        assertEquals(240, r.get("tokens").asInt());
+        assertEquals(0, r.get("pity").asInt(), "it counts for the guarantee");
+        assertEquals(List.of(Map.of(org.bogomips.treasureInc.engine.quest.QuestCatalog.Metric.RECRUITS, 1)),
+                engine.counted.subList(3, 4), "and for the quest");
+        assertEquals(5, crews.cache.get(PUB).copies(20));
+        assertEquals(240, crews.cache.get(PUB).summons().tokens());
+    }
+
+    @Test
+    void tenDrawsAreConvertedOneByOne() throws Exception {
+        Portal portal = pityPortal(80, 1);
+        owns(Map.of(1, 1, 2, 99, 3, 1, 20, 4));
+        nextDraw(portal, 20);
+        nextDraw(portal, 20);
+        unlucky(portal, 2);
+        unlucky(portal, 2);
+        nextDraw(portal, 18);
+        nextDraw(portal, 18);
+        nextDraw(portal, 20);
+        unlucky(portal, 1);
+        JsonNode r = new Converting(lock).summon(MULTI);
+        List<Integer> tokens = new java.util.ArrayList<>();
+        List<Boolean> stars = new java.util.ArrayList<>();
+        r.get("draws").forEach(d -> {
+            tokens.add(d.get("duplicateTokens").asInt());
+            stars.add(d.get("starGained").asBoolean());
+        });
+        assertEquals(List.of(0, 200, 0, 0, 1, 1, 0, 0, 200, 1), tokens);
+        assertEquals(List.of(true, false, false, true, false, false, false, false, false, false), stars);
+        assertEquals(403, r.get("duplicateTokens").asInt());
+        assertEquals(413, r.get("tokens").asInt());
+        assertEquals(101, crews.cache.get(PUB).copies(2));
+        assertEquals(5, crews.cache.get(PUB).copies(20));
+    }
+
+    @Test
+    void theOldDuplicatesAreConvertedOnceEvenIfTheTiersAreLowered() throws Exception {
+        owns(Map.of(1, 1, 2, 151, 3, 1, 20, 7));
+        crews.summons.put(PUB, new CrewStore.Summons(30, Map.of("pacte", 4)));
+        assertEquals(0, getSummons().get("convertedTokens").asInt(), "switched off");
+        assertEquals(151, crews.cache.get(PUB).copies(2));
+        Converting engine = new Converting(lock);
+        try {
+            JsonNode brok = engine.character(2);
+            assertEquals(101, brok.get("copies").asInt(), "back to its last tier");
+            assertEquals(4, brok.get("stars").asInt());
+            assertEquals(5, crews.cache.get(PUB).copies(20));
+            assertEquals(30 + 50 + 400, crews.cache.get(PUB).summons().tokens());
+            assertEquals(4, crews.cache.get(PUB).summons().pity("pacte"));
+            assertTrue(crews.cache.get(PUB).dirty());
+            assertTrue(sessions.get(PUB).dirty(), "the next synchronization must write it");
+
+            CharacterCatalog.replace(List.of(new Info(2, "Brok", Rank.D, null, 1, 1, 1, 1, List.of(),
+                    List.of(CharacterCatalog.Tier.stats(10, 1)))));
+            assertEquals(101, engine.character(2).get("copies").asInt(), "nothing is converted again");
+            assertEquals(480, engine.summons().get("tokens").asInt());
+
+            // written, forgotten by Redis, read again
+            new CacheSyncService(userCache, itemCache, userRepo, itemRepo, lock, crewStore, Duration.ofMinutes(3),
+                    Duration.ofHours(1)).syncDue(Instant.now().plus(Duration.ofHours(2))).await().indefinitely();
+            assertTrue(crews.cache.isEmpty());
+            assertEquals(101, engine.character(2).get("copies").asInt());
+            assertEquals(480, engine.summons().get("tokens").asInt());
+        } finally {
+            CharacterCatalog.reset();
+        }
+    }
+
+    @Test
+    void thePlayerIsToldOnceWhatItsOldDuplicatesBrought() throws Exception {
+        owns(Map.of(1, 1, 2, 151, 3, 1));
+        Converting engine = new Converting(lock);
+        assertEquals(50, engine.summons().get("convertedTokens").asInt());
+        assertEquals(50, engine.summons().get("convertedTokens").asInt(), "until it is read");
+        String seen = "{" + CREDENTIALS + "}";
+        assertEquals(200, call(engine.summons.conversionSeen(), seen).get("status").asInt());
+        assertEquals(200, call(engine.summons.conversionSeen(), seen).get("status").asInt());
+        assertEquals(0, engine.summons().get("convertedTokens").asInt());
+        assertEquals(50, engine.summons().get("tokens").asInt());
+        assertEquals(401, call(engine.summons.conversionSeen(), seen.replace(PRIV, "bad")).get("status").asInt());
+        assertEquals(400, call(engine.summons.conversionSeen(), "{}").get("status").asInt());
+    }
+
+    @Test
+    void twoReadingsAtOnceCreditOnce() throws Exception {
+        owns(Map.of(1, 1, 2, 151, 3, 1));
+        crews.delay = Duration.ofMillis(20);
+        UserService.Lock queue = new UserService.Lock() {
+            private Uni<?> last = Uni.createFrom().voidItem();
+
+            public synchronized <T> Uni<T> withLock(String publicKey, Supplier<Uni<T>> action) {
+                Uni<T> next = last.onItemOrFailure().transformToUni((v, e) -> action.get()).memoize().indefinitely();
+                last = next;
+                return next;
+            }
+        };
+        // two engines, each with its own services, as after a deployment
+        Converting one = new Converting(queue);
+        Converting other = new Converting(queue);
+        Uni.join().all(one.crew.list(PUB, PRIV), other.crew.list(PUB, PRIV), one.crew.list(PUB, PRIV)).andFailFast()
+                .await().atMost(Duration.ofSeconds(5));
+        assertEquals(50, crews.cache.get(PUB).summons().tokens());
+        assertEquals(50, crews.cache.get(PUB).summons().convertedTokens());
+        assertEquals(101, crews.cache.get(PUB).copies(2));
+    }
+
+    @Test
+    void anEntryRewrittenByAnOlderEngineTakesTheMarkOfTheDatabase() throws Exception {
+        owns(Map.of(1, 1, 2, 101, 3, 1));
+        Converting engine = new Converting(lock);
+        engine.character(2);
+        crews.summons.put(PUB, new CrewStore.Summons(7, Map.of(), Map.of(), true, 7));
+        // the older engine knows neither converted nor convertedTokens, and counts without a limit
+        crews.cache.put(PUB, mapper.readValue("{\"characters\":{\"1\":{},\"2\":{},\"3\":{}},\"copies\":{\"2\":103},"
+                + "\"dirty\":true,\"summons\":{\"tokens\":9,\"pity\":{},\"discounts\":{}}}", CrewStore.Crew.class));
+        assertEquals(103, engine.character(2).get("copies").asInt(), "already converted: these two stay");
+        assertEquals(9, engine.summons().get("tokens").asInt());
+        assertEquals(7, engine.summons().get("convertedTokens").asInt());
+        assertEquals(Boolean.TRUE, crews.cache.get(PUB).summons().converted());
+    }
+
+    @Test
+    void aRankWithoutAValueKeepsItsDuplicatesAndAWrongScaleStopsTheEngine() throws Exception {
+        Portal portal = pityPortal(80, 0);
+        owns(Map.of(1, 1, 2, 151, 3, 1, 20, 5));
+        Converting engine = new Converting(lock, config(Map.of(), true, Map.of("SSS", 200)));
+        unlucky(portal, 1);
+        JsonNode r = engine.summon(1);
+        assertEquals(152, r.at("/draws/0/copies").asInt());
+        assertEquals(0, r.get("duplicateTokens").asInt());
+        assertThrows(IllegalArgumentException.class, () -> ExtraDuplicates.of(config(Map.of(), false, Map.of("Z", 1))));
+        assertThrows(IllegalArgumentException.class, () -> ExtraDuplicates.of(config(Map.of(), true, Map.of("D", 0))));
+        assertFalse(ExtraDuplicates.of(config(Map.of(), true, Map.of())).on(), "an empty scale: off");
+        assertFalse(ExtraDuplicates.of(config(Map.of(), false, SCALE)).on());
+    }
+
+    @Test
+    void theOffersTellTheStars() throws Exception {
+        owns(Map.of(1, 1, 2, 1, 3, 1, 15, 13));
+        for (JsonNode offer : getSummons().get("characters")) {
+            int num = offer.get("num").asInt();
+            assertEquals(num == 15 ? 2 : 0, offer.get("stars").asInt());
+            assertEquals(num == 15 ? 8 : offer.at("/starsAt/0").asInt(), offer.get("nextStarIn").asInt(), offer.toString());
+        }
     }
 }

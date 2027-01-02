@@ -13,7 +13,8 @@ import org.eclipse.microprofile.config.inject.ConfigProperty;
 /**
  * One key per user, "treasure_inc.characters.&lt;publicKey&gt;":
  * {"characters":{"1":{"3":640},"2":{},"3":{}},"copies":{"1":2},"xp":{"1":350},"dirty":true,
- * "summons":{"tokens":120,"pity":{"portail_lancement":12},"discounts":{"portail_lancement":"2027-01-15"}}}
+ * "summons":{"tokens":120,"pity":{"portail_lancement":12},"discounts":{"portail_lancement":"2027-01-15"},
+ * "converted":true,"convertedTokens":0}}
  */
 @ApplicationScoped
 class RedisCharacterCache implements CrewStore.Cache {

@@ -48,7 +48,8 @@ class RecruitEndpoints {
 
     /**
      * Draws 1 or "multi" characters in an enabled portal, paid in its currency: {draws, currency, gems or money: the
-     * balance afterwards, tokens: the balance of tokens afterwards, tokensEarned, pity: the draws made in this portal
+     * balance afterwards, tokens: the balance of tokens afterwards, tokensEarned: what the
+     * portal gives for them, duplicateTokens: what the duplicates in excess among them became, pity: the draws made in this portal
      * since the last character of the guaranteed rank or better, characters}; 402 {currency, gems or money} if the user cannot pay, 404 when the portal does
      * not exist or is disabled.
      * With discount (true; one draw only), it is the draw of the daily discount, paid at the discountCost of the portal; 409
@@ -139,6 +140,7 @@ class RecruitEndpoints {
                 payload.putAll(balance(result));
                 payload.put("tokens", result.tokens());
                 payload.put("tokensEarned", result.tokensEarned());
+                payload.put("duplicateTokens", result.duplicateTokens());
                 payload.put("pity", result.pity());
                 payload.put("characters", result.characters().stream().map(CharacterView::toMap).toList());
                 yield Protocol.reply(200, "OK", payload);
@@ -157,7 +159,9 @@ class RecruitEndpoints {
     /**
      * A character drawn: {num, name, rank, sprite, stats, skills, tiers, isNew, copies, duplicates, tiersReached:
      * [{duplicates, statsPercent} or {duplicates, skill}] what this duplicate gave, empty most of the time,
-     * statsPercent: the bonus of all its duplicates on its stats, guaranteed: the guarantee of the portal gave it}.
+     * statsPercent: the bonus of all its duplicates on its stats, guaranteed: the guarantee of the portal gave it,
+     * stars, starsAt, nextStarIn (see {@link CharacterCatalog.Info#starsMap}), starGained: this draw lit the last of these
+     * stars, duplicateTokens: what it became because every tier was reached, 0 when it is a copy like the others}.
      */
     static Map<String, Object> draw(RecruitService.Draw draw) {
         Map<String, Object> m = new LinkedHashMap<>(draw.character().toMap());
@@ -167,6 +171,9 @@ class RecruitEndpoints {
         m.put("tiersReached", draw.tiersReached().stream().map(CharacterCatalog.Tier::toMap).toList());
         m.put("statsPercent", draw.character().statsPercent(draw.duplicates()));
         m.put("guaranteed", draw.guaranteed());
+        m.putAll(draw.character().starsMap(draw.duplicates()));
+        m.put("starGained", draw.starGained());
+        m.put("duplicateTokens", draw.duplicateTokens());
         return m;
     }
 }
