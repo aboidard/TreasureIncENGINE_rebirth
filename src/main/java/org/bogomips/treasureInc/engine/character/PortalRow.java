@@ -50,6 +50,10 @@ public class PortalRow extends PanacheEntityBase {
     /** What each draw brings. */
     public Integer tokens;
 
+    /** One single draw a day at a tenth of the price. */
+    @Column(name = "daily_discount")
+    public Boolean dailyDiscount;
+
     /** UTC. */
     @Column(name = "updatedat")
     public LocalDateTime updatedAt;
@@ -67,6 +71,7 @@ public class PortalRow extends PanacheEntityBase {
         pityRank = p.pity() == null ? null : p.pity().rank().name();
         pityDraws = p.pity() == null ? null : p.pity().draws();
         tokens = p.tokens();
+        dailyDiscount = p.dailyDiscount();
         updatedAt = p.updatedAt() == null ? null : LocalDateTime.ofInstant(p.updatedAt(), ZoneOffset.UTC);
     }
 
@@ -81,6 +86,7 @@ public class PortalRow extends PanacheEntityBase {
         Instant at = updatedAt == null ? null : updatedAt.toInstant(ZoneOffset.UTC);
         return new Portal(code, name, image, cost == null ? 0 : cost, c == null ? Currency.GEMS : c,
                 Boolean.TRUE.equals(enabled), sortOrder == null ? 0 : sortOrder, entries, at, nameEn, namePt,
-                Portal.Pity.of(CharacterCatalog.Rank.of(pityRank), pityDraws), tokens == null ? 0 : tokens);
+                Portal.Pity.of(CharacterCatalog.Rank.of(pityRank), pityDraws), tokens == null ? 0 : tokens,
+                Boolean.TRUE.equals(dailyDiscount));
     }
 }

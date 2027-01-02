@@ -47,7 +47,7 @@ class PortalEndpoints {
 
     /**
      * params: a portal (see {@link Portal#parse}): creates it, or replaces the one of its code, which
-     * keeps the guarantee, the tokens and the dates left out. 400 if wrong.
+     * keeps the guarantee, the tokens, the discount and the dates left out. 400 if wrong.
      */
     @Produces
     RequestHandler savePortal() {

@@ -77,9 +77,9 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `getArenaRanking` | `user`, `private_key` | 200 `{weekEndsIn, points, chests, rank, ranked, attacksToRank, players, prizes}` · 401 · 403 |
 | `startMine` | `user`, `private_key`, `character` | 200 `{mine, character, depths, cargo: {itemLoad, boats: [{name, maxLoad, rate}]}}` (voir « La mine ») · 400 · 401 · 404 (personnage non recruté) · 409 (personnage en expédition) |
 | `finishMine` | `user`, `private_key`, `mine`, `plants`, `ore`, `monsters`, `chests`, `chestDepths` (facultatif) | 200 `{items, ore, plant, loot, monsters, chests, bill, fullPrice, left, money, materials}` (`ore` et `plant` : totaux, `loot` : le détail par matière) · 400 · 401 · 404 (pas la dernière partie du joueur) |
-| `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, pity, tokens, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money`) |
-| `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut) | 200 `{draws, currency, gems ou money, tokens, tokensEarned, pity, characters}` · 401 · 402 `{currency, gems ou money}` (solde insuffisant) · 404 (portail inconnu ou désactivé) |
-| `getSummons` | `user`, `private_key` | 200 `{tokens, pity: {"<portail>": tirages}, characters: [{num, name, nameEn, namePt, rank, price, copies, maxCopies}]}` (voir « Jetons et échange ») · 401 |
+| `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, pity, tokens, discountCost, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money` ; `discountCost` : prix du tirage de la promo du jour, `null` sans promo) |
+| `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut), `discount` (facultatif, `true` : le tirage de la promo du jour, avec `count` 1) | 200 `{draws, currency, gems ou money, tokens, tokensEarned, pity, characters}` · 401 · 402 `{currency, gems ou money}` (solde insuffisant) · 404 (portail inconnu ou désactivé) · 409 (pas de promo, ou déjà prise aujourd'hui ; rien n'est débité) |
+| `getSummons` | `user`, `private_key` | 200 `{tokens, pity: {"<portail>": tirages}, discounts: [portails dont la promo du jour reste à prendre], characters: [{num, name, nameEn, namePt, rank, price, copies, maxCopies}]}` (voir « Jetons et échange ») · 401 |
 | `exchangeCharacter` | `user`, `private_key`, `num`, `copies` (les exemplaires que le joueur croit avoir) | 200 `{draw, price, tokens, summons, characters}` · 400 · 401 · 402 (pas assez de jetons) · 404 (pas échangeable) · 409 (`copies` a changé) · 410 (au maximum) ; ces quatre refus avec `{price, tokens, summons}`, sans rien débiter |
 | `getQuests` | `user`, `private_key` | 200 `{claimable, daily, weekly}` (voir « Quêtes ») · 401 |
 | `claimQuest` | `user`, `private_key`, `quest` (ou `daily_bonus`) | 200 `{quest, money, gems, reward: {money, gems, items, xpBoostMinutes}, quests, xpBoost}` · 401 · 404 (quête absente des tableaux du joueur) · 409 (quête non terminée ou déjà récupérée) |
@@ -102,7 +102,7 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `setMinClientVersion` | `version` (ex. `0.22`) | 200 les réglages · 400 (administration) |
 | `setTestClientVersion` | `version` (ex. `0.32` ; vide : aucune) | 200 les réglages · 400 si elle n'est pas plus récente que `minClientVersion` (administration) |
 | `listPortals` | — | 200 `{portals, characters, rankRates, multi}` (administration, voir « Recrutement ») |
-| `savePortal` | `code`, `name`, `image`, `cost`, `currency`, `enabled`, `sortOrder`, `pityRank`, `pityDraws`, `tokens`, `characters: [{num, rate, featured, exchangeFrom}]` | 200 le portail · 400 avec la raison (administration) |
+| `savePortal` | `code`, `name`, `image`, `cost`, `currency`, `enabled`, `sortOrder`, `pityRank`, `pityDraws`, `tokens`, `dailyDiscount`, `characters: [{num, rate, featured, exchangeFrom}]` | 200 le portail · 400 avec la raison (administration) |
 | `deletePortal` | `code` | 200 `{code}` · 404 (administration) |
 | `getNews` | — | 200 `{news: [{code, category, title, titleEn, titlePt, summary, summaryEn, summaryPt, image, body, bodyEn, bodyPt, publishedAt}]}` : les articles publiés, dans l'ordre (voir « Nouveautés ») |
 | `getNewsImage` | `id` | 200 `{id, mime, data}` (`data` en base64) · 400 · 404 (servie aussi pendant une maintenance : Maestro s'en sert) |
@@ -646,7 +646,21 @@ s'écrire en une fois avec eux, puis dans `user_summons` à la synchronisation. 
 n'a pas ce champ : il est alors relu en base. Un moteur plus ancien l'efface en réécrivant l'entrée : **n'activer la
 garantie et les jetons qu'une fois toutes les instances à jour.**
 
-`savePortal` garde la valeur actuelle de `pityRank`, `pityDraws`, `tokens` et `exchangeFrom` quand ils sont absents (un
+#### Promo du jour
+
+Un portail **en gemmes** peut offrir, une fois par jour et par joueur, un tirage simple à 10 % de son prix
+(`Portal.DISCOUNT_PERCENT`, arrondi au-dessus : 100 gemmes deviennent 10). Elle s'active portail par portail dans l'admin
+(`daily_discount`, coupée par défaut, `V043__daily_discount.sql`).
+
+- La journée change à **minuit, heure de Paris** (`engine.quests.zone`), comme la boutique et les quêtes. Une promo non prise
+  ne se reporte pas.
+- `recruit` avec `discount: true` la prend ; sans ce champ, le tirage est au prix normal, même si la promo reste à prendre.
+- À part son prix, c'est un tirage comme les autres : mêmes chances, il compte pour la garantie, les jetons et la quête
+  `recruits`. Un joueur qui n'a pas de quoi payer garde sa promo.
+- Le jour de la dernière promo prise est gardé par portail avec les jetons (`summons.discounts`, puis
+  `user_summons.discounts`) : **ne l'activer qu'une fois toutes les instances à jour**, pour la même raison.
+
+`savePortal` garde la valeur actuelle de `pityRank`, `pityDraws`, `tokens`, `dailyDiscount` et `exchangeFrom` quand ils sont absents (un
 export plus ancien ne coupe rien) ; `null` les efface. Une garantie sans personnage du rang demandé ou mieux est refusée.
 
 Ajouter un personnage (21 aujourd'hui) :

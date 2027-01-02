@@ -89,6 +89,7 @@ class PanacheCharacterRepository implements CrewStore.Repository {
             row.userId = userId;
             row.tokens = summons.tokens();
             row.pity = new TreeMap<>(summons.pity());
+            row.discounts = new TreeMap<>(summons.discounts());
             row.updatedAt = now;
             return found == null ? row.persist().replaceWithVoid() : Uni.createFrom().voidItem();
         });
@@ -103,7 +104,8 @@ class PanacheCharacterRepository implements CrewStore.Repository {
             // a number read back from JSON is not always an Integer
             ((Map<String, ?>) row.pity).forEach((portal, draws) -> pity.put(portal, ((Number) draws).intValue()));
         }
-        return new CrewStore.Summons(row.tokens == null ? 0 : row.tokens, pity);
+        return new CrewStore.Summons(row.tokens == null ? 0 : row.tokens, pity,
+                row.discounts == null ? Map.of() : new TreeMap<>(row.discounts));
     }
 
     private static Uni<List<GameCharacter>> ofUser(int userId) {

@@ -202,6 +202,26 @@ class PortalEndpointsTest {
     }
 
     @Test
+    void theDailyDiscountIsForThePortalsInGems() throws Exception {
+        assertFalse(call(endpoints.savePortal(), withCharacters(BARON)).at("/payload/dailyDiscount").asBoolean(true));
+        assertTrue(call(endpoints.savePortal(), with("\"dailyDiscount\":true", BARON)).at("/payload/dailyDiscount").asBoolean());
+        call(endpoints.savePortal(), withCharacters(BARON));
+        Portal kept = store.database.get("p");
+        assertTrue(kept.dailyDiscount(), "left out: kept");
+        PortalService other = new PortalService(new InMemoryPortals(), store);
+        other.refresh().await().indefinitely();
+        assertEquals(kept, other.openPortal("p"), "kept in Redis");
+
+        assertTrue(reasonOf(with("\"dailyDiscount\":true,\"currency\":\"money\"", BARON)).contains("gems"));
+        assertTrue(reasonOf(with("\"dailyDiscount\":1", BARON)).contains("true or false"));
+        call(endpoints.savePortal(), with("\"currency\":\"money\"", BARON));
+        assertFalse(store.database.get("p").dailyDiscount(), "a portal now in gold loses it");
+        call(endpoints.savePortal(), with("\"dailyDiscount\":true", BARON));
+        call(endpoints.savePortal(), with("\"dailyDiscount\":null", BARON));
+        assertFalse(store.database.get("p").dailyDiscount());
+    }
+
+    @Test
     void aWrongGuaranteeIsRefusedWithTheReason() throws Exception {
         String weak = "[{\"num\":18,\"rate\":1},{\"num\":2,\"rate\":99}]";
         assertTrue(reasonOf(with("\"pityRank\":\"SS\",\"pityDraws\":80", weak)).contains("or better but has none"));

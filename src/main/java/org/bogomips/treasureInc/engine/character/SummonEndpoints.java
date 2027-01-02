@@ -25,7 +25,8 @@ class SummonEndpoints {
 
     /**
      * params: {user, private_key}: {tokens, pity: {code of a portal: the draws made there since the last character of the
-     * guaranteed rank or better, absent for none}, characters: [{num, name, nameEn, namePt, rank, price, copies,
+     * guaranteed rank or better, absent for none}, discounts: [the codes of the portals whose daily discount is still to use
+     * today], characters: [{num, name, nameEn, namePt, rank, price, copies,
      * maxCopies}] those to exchange, by number}.
      */
     @Produces
@@ -92,6 +93,7 @@ class SummonEndpoints {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("tokens", view.summons().tokens());
         m.put("pity", view.summons().pity());
+        m.put("discounts", view.discounts());
         m.put("characters", view.offers().stream().map(offer -> {
             Map<String, Object> c = new LinkedHashMap<>();
             c.put("num", offer.character().num());
