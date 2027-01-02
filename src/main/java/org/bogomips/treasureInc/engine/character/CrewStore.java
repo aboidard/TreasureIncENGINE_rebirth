@@ -44,13 +44,16 @@ public class CrewStore implements ItemService.Equipped {
     public Uni<Crew> get(String publicKey) {
         return cache.get(publicKey).flatMap(cached -> {
             if (cached != null) {
-                return Uni.createFrom().item(cached);
+                // written by an engine older than the tokens: what the database knows of them is not lost
+                return cached.summons() != null ? Uni.createFrom().item(cached)
+                        : repository.loadSummons(publicKey).map(summons -> cached.withSummons(
+                                summons == null ? Summons.NONE : summons));
             }
             return repository.load(publicKey, count).flatMap(roster -> {
                 if (roster == null) {
                     return Uni.createFrom().nullItem();
                 }
-                Crew crew = new Crew(roster.equipment(), roster.copies(), roster.xp(), false);
+                Crew crew = new Crew(roster.equipment(), roster.copies(), roster.xp(), false, roster.summons());
                 return cache.put(publicKey, crew).replaceWith(crew);
             });
         });
@@ -58,7 +61,7 @@ public class CrewStore implements ItemService.Equipped {
 
     /** Stores changed characters in Redis only, flagged for the next synchronization. */
     public Uni<Void> save(String publicKey, Crew crew) {
-        return cache.persist(publicKey, new Crew(crew.characters(), crew.copies(), crew.xp(), true));
+        return cache.persist(publicKey, crew.withDirty(true));
     }
 
     @Override
@@ -73,8 +76,8 @@ public class CrewStore implements ItemService.Equipped {
                 return Uni.createFrom().voidItem();
             }
             // the entry may expire again once the database holds it
-            return repository.save(userId, new Roster(crew.characters(), crew.copies(), crew.xp()))
-                    .flatMap(v -> cache.put(publicKey, new Crew(crew.characters(), crew.copies(), crew.xp(), false)));
+            return repository.save(userId, new Roster(crew.characters(), crew.copies(), crew.xp(), crew.summons()))
+                    .flatMap(v -> cache.put(publicKey, crew.withDirty(false)));
         });
     }
 
@@ -88,13 +91,22 @@ public class CrewStore implements ItemService.Equipped {
      * The characters of a user as kept in Redis: for each number of a character the user has, the item id by slot
      * number. copies says how many times a character was obtained (1 when absent: a character never drawn again).
      * xp holds the experience points each character earned (0 when absent), see {@link Leveling}.
-     * dirty says whether the database is behind.
+     * dirty says whether the database is behind. summons holds the tokens and the guarantees: in the same entry as the
+     * characters, so that a summon writes them all at once; null in an entry written by an engine that did not know them
+     * (see {@link CrewStore#get}).
      */
     public record Crew(
             @JsonProperty("characters") Map<Integer, Map<Integer, Integer>> characters,
             @JsonProperty("copies") Map<Integer, Integer> copies,
             @JsonProperty("xp") Map<Integer, Integer> xp,
-            @JsonProperty("dirty") boolean dirty) {
+            @JsonProperty("dirty") boolean dirty,
+            @JsonProperty("summons") Summons summons) {
+
+        /** Characters whose tokens and guarantees are not known: the next {@link CrewStore#get} reads them. */
+        public Crew(Map<Integer, Map<Integer, Integer>> characters, Map<Integer, Integer> copies,
+                    Map<Integer, Integer> xp, boolean dirty) {
+            this(characters, copies, xp, dirty, null);
+        }
 
         public Crew {
             // an entry cached before the recruitment existed has no copies, and none had experience before the levels
@@ -111,7 +123,15 @@ public class CrewStore implements ItemService.Equipped {
         public Crew withXp(int num, int total) {
             Map<Integer, Integer> points = new TreeMap<>(xp);
             points.put(num, total);
-            return new Crew(characters, copies, points, dirty);
+            return new Crew(characters, copies, points, dirty, summons);
+        }
+
+        Crew withDirty(boolean dirty) {
+            return new Crew(characters, copies, xp, dirty, summons);
+        }
+
+        Crew withSummons(Summons summons) {
+            return new Crew(characters, copies, xp, dirty, summons);
         }
 
         /** Whether the user has this character. */
@@ -129,7 +149,7 @@ public class CrewStore implements ItemService.Equipped {
             Map<Integer, Integer> counts = new TreeMap<>(copies);
             counts.put(num, copies(num) + 1);
             all.putIfAbsent(num, Map.of());
-            return new Crew(all, counts, xp, dirty);
+            return new Crew(all, counts, xp, dirty, summons);
         }
 
         public Set<Integer> equippedIds() {
@@ -157,7 +177,7 @@ public class CrewStore implements ItemService.Equipped {
             }
             Map<Integer, Map<Integer, Integer>> all = new TreeMap<>(characters);
             all.put(num, equipment);
-            return new Crew(all, copies, xp, dirty);
+            return new Crew(all, copies, xp, dirty, summons);
         }
 
         /** A copy where no character wears the item. */
@@ -168,7 +188,35 @@ public class CrewStore implements ItemService.Equipped {
                 equipment.values().removeIf(id -> id == itemId);
                 all.put(num, equipment);
             });
-            return new Crew(all, copies, xp, dirty);
+            return new Crew(all, copies, xp, dirty, summons);
+        }
+    }
+
+    /**
+     * What the summons of a user brought besides the characters: its tokens, the same for every portal, and by code of
+     * portal how many draws it made since its last character of the guaranteed rank or better (0 when absent). A portal
+     * that closes, or whose guarantee is switched off, keeps its count.
+     */
+    public record Summons(@JsonProperty("tokens") int tokens, @JsonProperty("pity") Map<String, Integer> pity) {
+
+        public static final Summons NONE = new Summons(0, Map.of());
+
+        public Summons {
+            pity = pity == null ? Map.of() : pity;
+        }
+
+        public int pity(String portal) {
+            return Math.max(0, pity.getOrDefault(portal, 0));
+        }
+
+        Summons withPity(String portal, int draws) {
+            Map<String, Integer> all = new TreeMap<>(pity);
+            all.put(portal, draws);
+            return new Summons(tokens, all);
+        }
+
+        Summons withTokens(int total) {
+            return new Summons(total, pity);
         }
     }
 
@@ -177,9 +225,10 @@ public class CrewStore implements ItemService.Equipped {
     /**
      * The characters of a user as kept in the database: the item id by slot, the number of copies and the
      * experience points, all by character number. A character without an entry has one copy, and no experience.
+     * summons is null when it is not known: the database then keeps what it has.
      */
     public record Roster(Map<Integer, Map<Integer, Integer>> equipment, Map<Integer, Integer> copies,
-                         Map<Integer, Integer> xp) {
+                         Map<Integer, Integer> xp, Summons summons) {
     }
 
     public interface Repository {
@@ -189,7 +238,10 @@ public class CrewStore implements ItemService.Equipped {
          */
         Uni<Roster> load(String publicKey, int count);
 
-        /** Writes the characters of the user, creating those the database does not have yet. */
+        /** The tokens and the guarantees of the user; null when it never had any. */
+        Uni<Summons> loadSummons(String publicKey);
+
+        /** Writes the characters and the summons of the user, creating those the database does not have yet. */
         Uni<Void> save(int userId, Roster roster);
     }
 

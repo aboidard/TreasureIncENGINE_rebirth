@@ -38,9 +38,18 @@ class PanacheCharacterRepository implements CrewStore.Repository {
                     }
                 }
                 Uni<Void> created = missing.isEmpty() ? Uni.createFrom().voidItem() : GameCharacter.persist(missing);
-                return created.replaceWith(new CrewStore.Roster(crew, copies, xp));
+                // one after the other: a reactive session does not run two queries at once
+                return created.flatMap(v -> UserSummons.<UserSummons>findById(user.id))
+                        .map(row -> new CrewStore.Roster(crew, copies, xp, summons(row)));
             });
         }));
+    }
+
+    @Override
+    public Uni<CrewStore.Summons> loadSummons(String publicKey) {
+        return Panache.withSession(() -> User.<User>find("publicKey", publicKey).firstResult().flatMap(user ->
+                user == null ? Uni.createFrom().<CrewStore.Summons>nullItem()
+                        : UserSummons.<UserSummons>findById(user.id).map(PanacheCharacterRepository::summons)));
     }
 
     @Override
@@ -62,8 +71,39 @@ class PanacheCharacterRepository implements CrewStore.Repository {
                     .map(e -> newCharacter(userId, e.getKey(), e.getValue(),
                             roster.copies().getOrDefault(e.getKey(), 1), roster.xp().getOrDefault(e.getKey(), 0)))
                     .toList();
-            return missing.isEmpty() ? Uni.createFrom().voidItem() : GameCharacter.persist(missing);
+            Uni<Void> created = missing.isEmpty() ? Uni.createFrom().voidItem() : GameCharacter.persist(missing);
+            return created.flatMap(v -> saveSummons(userId, roster.summons(), now));
         }));
+    }
+
+    /** In the transaction of the characters. Nothing is written when the summons are not known, or still empty. */
+    private static Uni<Void> saveSummons(int userId, CrewStore.Summons summons, LocalDateTime now) {
+        if (summons == null) {
+            return Uni.createFrom().voidItem();
+        }
+        return UserSummons.<UserSummons>findById(userId).flatMap(found -> {
+            if (found == null && summons.equals(CrewStore.Summons.NONE)) {
+                return Uni.createFrom().voidItem();
+            }
+            UserSummons row = found == null ? new UserSummons() : found;
+            row.userId = userId;
+            row.tokens = summons.tokens();
+            row.pity = new TreeMap<>(summons.pity());
+            row.updatedAt = now;
+            return found == null ? row.persist().replaceWithVoid() : Uni.createFrom().voidItem();
+        });
+    }
+
+    private static CrewStore.Summons summons(UserSummons row) {
+        if (row == null) {
+            return CrewStore.Summons.NONE;
+        }
+        Map<String, Integer> pity = new TreeMap<>();
+        if (row.pity != null) {
+            // a number read back from JSON is not always an Integer
+            ((Map<String, ?>) row.pity).forEach((portal, draws) -> pity.put(portal, ((Number) draws).intValue()));
+        }
+        return new CrewStore.Summons(row.tokens == null ? 0 : row.tokens, pity);
     }
 
     private static Uni<List<GameCharacter>> ofUser(int userId) {

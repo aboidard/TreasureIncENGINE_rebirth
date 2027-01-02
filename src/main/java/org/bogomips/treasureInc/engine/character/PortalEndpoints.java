@@ -45,17 +45,24 @@ class PortalEndpoints {
         }));
     }
 
-    /** params: a portal (see {@link Portal#parse}): creates it, or replaces the one of its code. 400 if wrong. */
+    /**
+     * params: a portal (see {@link Portal#parse}): creates it, or replaces the one of its code, which
+     * keeps the guarantee, the tokens and the dates left out. 400 if wrong.
+     */
     @Produces
     RequestHandler savePortal() {
         return RequestHandler.admin("savePortal", params -> {
-            Portal portal;
-            try {
-                portal = Portal.parse(params);
-            } catch (IllegalArgumentException e) {
-                return Uni.createFrom().item(Protocol.reply(400, "Bad Request: " + e.getMessage()));
-            }
-            return portals.save(portal).map(saved -> Protocol.reply(200, "OK", saved.toMap()));
+            String code = Protocol.text(params, "code");
+            // read again from the database: what is left out keeps its value, and another instance may have changed it
+            return portals.reload().flatMap(list -> {
+                Portal portal;
+                try {
+                    portal = Portal.parse(params, list.stream().filter(p -> p.code().equals(code)).findFirst().orElse(null));
+                } catch (IllegalArgumentException e) {
+                    return Uni.createFrom().item(Protocol.reply(400, "Bad Request: " + e.getMessage()));
+                }
+                return portals.save(portal).map(saved -> Protocol.reply(200, "OK", saved.toMap()));
+            });
         });
     }
 
