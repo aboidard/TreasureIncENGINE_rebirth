@@ -63,7 +63,18 @@ public class SummonService {
     public Uni<View> view(String publicKey, String privateKey) {
         return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> user == null
                 ? Uni.createFrom().nullItem()
-                : crews.get(publicKey).map(this::view)));
+                : characters.crewLocked(publicKey).map(this::view)));
+    }
+
+    /** The player read what its old duplicates brought: not told any more. False on bad credentials. */
+    public Uni<Boolean> conversionSeen(String publicKey, String privateKey) {
+        return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> user == null
+                ? Uni.createFrom().item(false)
+                : characters.crewLocked(publicKey).flatMap(crew -> crew.summons().convertedTokens() == 0
+                        ? Uni.createFrom().item(true)
+                        : crews.save(publicKey, crew.withSummons(crew.summons().withConversion(
+                                        crew.summons().converted(), 0)))
+                                .flatMap(v -> users.markDirty(publicKey)).replaceWith(true))));
     }
 
     /**
@@ -77,7 +88,7 @@ public class SummonService {
             if (user == null) {
                 return Uni.createFrom().item(Exchange.refused(Status.UNAUTHORIZED, null, 0));
             }
-            return crews.get(publicKey).flatMap(crew -> {
+            return characters.crewLocked(publicKey).flatMap(crew -> {
                 View view = view(crew);
                 Offer offer = view.offers().stream().filter(o -> o.character().num() == num).findFirst().orElse(null);
                 if (offer == null) {
@@ -91,7 +102,7 @@ public class SummonService {
                 }
                 Crew bought = crew.withRecruit(num)
                         .withSummons(view.summons().withTokens(view.summons().tokens() - offer.price()));
-                Draw draw = new Draw(offer.character(), copies == 0, bought.copies(num), false);
+                Draw draw = new Draw(offer.character(), copies == 0, bought.copies(num), false, 0);
                 return crews.save(publicKey, bought)
                         .flatMap(v -> users.markDirty(publicKey))
                         .flatMap(v -> characters.viewsLocked(publicKey, bought))
@@ -124,7 +135,7 @@ public class SummonService {
 
         /** The copies that reach the last tier of its duplicates: one more would bring nothing. */
         public int maxCopies() {
-            return 1 + character.tiers().stream().mapToInt(CharacterCatalog.Tier::duplicates).max().orElse(0);
+            return character.maxCopies();
         }
 
         public boolean complete() {

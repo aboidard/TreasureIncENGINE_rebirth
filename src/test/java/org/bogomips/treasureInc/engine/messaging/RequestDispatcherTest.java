@@ -34,7 +34,7 @@ class RequestDispatcherTest {
     void everyRequestTypeIsRegistered() {
         assertEquals(Set.of("healthcheck", "getItems", "getPrivateItems", "generateItemsForUser", "sellItems",
                 "createUser", "login", "drawNickname", "chooseNickname", "digCase", "startExpedition", "getMap", "getCharacters", "equipItem", "unequipItem",
-                "getPortals", "recruit", "getSummons", "exchangeCharacter", "getQuests", "claimQuest", "forceSync", "getGifts", "claimGift", "sendGift",
+                "getPortals", "recruit", "getSummons", "conversionSeen", "exchangeCharacter", "getQuests", "claimQuest", "forceSync", "getGifts", "claimGift", "sendGift",
                 "getSettings", "setMaintenance", "setMinClientVersion", "setTestClientVersion", "getEvents", "startEventExpedition", "startRaid",
                 "listEvents", "saveEvent", "deleteEvent", "getForgeCosts", "forgeItem", "refineMaterial", "listPortals", "savePortal",
                 "deletePortal", "listGameCharacters", "saveGameCharacter", "getTutorial", "setTutorialStep",

@@ -1,4 +1,4 @@
--- Lecture seule : indique quelles migrations (V001 a V043) sont deja en base.
+-- Lecture seule : indique quelles migrations (V001 a V044) sont deja en base.
 -- Les migrations qui ne font que modifier des donnees n'ont pas de trace dans le schema : leur resultat est une
 -- heuristique (« il ne reste plus de ligne a corriger »), signalee dans la colonne note. Sur une base neuve elles
 -- repondent « applique » alors que rien n'a ete joue. 018 et 020 se lisent ensemble.
@@ -47,5 +47,6 @@ SELECT m, ok AS deja_applique, note FROM (VALUES
  ('038', EXISTS(SELECT 1 FROM c WHERE n='news_articles.body_pt'), ''),
  ('041', EXISTS(SELECT 1 FROM c WHERE n='game_portal_characters.featured'), ''),
  ('042', to_regclass('public.user_summons') IS NOT NULL, ''),
- ('043', EXISTS(SELECT 1 FROM c WHERE n='game_portals.daily_discount'), '')
+ ('043', EXISTS(SELECT 1 FROM c WHERE n='game_portals.daily_discount'), ''),
+ ('044', EXISTS(SELECT 1 FROM c WHERE n='user_summons.duplicates_converted'), '')
 ) AS t(m, ok, note) ORDER BY m;

@@ -79,7 +79,8 @@ Types de requête (`payload.type`) et paramètres (`payload.params`) :
 | `finishMine` | `user`, `private_key`, `mine`, `plants`, `ore`, `monsters`, `chests`, `chestDepths` (facultatif) | 200 `{items, ore, plant, loot, monsters, chests, bill, fullPrice, left, money, materials}` (`ore` et `plant` : totaux, `loot` : le détail par matière) · 400 · 401 · 404 (pas la dernière partie du joueur) |
 | `getPortals` | — | 200 `{portals: [{id, name, image, cost, currency, multi, pity, tokens, discountCost, rates, characters}]}` (portails activés ; `cost` en `currency` : `gems` ou `money` ; `discountCost` : prix du tirage de la promo du jour, `null` sans promo) |
 | `recruit` | `user`, `private_key`, `portal`, `count` (1 ou `multi`, 1 par défaut), `discount` (facultatif, `true` : le tirage de la promo du jour, avec `count` 1) | 200 `{draws, currency, gems ou money, tokens, tokensEarned, pity, characters}` · 401 · 402 `{currency, gems ou money}` (solde insuffisant) · 404 (portail inconnu ou désactivé) · 409 (pas de promo, ou déjà prise aujourd'hui ; rien n'est débité) |
-| `getSummons` | `user`, `private_key` | 200 `{tokens, pity: {"<portail>": tirages}, discounts: [portails dont la promo du jour reste à prendre], characters: [{num, name, nameEn, namePt, rank, price, copies, maxCopies}]}` (voir « Jetons et échange ») · 401 |
+| `getSummons` | `user`, `private_key` | 200 `{tokens, pity: {"<portail>": tirages}, discounts: [portails dont la promo du jour reste à prendre], characters: [{num, name, nameEn, namePt, rank, price, copies, maxCopies, stars, starsAt, nextStarIn}], convertedTokens}` (voir « Jetons et échange » et « Doublons en trop ») · 401 |
+| `conversionSeen` | `user`, `private_key` | 200 (le joueur a lu le message de conversion : `convertedTokens` repasse à 0) · 401 |
 | `exchangeCharacter` | `user`, `private_key`, `num`, `copies` (les exemplaires que le joueur croit avoir) | 200 `{draw, price, tokens, summons, characters}` · 400 · 401 · 402 (pas assez de jetons) · 404 (pas échangeable) · 409 (`copies` a changé) · 410 (au maximum) ; ces quatre refus avec `{price, tokens, summons}`, sans rien débiter |
 | `getQuests` | `user`, `private_key` | 200 `{claimable, daily, weekly}` (voir « Quêtes ») · 401 |
 | `claimQuest` | `user`, `private_key`, `quest` (ou `daily_bonus`) | 200 `{quest, money, gems, reward: {money, gems, items, xpBoostMinutes}, quests, xpBoost}` · 401 · 404 (quête absente des tableaux du joueur) · 409 (quête non terminée ou déjà récupérée) |
@@ -602,10 +603,11 @@ L'admin propose la même répartition pour un nouveau portail (`rankRates` de `l
 | Chance habituelle | 0,1 % | 0,9 % | 3 % | 9 % | 17 % | 30 % | 40 % |
 
 - Un personnage que le joueur n'a pas rejoint son équipe : il peut aussitôt être équipé et mener une expédition.
-- Un personnage déjà possédé est un **doublon** : seul son compteur `copies` augmente (sans effet en jeu pour l'instant).
-- `recruit` répond avec les tirages dans l'ordre, `draws: [{num, name, rank, stats, isNew, copies, guaranteed}]`, la monnaie du
+- Un personnage déjà possédé est un **doublon** : seul son compteur `copies` augmente (voir « Étoiles »).
+- `recruit` répond avec les tirages dans l'ordre, `draws: [{num, name, rank, stats, isNew, copies, guaranteed,
+  stars, starsAt, nextStarIn, starGained, duplicateTokens}]`, la monnaie du
   portail (`currency`), le nouveau solde de cette monnaie (`gems` ou `money`), les jetons (`tokens`, et `tokensEarned`
-  pour ces tirages), le compteur de la garantie (`pity`) et tous les personnages du joueur ;
+  pour ces tirages, hors `duplicateTokens`, la somme des doublons en trop), le compteur de la garantie (`pity`) et tous les personnages du joueur ;
   402 `{currency, gems ou money}` quand le solde ne suffit pas. Le client s'appuie sur les rangs tirés pour son animation.
 - `getPortals` décrit les portails activés (prix, monnaie, image, chances par rang et par personnage, personnages) : le
   client n'a aucune de ces valeurs en dur.
@@ -645,6 +647,58 @@ Jetons et compteurs sont dans l'entrée Redis des personnages (`treasure_inc.cha
 s'écrire en une fois avec eux, puis dans `user_summons` à la synchronisation. Une entrée écrite par un moteur plus ancien
 n'a pas ce champ : il est alors relu en base. Un moteur plus ancien l'efface en réécrivant l'entrée : **n'activer la
 garantie et les jetons qu'une fois toutes les instances à jour.**
+
+#### Étoiles
+
+Un personnage porte 4 étoiles au plus, allumées par ses doublons. Elles montrent ses paliers et ne donnent rien elles-mêmes.
+Rien n'est enregistré : `CharacterCatalog.Info.starsAt()` les calcule. Avec n paliers et m = min(4, n), l'étoile k est sur
+le palier numéro plafond(k × n / m) ; la dernière est toujours le dernier palier (éveil final, cadre doré du client). Deux
+gains au même nombre de doublons ne font qu'un palier. Sans palier : pas d'étoile. Avec les paliers par défaut :
+
+| Rang | SSS, SS | S | A | B | C | D |
+|---|---|---|---|---|---|---|
+| Doublons des étoiles | 1, 2, 3, 4 | 4, 6, 8, 10 | 8, 12, 20, 24 | 15, 25, 35, 45 | 21, 35, 56, 70 | 30, 50, 80, 100 |
+
+- Personnages, tirages et offres d'échange portent `stars` (allumées), `starsAt` (les doublons de chacune) et `nextStarIn`
+  (doublons manquants, `null` quand tout est allumé) ; un tirage dit en plus `starGained`.
+- Dans l'arène, chaque personnage d'une équipe porte `stars` et `maxStars`, copiés avec ses caractéristiques : une équipe
+  inscrite avant les prend au retour de son joueur. `null` pour elle d'ici là, pour les personnages de Marius et les mannequins.
+
+#### Doublons en trop
+
+Une fois tous les paliers atteints, un tirage de plus n'ajoute pas d'exemplaire : il donne des jetons
+(`engine.summons.duplicate-tokens`, `duplicateTokens` du tirage). Un rang sans valeur n'est pas converti ; un personnage
+sans palier est au maximum dès son premier exemplaire, comme à l'échange.
+
+| Rang | SSS | SS | S | A | B | C | D |
+|---|---|---|---|---|---|---|---|
+| Jetons | 200 | 100 | 50 | 20 | 5 | 2 | 1 |
+
+**Éteint par défaut.** Pour l'activer, mettre `ENGINE_SUMMONS_CONVERT_DUPLICATES=true` dans l'environnement du moteur
+(`conf--engine-env-configmap.yaml` en Kubernetes, `.engine.env` en local) et le redémarrer. Un barème vide l'éteint aussi.
+
+- Un multiple se compte tirage par tirage. Un doublon converti compte pour la garantie et la quête `recruits`, et n'annonce
+  aucun palier. Jetons, personnages et garantie sont dans la même écriture Redis.
+- **Anciens doublons** : à la première lecture du joueur sous son verrou, ceux qui dépassent le dernier palier deviennent des
+  jetons, une seule fois. La marque `converted` (`user_summons.duplicates_converted`, `V044__converted_duplicates.sql`)
+  reste, même si l'admin baisse ensuite des paliers. `convertedTokens` est ce qu'ils ont rapporté, rendu par `getSummons`
+  jusqu'à `conversionSeen`. C'est définitif : éteindre la conversion ne rend pas les doublons.
+- **Ancienne instance encore active** : elle ignore la marque et l'efface en réécrivant l'entrée Redis ; le moteur la relit
+  alors en base. Elle recommence aussi à compter les doublons sans limite. Si la marque n'était pas encore synchronisée, ces
+  doublons-là sont convertis à leur tour : rien n'est payé deux fois, mais une baisse de paliers faite entre-temps le
+  serait, et le message peut se perdre. **N'activer la conversion qu'une fois toutes les instances à jour.**
+
+Compter avant d'activer ce que la conversion distribuera (paliers lus en base, barème ci-dessus) :
+
+```sql
+SELECT g.rank, count(*) AS personnages, sum(c.copies - 1 - m.dernier) AS doublons,
+       sum((c.copies - 1 - m.dernier) * CASE g.rank WHEN 'SSS' THEN 200 WHEN 'SS' THEN 100 WHEN 'S' THEN 50
+           WHEN 'A' THEN 20 WHEN 'B' THEN 5 WHEN 'C' THEN 2 ELSE 1 END) AS jetons
+FROM characters c JOIN game_characters g ON g.num = c.num
+CROSS JOIN LATERAL (SELECT coalesce(max((t ->> 'duplicates')::int), 0) AS dernier
+                    FROM jsonb_array_elements(g.duplicates) t) m
+WHERE c.copies - 1 > m.dernier GROUP BY g.rank ORDER BY g.rank;
+```
 
 #### Promo du jour
 

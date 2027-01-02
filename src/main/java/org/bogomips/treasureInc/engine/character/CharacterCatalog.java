@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 
 /**
  * Every character of the game. They are kept in the database (table game_characters), changed from Maestro and
@@ -156,6 +157,41 @@ public final class CharacterCatalog {
             return tiers.stream().filter(t -> t.duplicates() == duplicates).toList();
         }
 
+        /**
+         * The duplicates that light each star of the character, {@link CharacterCatalog#MAX_STARS} at most, the last one
+         * being its last tier: with n tiers and m = min(4, n) stars, star k is on the tier number ceil(k * n / m). Tiers
+         * reached at the same number of duplicates count as one. Empty without tiers: no star.
+         */
+        public List<Integer> starsAt() {
+            int[] at = tiers.stream().mapToInt(Tier::duplicates).distinct().toArray();
+            int stars = Math.min(MAX_STARS, at.length);
+            return IntStream.rangeClosed(1, stars).mapToObj(k -> at[(k * at.length + stars - 1) / stars - 1]).toList();
+        }
+
+        /** The stars lit with this many duplicates. */
+        public int stars(int duplicates) {
+            return (int) starsAt().stream().filter(at -> at <= duplicates).count();
+        }
+
+        /** The copies that reach the last tier of its duplicates: one more would bring nothing. 1 without tiers. */
+        public int maxCopies() {
+            return 1 + tiers.stream().mapToInt(Tier::duplicates).max().orElse(0);
+        }
+
+        /**
+         * {stars: those lit, starsAt: [the duplicates that light each one], nextStarIn: the duplicates left before the next
+         * one, null when they are all lit}.
+         */
+        public Map<String, Object> starsMap(int duplicates) {
+            List<Integer> at = starsAt();
+            int stars = stars(duplicates);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("stars", stars);
+            m.put("starsAt", at);
+            m.put("nextStarIn", stars == at.size() ? null : at.get(stars) - duplicates);
+            return m;
+        }
+
         /** The bonus on all the stats with this many duplicates, in percent: the sum of the tiers reached. */
         public double statsPercent(int duplicates) {
             return reached(duplicates).stream().filter(t -> t.statsPercent() != null)
@@ -169,6 +205,9 @@ public final class CharacterCatalog {
             return List.copyOf(all);
         }
     }
+
+    /** The stars of a character at most, lit by its duplicates; they only show its tiers and give nothing themselves. */
+    public static final int MAX_STARS = 4;
 
     // ---- the characters the engine serves
 

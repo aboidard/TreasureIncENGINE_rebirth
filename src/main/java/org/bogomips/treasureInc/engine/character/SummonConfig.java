@@ -10,4 +10,10 @@ public interface SummonConfig {
 
     /** The price of a character in tokens, by rank ("A"... "SSS"); a rank without a price is not exchanged. */
     Map<String, Integer> prices();
+
+    /** Whether the duplicates beyond the last tier of a character become tokens; see {@link ExtraDuplicates}. */
+    boolean convertDuplicates();
+
+    /** The tokens of such a duplicate, by rank ("D"... "SSS"); those of a rank without a value stay duplicates. */
+    Map<String, Integer> duplicateTokens();
 }

@@ -34,6 +34,8 @@ import java.util.random.RandomGenerator;
  * <p>
  * A portal paid in gems may also have a daily discount: one single draw a day, for each player, at a tenth of the price
  * (see {@link #recruitDiscounted}). Apart from its price, it is a draw like the others.
+ * <p>
+ * A duplicate of a character whose tiers are all reached gives tokens instead (see {@link ExtraDuplicates}).
  */
 @ApplicationScoped
 public class RecruitService {
@@ -114,7 +116,7 @@ public class RecruitService {
                 return Uni.createFrom().item(refused(SpendResult.Status.UNAUTHORIZED, portal.currency(), 0));
             }
             String today = LocalDate.now(clock).toString();
-            return crews.get(publicKey).flatMap(crew -> portal.discountAvailable(crew.summons(), today)
+            return characters.crewLocked(publicKey).flatMap(crew -> portal.discountAvailable(crew.summons(), today)
                     ? drawLocked(publicKey, privateKey, portal.withPrice(portal.discountCost(), Currency.GEMS), 1,
                             () -> { }, today)
                     : Uni.createFrom().nullItem());
@@ -122,7 +124,7 @@ public class RecruitService {
     }
 
     private static Result refused(SpendResult.Status status, Currency currency, int balance) {
-        return new Result(status, List.of(), currency, balance, List.of(), 0, 0, 0);
+        return new Result(status, List.of(), currency, balance, List.of(), 0, 0, 0, 0);
     }
 
     /** @param discountDay the day whose discount of the portal these draws use; null: none */
@@ -135,11 +137,12 @@ public class RecruitService {
                 return Uni.createFrom().item(refused(spent.status(), currency, spent.money()));
             }
             paid.run();
-            return crews.get(publicKey).flatMap(crew -> {
+            return characters.crewLocked(publicKey).flatMap(crew -> {
                 Crew updated = crew;
                 Summons before = crew.summons();
                 int pity = before.pity(portal.code());
                 List<Draw> draws = new ArrayList<>();
+                int converted = 0;
                 for (int i = 0; i < count; i++) {
                     // >=: the threshold may have been lowered below what the player already drew
                     boolean guaranteed = portal.pity() != null && pity + 1 >= portal.pity().draws()
@@ -149,23 +152,28 @@ public class RecruitService {
                     // lucky or guaranteed, it starts the count again
                     pity = portal.pity() == null ? pity : portal.pity().covers(drawn) ? 0 : pity + 1;
                     boolean isNew = !updated.owns(drawn.num());
-                    updated = updated.withRecruit(drawn.num());
-                    draws.add(new Draw(drawn, isNew, updated.copies(drawn.num()), guaranteed));
+                    // draw by draw: the one before may have reached the last tier
+                    int duplicateTokens = characters.extras().tokens(drawn, updated);
+                    updated = duplicateTokens > 0 ? updated : updated.withRecruit(drawn.num());
+                    converted = Math.addExact(converted, duplicateTokens);
+                    draws.add(new Draw(drawn, isNew, updated.copies(drawn.num()), guaranteed, duplicateTokens));
                 }
                 int earned = Math.multiplyExact(portal.tokens(), count);
-                Summons after = before.withTokens(Math.addExact(before.tokens(), earned));
+                Summons after = before.withTokens(Math.addExact(before.tokens(), Math.addExact(earned, converted)));
                 if (discountDay != null) {
                     after = after.withDiscount(portal.code(), discountDay);
                 }
                 // one entry for the characters, the guarantee, the tokens and the discount: never one without the others
                 Crew saved = updated.withSummons(portal.pity() == null ? after : after.withPity(portal.code(), pity));
                 int drawsSince = pity;
+                int fromDuplicates = converted;
                 return crews.save(publicKey, saved)
                         .flatMap(v -> users.markDirty(publicKey))
                         .flatMap(v -> quests.addLocked(publicKey, Map.of(Metric.RECRUITS, count)))
                         .flatMap(v -> characters.viewsLocked(publicKey, saved))
                         .map(views -> new Result(SpendResult.Status.OK, draws, currency, spent.money(),
-                                views.characters(), saved.summons().tokens(), earned, drawsSince));
+                                views.characters(), saved.summons().tokens(), earned, fromDuplicates,
+                                drawsSince));
             });
         });
     }
@@ -179,9 +187,10 @@ public class RecruitService {
 
     /**
      * A character drawn; copies is how many times the user has it so far, this draw included. guaranteed: the guarantee
-     * of the portal gave it, not luck.
+     * of the portal gave it, not luck. duplicateTokens: what it gave because every tier was already reached, the copies
+     * being then unchanged; 0 for a copy like the others.
      */
-    public record Draw(Info character, boolean isNew, int copies, boolean guaranteed) {
+    public record Draw(Info character, boolean isNew, int copies, boolean guaranteed, int duplicateTokens) {
 
         /** The duplicates of the character so far: the copies beyond the first one. */
         public int duplicates() {
@@ -190,17 +199,25 @@ public class RecruitService {
 
         /** The tiers this draw made the character reach (a bonus on its stats, a skill); usually none. */
         public List<CharacterCatalog.Tier> tiersReached() {
-            return isNew ? List.of() : character.reachedAt(duplicates());
+            // a converted duplicate leaves the copies on the last tier, which an earlier one reached
+            return isNew || duplicateTokens > 0 ? List.of() : character.reachedAt(duplicates());
+        }
+
+        /** Whether this draw lit a star of the character. */
+        public boolean starGained() {
+            return !tiersReached().isEmpty() && character.starsAt().contains(duplicates());
         }
     }
 
     /**
      * balance is the balance afterwards of the currency the portal is paid with (unchanged unless OK). The draws are
      * in the order they were made, and the characters are every character of the user afterwards; both are empty
-     * unless OK. tokens is the balance of tokens afterwards, tokensEarned what these draws brought, pity how many
+     * unless OK. tokens is the balance of tokens afterwards, tokensEarned what the portal
+     * gives for these draws, duplicateTokens what those of them that were duplicates in excess became, pity how many
      * draws the user made in this portal since its last character of the guaranteed rank or better.
      */
     public record Result(SpendResult.Status status, List<Draw> draws, Currency currency, int balance,
-                         List<CharacterView> characters, int tokens, int tokensEarned, int pity) {
+                         List<CharacterView> characters, int tokens, int tokensEarned, int duplicateTokens,
+                         int pity) {
     }
 }

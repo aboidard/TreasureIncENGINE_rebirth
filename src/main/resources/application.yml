@@ -168,6 +168,19 @@ engine:
       S: 500
       SS: 1000
       SSS: 2000
+    # what a duplicate gives, by rank, once every tier of the character is reached (see the README, « Doublons en trop »).
+    # Off: the duplicates are counted without a limit. To switch it on, ENGINE_SUMMONS_CONVERT_DUPLICATES=true in the
+    # environment, once every instance of the engine is up to date: the duplicates the players already have in excess are
+    # converted at once, and for good
+    convert-duplicates: false
+    duplicate-tokens:
+      D: 1
+      C: 2
+      B: 5
+      A: 20
+      S: 50
+      SS: 100
+      SSS: 200
   expeditions:
     # number of cases of the map of a region of the story (columns x rows of engine.story.regions): a case id is
     # in [0, grid-size)

@@ -82,7 +82,7 @@ class PanacheCharacterRepository implements CrewStore.Repository {
             return Uni.createFrom().voidItem();
         }
         return UserSummons.<UserSummons>findById(userId).flatMap(found -> {
-            if (found == null && summons.equals(CrewStore.Summons.NONE)) {
+            if (found == null && summons.empty()) {
                 return Uni.createFrom().voidItem();
             }
             UserSummons row = found == null ? new UserSummons() : found;
@@ -90,6 +90,13 @@ class PanacheCharacterRepository implements CrewStore.Repository {
             row.tokens = summons.tokens();
             row.pity = new TreeMap<>(summons.pity());
             row.discounts = new TreeMap<>(summons.discounts());
+            if (summons.converted() != null) {
+                row.duplicatesConverted = summons.converted();
+                row.convertedTokens = summons.convertedTokens();
+            } else if (found == null) {
+                row.duplicatesConverted = false;
+                row.convertedTokens = 0;
+            }
             row.updatedAt = now;
             return found == null ? row.persist().replaceWithVoid() : Uni.createFrom().voidItem();
         });
@@ -105,7 +112,8 @@ class PanacheCharacterRepository implements CrewStore.Repository {
             ((Map<String, ?>) row.pity).forEach((portal, draws) -> pity.put(portal, ((Number) draws).intValue()));
         }
         return new CrewStore.Summons(row.tokens == null ? 0 : row.tokens, pity,
-                row.discounts == null ? Map.of() : new TreeMap<>(row.discounts));
+                row.discounts == null ? Map.of() : new TreeMap<>(row.discounts),
+                Boolean.TRUE.equals(row.duplicatesConverted), row.convertedTokens == null ? 0 : row.convertedTokens);
     }
 
     private static Uni<List<GameCharacter>> ofUser(int userId) {

@@ -41,6 +41,7 @@ public class CharacterService {
     private final UserService.Lock lock;
     private final Activity activity;
     private final QuestTracker quests;
+    private final ExtraDuplicates extras;
 
     /** A character service that counts nothing for the quests. */
     public CharacterService(CrewStore crews, ItemService items, UserService users, UserService.Lock lock,
@@ -48,15 +49,51 @@ public class CharacterService {
         this(crews, items, users, lock, activity, QuestTracker.NONE);
     }
 
-    @Inject
+    /** A character service that leaves the duplicates in excess as they are. */
     public CharacterService(CrewStore crews, ItemService items, UserService users, UserService.Lock lock,
                             Activity activity, QuestTracker quests) {
+        this(crews, items, users, lock, activity, quests, ExtraDuplicates.OFF);
+    }
+
+    @Inject
+    public CharacterService(CrewStore crews, ItemService items, UserService users, UserService.Lock lock,
+                            Activity activity, QuestTracker quests, SummonConfig summons) {
+        this(crews, items, users, lock, activity, quests, ExtraDuplicates.of(summons));
+    }
+
+    CharacterService(CrewStore crews, ItemService items, UserService users, UserService.Lock lock, Activity activity,
+                     QuestTracker quests, ExtraDuplicates extras) {
+        this.extras = extras;
         this.quests = quests;
         this.crews = crews;
         this.items = items;
         this.users = users;
         this.lock = lock;
         this.activity = activity;
+    }
+
+    /** What the duplicates in excess become. */
+    ExtraDuplicates extras() {
+        return extras;
+    }
+
+    /**
+     * The characters of the user; null when the public key is unknown. The first time the conversion is on, the duplicates
+     * it has in excess become tokens, in one write with the mark that prevents doing it again. Call it inside the user's
+     * lock, which makes two readings at once convert once.
+     */
+    Uni<Crew> crewLocked(String publicKey) {
+        return crews.get(publicKey).flatMap(crew -> {
+            if (crew == null || !extras.on() || Boolean.TRUE.equals(crew.summons().converted())) {
+                return Uni.createFrom().item(crew);
+            }
+            // an entry written by an engine that did not know the mark: the database may have it
+            Uni<Crew> known = crew.summons().converted() != null ? Uni.createFrom().item(crew)
+                    : crews.savedSummons(publicKey).map(saved -> crew.withSummons(
+                            crew.summons().withConversion(saved.converted(), saved.convertedTokens())));
+            return known.map(c -> Boolean.TRUE.equals(c.summons().converted()) ? c : extras.convertOld(c))
+                    .flatMap(c -> crews.save(publicKey, c).flatMap(v -> users.markDirty(publicKey)).replaceWith(c));
+        });
     }
 
     /** Whether a character has this number; a user only has some of them (see {@link #ownsLocked}). */
@@ -66,19 +103,19 @@ public class CharacterService {
 
     /** Whether the user has this character; false for an unknown user. Call it inside the user's lock. */
     public Uni<Boolean> ownsLocked(String publicKey, int num) {
-        return crews.get(publicKey).map(crew -> crew != null && crew.owns(num));
+        return crewLocked(publicKey).map(crew -> crew != null && crew.owns(num));
     }
 
     /** How many characters the user has. Call it inside the user's lock, for a logged user. */
     public Uni<Integer> countLocked(String publicKey) {
-        return crews.get(publicKey).map(crew -> crew == null ? 0 : crew.characters().size());
+        return crewLocked(publicKey).map(crew -> crew == null ? 0 : crew.characters().size());
     }
 
     /** Every character of the user, with what it wears and the expedition it is on. */
     public Uni<Result> list(String publicKey, String privateKey) {
         return lock.withLock(publicKey, () -> users.openSession(publicKey, privateKey).flatMap(user -> user == null
                 ? Uni.createFrom().item(Result.of(Status.UNAUTHORIZED))
-                : crews.get(publicKey).flatMap(crew -> views(publicKey, crew))));
+                : crewLocked(publicKey).flatMap(crew -> views(publicKey, crew))));
     }
 
     /**
@@ -112,7 +149,7 @@ public class CharacterService {
 
     /** The items a character wears. Call it inside the user's lock, for a logged user. */
     public Uni<List<ItemInfo>> equippedLocked(String publicKey, int num) {
-        return crews.get(publicKey).flatMap(crew -> {
+        return crewLocked(publicKey).flatMap(crew -> {
             if (crew == null || crew.equipment(num).isEmpty()) {
                 return Uni.createFrom().item(List.<ItemInfo>of());
             }
@@ -125,7 +162,7 @@ public class CharacterService {
      * Null when the user does not have it. Call it inside the user's lock, for a logged user.
      */
     public Uni<Fighter> fighterLocked(String publicKey, int num) {
-        return crews.get(publicKey).flatMap(crew -> {
+        return crewLocked(publicKey).flatMap(crew -> {
             CharacterCatalog.Info info = CharacterCatalog.get(num);
             if (crew == null || info == null || !crew.owns(num)) {
                 return Uni.createFrom().nullItem();
@@ -137,7 +174,7 @@ public class CharacterService {
 
     /** Every character of the user as the arena knows it, by number. Call it inside the user's lock. */
     public Uni<Map<Integer, Contender>> contendersLocked(String publicKey) {
-        return crews.get(publicKey).flatMap(crew -> crew == null ? Uni.createFrom().item(Map.<Integer, Contender>of())
+        return crewLocked(publicKey).flatMap(crew -> crew == null ? Uni.createFrom().item(Map.<Integer, Contender>of())
                 : items.list(publicKey).map(list -> {
             Map<Integer, Contender> contenders = new TreeMap<>();
             crew.characters().keySet().forEach(num -> {
@@ -168,7 +205,8 @@ public class CharacterService {
                 skills.put(skill, Source.CHARACTER);
             }
         }
-        return new Contender(info.num(), level, total[0], total[1], total[2], total[3], skills);
+        return new Contender(info.num(), level, total[0], total[1], total[2], total[3], skills, info.stars(duplicates),
+                info.starsAt().size());
     }
 
     /**
@@ -203,7 +241,7 @@ public class CharacterService {
      * highest level earns nothing. Call it inside the user's lock, for a logged user.
      */
     public Uni<XpGain> gainXpLocked(String publicKey, int num, int amount) {
-        return crews.get(publicKey).flatMap(crew -> {
+        return crewLocked(publicKey).flatMap(crew -> {
             CharacterCatalog.Info info = CharacterCatalog.get(num);
             if (crew == null || info == null || !crew.owns(num)) {
                 return Uni.createFrom().nullItem();
@@ -235,7 +273,7 @@ public class CharacterService {
                 if (busy.containsKey(num)) {
                     return Uni.createFrom().item(Result.of(Status.BUSY));
                 }
-                return crews.get(publicKey).flatMap(crew -> !crew.owns(num)
+                return crewLocked(publicKey).flatMap(crew -> !crew.owns(num)
                         ? Uni.createFrom().item(Result.of(Status.UNKNOWN_CHARACTER))
                         : decide.apply(crew, busy).flatMap(change -> {
                     if (change.status() != Status.OK) {
@@ -291,9 +329,10 @@ public class CharacterService {
      *
      * @param strength its stats at its level, with its duplicates and its equipment, like the three others
      * @param skills   those it may use, one for each family at most, and where each one comes from
+     * @param stars    those its duplicates lit, out of maxStars
      */
     public record Contender(int num, int level, int strength, int constitution, int agility, int luck,
-                            Map<Skill, Source> skills) {
+                            Map<Skill, Source> skills, int stars, int maxStars) {
     }
 
     /**
@@ -337,6 +376,7 @@ public class CharacterService {
             m.put("xpNext", progress.xpNext());
             m.put("copies", copies);
             m.put("duplicates", duplicates);
+            m.putAll(info.starsMap(duplicates));
             m.put("expeditionId", expeditionId());
             // when the expedition comes back by itself (ISO-8601); null for an expedition sent before the durations
             m.put("expeditionReadyAt", busy == null ? null : busy.readyAt());
